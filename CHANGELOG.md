@@ -4,6 +4,14 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (greedy text layout)
+
+- `arrolio::textlayout`: paragraph line breaking ported from Ruby
+  `Arrolio::TextLayout` — `break_opportunities` (spaces, hyphens, em
+  dashes, soft hyphens, zero-width spaces, forced newlines), `greedy_layout`
+  first-fit breaker with char-offset slicing, placed-run chunk widths,
+  alignment `x_offset` and `justify_stretch`.
+
 ### Added — 2026-12-19 (font metrics and glyph measurer)
 
 - `arrolio::fontmetrics`: AFM metrics for the 14 PDF standard Type 1
