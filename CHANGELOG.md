@@ -4,6 +4,13 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed — 2026-12-20 (font subsystem test isolation)
+
+- `tests/font_subsystem.rs`: tests that read or mutate the process-global
+  metrics registry are serialised by a mutex so the registry test's
+  temporary `Times-Roman` registration cannot race the vertical-metrics
+  fallback assertions.
+
 ### Added — 2026-12-20 (annotation text rendering + PPS lowering/layers, design #27/#28)
 
 - `content::annotation_plain_text`/`inlines_plain_text`;
