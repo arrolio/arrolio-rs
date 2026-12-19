@@ -30,7 +30,7 @@ use crate::layoutspec::{
     Collision, LaneKind, LaneOrientation, Margins as SpecMargins, PageMaster, PageSize, RegionSide,
     RegionSpec,
 };
-use crate::pps::lower_psm;
+use crate::pps::{lower_psm, LayerResource};
 use crate::psm::{DocumentInfo, LayoutDocument};
 use crate::render_pdf::{
     render_document_with_options_and_report, DocumentMetadata, PdfPage, RenderOptions, RenderReport,
@@ -153,6 +153,50 @@ impl ConfigDrivenPipeline {
     ) -> Vec<Diagnostic> {
         let spec = engine_layout_spec(&self.layout_spec);
         crate::annotation_lanes::place_annotations(document, content, &spec)
+    }
+
+    /// Renders the placed annotations of `content` as PSM text blocks using
+    /// this flavor's annotation lane configuration and annotation style.
+    ///
+    /// Wraps [`crate::annotation_lanes::render_annotations`]; call it after
+    /// [`Self::place_annotations`]. Unresolved anchors/pages and annotations
+    /// without text are returned as diagnostics and appended to
+    /// `document.diagnostics`.
+    pub fn render_annotations(
+        &self,
+        document: &mut LayoutDocument,
+        content: &Content,
+    ) -> Vec<Diagnostic> {
+        let spec = engine_layout_spec(&self.layout_spec);
+        crate::annotation_lanes::render_annotations(document, content, Some(&spec))
+    }
+
+    /// Builds the PPS layer resources for this flavor's declared layers plus
+    /// the content's `annotation_layers` titles.
+    pub fn annotation_layer_resources(&self, content: &Content) -> BTreeMap<String, LayerResource> {
+        let mut layers = BTreeMap::new();
+        for layer in &self.layout_spec.layers {
+            if let Some(id) = &layer.id {
+                layers.insert(
+                    id.clone(),
+                    LayerResource {
+                        name: layer.name.clone(),
+                        default_visible: layer.default,
+                    },
+                );
+            }
+        }
+        if let Some(content_layers) = &content.annotation_layers {
+            for layer in content_layers {
+                layers
+                    .entry(layer.id.clone())
+                    .or_insert_with(|| LayerResource {
+                        name: Some(layer.title.clone()),
+                        default_visible: None,
+                    });
+            }
+        }
+        layers
     }
 
     /// Runs the full pipeline and returns multi-page PDF bytes.
@@ -488,6 +532,18 @@ fn engine_layout_spec(flavor: &LayoutSpec) -> crate::layoutspec::LayoutSpec {
             ..Style::default()
         },
     );
+    if flavor.styles.contains_key("annotation") {
+        let annotation = flavor.resolve_style("annotation");
+        styles.insert(
+            "annotation".to_string(),
+            Style {
+                font: Some(annotation.font_name.clone()),
+                size: Some(Length::Float(annotation.font_size)),
+                align: Alignment::from_name(&annotation.align),
+                ..Style::default()
+            },
+        );
+    }
     let mut annotation_lanes = BTreeMap::new();
     for (kind, lane) in &flavor.annotation_lanes {
         annotation_lanes.insert(

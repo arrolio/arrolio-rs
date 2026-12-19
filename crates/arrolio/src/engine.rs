@@ -1482,6 +1482,7 @@ pub(crate) fn to_psm_block(
         lines,
         style: Some(style_from_text_style(style)),
         character_grid,
+        layer: None,
     };
     let anchor = block.anchor_id.as_ref().map(|node| Anchor {
         id: Some(format!("anchor-{box_id}")),
@@ -1728,6 +1729,7 @@ fn to_psm_vertical_block(
         lines,
         style: Some(block_style),
         character_grid,
+        layer: None,
     };
     let anchor = anchor_id.map(|node| Anchor {
         id: Some(format!("anchor-{box_id}")),
@@ -2091,6 +2093,7 @@ fn to_psm_rotated_block(
         lines: vec![line],
         style: Some(block_style),
         character_grid,
+        layer: None,
     }
 }
 

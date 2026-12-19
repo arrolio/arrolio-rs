@@ -321,6 +321,7 @@ const BUILTIN_BOX_ROLES: &[(&str, &str)] = &[
     ("link", "Link"),
     ("quote", "BlockQuote"),
     ("code", "Code"),
+    ("annotation", "Note"),
 ];
 
 /// Open registry mapping PSM roles / marked-content tags to standard PDF

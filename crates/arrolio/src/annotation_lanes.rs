@@ -100,17 +100,26 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use crate::common::{IndexRange, Rect, WritingMode};
-use crate::content::{Annotation, Block, Content, NodeRefTarget, Target};
+use crate::common::{
+    Alignment, IndexRange, Length, Point, Rect, Size, Style, TextOrientation, WritingMode,
+};
+use crate::content::{annotation_plain_text, Annotation, Block, Content, NodeRefTarget, Target};
 use crate::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
 };
+use crate::flowables::LineBreak;
+use crate::fontmetrics::GlyphMeasurer;
 use crate::geometry::length_to_pt;
 use crate::layoutspec::{Collision, LaneKind, LaneOrientation, LaneSpec, LayoutSpec};
 use crate::psm::{
-    Anchor, BoxItem, LayoutDocument, Line, Orientation, Page, PlacedAnnotation, Run, TextBlock,
+    Anchor, BoxItem, LayoutDocument, Line, LineKind, Orientation, Page, PlacedAnnotation, Run,
+    TextBlock, TextDirection, TextRun,
 };
 use crate::registry::LaneRegistry;
+use crate::textlayout::vertical::{
+    layout_vertical_with, vertical_advance, VerticalLayout, VerticalLayoutOptions,
+};
+use crate::textlayout::{self, ParagraphRun, RunDirection};
 
 /// Default annotation size as a fraction of the anchor's font size.
 const DEFAULT_SIZE_RATIO: f64 = 0.5;
@@ -121,6 +130,19 @@ const DEFAULT_GAP: f64 = 2.0;
 const DEFAULT_FONT_SIZE: f64 = 10.0;
 /// Height of the `side-line` line in points.
 const SIDE_LINE_THICKNESS: f64 = 1.0;
+/// Font name used when neither the layout spec nor the anchor block names one.
+const DEFAULT_FONT_NAME: &str = "Helvetica";
+/// Style name consulted in `LayoutSpec.styles` for annotation text.
+const ANNOTATION_STYLE_NAME: &str = "annotation";
+/// Role carried by rendered annotation text blocks (the
+/// [`crate::registry::BoxRoleRegistry`] maps it to the PDF `Note` structure
+/// type).
+const ANNOTATION_ROLE: &str = "annotation";
+
+/// Deterministic PSM [`TextBlock`] id for the annotation `annotation_id`.
+pub fn annotation_text_block_id(annotation_id: &str) -> String {
+    format!("ann-{annotation_id}")
+}
 
 /// Places every annotation of `content` into the lanes of `document`.
 ///
@@ -148,6 +170,504 @@ pub fn place_annotations(
         .diagnostics
         .extend(state.diagnostics.iter().cloned());
     state.diagnostics
+}
+
+/// Renders the text of every placed annotation as a PSM [`TextBlock`].
+///
+/// This is a separate pass invoked after [`place_annotations`]: it leaves the
+/// placed geometry ([`PlacedAnnotation`]) untouched and appends one text block
+/// per placed annotation to the item list of the region on the annotation
+/// anchor's page that holds the anchor box (`append_region_item`). Existing
+/// blocks (including an already-rendered annotation block) are left untouched,
+/// so calling the pass twice is idempotent.
+///
+/// Each block:
+///
+/// * carries the placed annotation's `rect`, its `layer` (when non-empty) and
+///   the deterministic id `ann-{annotation_id}` (see
+///   [`annotation_text_block_id`]) with role `"annotation"`;
+/// * sizes its text from the anchor block's font size times the annotation
+///   lane's `size_ratio` (from [`LayoutSpec::annotation_lanes`], default
+///   `0.5`); the lane `gap` is already baked into the placed rect;
+/// * lays out horizontally (`Ltr`, wrap within the rect width) for horizontal
+///   writing and page-level lanes (`margin`, `marks`, `side-line`,
+///   `annotation`), and vertically (`Ttb`, UAX #50 orientation segmentation
+///   via `textlayout::vertical`, wrap within the rect height) for column
+///   lanes (`over`, `under`, `interlinear`, `inline_after`, `marker`) whose
+///   anchor block is a vertical writing block;
+/// * uses the real `GlyphMeasurer` advances so the PPS lowering and the PDF
+///   renderer draw real glyphs.
+///
+/// Text is extracted with [`crate::content::annotation_plain_text`] (`value`
+/// first, then `payload`; image payloads have no text). Annotations that
+/// cannot be rendered are reported with typed diagnostics (returned and also
+/// appended to `document.diagnostics`):
+///
+/// * `ARO-CONTENT-023` (warning) — no renderable text in the content
+///   annotation;
+/// * `ARO-PSM-004` (error) — the placed annotation's anchor/page cannot be
+///   resolved, or its rect is not usable geometry.
+pub fn render_annotations(
+    document: &mut LayoutDocument,
+    content: &Content,
+    layout_spec: Option<&LayoutSpec>,
+) -> Vec<Diagnostic> {
+    let content_annotations: std::collections::BTreeMap<&str, &Annotation> = content
+        .annotations
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .map(|annotation| (annotation.id.as_str(), annotation))
+        .collect();
+    let placed = document.annotations.clone();
+    let mut diagnostics = Vec::new();
+    let mut pending: Vec<(u32, String, BoxItem)> = Vec::new();
+    for placed_annotation in &placed {
+        let block_id = annotation_text_block_id(&placed_annotation.annotation);
+        if find_box(document, &block_id).is_some() {
+            continue;
+        }
+        let Some(annotation) = content_annotations
+            .get(placed_annotation.annotation.as_str())
+            .copied()
+        else {
+            diagnostics.push(annotation_no_text_diagnostic(
+                placed_annotation,
+                "content annotation not found",
+            ));
+            continue;
+        };
+        let Some(text) = annotation_plain_text(annotation) else {
+            diagnostics.push(annotation_no_text_diagnostic(
+                placed_annotation,
+                "no renderable text (value or payload)",
+            ));
+            continue;
+        };
+        let Some(anchor) = document
+            .anchors
+            .iter()
+            .find(|anchor| anchor_matches(anchor, &placed_annotation.anchor))
+        else {
+            diagnostics.push(annotation_unresolved_diagnostic(
+                placed_annotation,
+                "anchor not found",
+                None,
+            ));
+            continue;
+        };
+        let page_number = anchor.page;
+        let Some(page) = document
+            .pages
+            .iter()
+            .find(|page| page.number == page_number)
+        else {
+            diagnostics.push(annotation_unresolved_diagnostic(
+                placed_annotation,
+                "page not found",
+                Some(page_number),
+            ));
+            continue;
+        };
+        if page.regions.is_empty() {
+            diagnostics.push(annotation_unresolved_diagnostic(
+                placed_annotation,
+                "page has no regions",
+                Some(page_number),
+            ));
+            continue;
+        }
+        let anchor_block =
+            find_box(document, &anchor.box_id).and_then(|location| location.text_block);
+        let lane_spec = layout_spec
+            .and_then(|spec| spec.annotation_lanes.as_ref())
+            .and_then(|lanes| lanes.get(&annotation.kind));
+        let Some(block) = build_annotation_text_block(
+            placed_annotation,
+            &text,
+            anchor_block,
+            lane_spec,
+            layout_spec,
+            &block_id,
+        ) else {
+            diagnostics.push(annotation_unresolved_diagnostic(
+                placed_annotation,
+                "placed rect is not usable geometry",
+                Some(page_number),
+            ));
+            continue;
+        };
+        pending.push((
+            page_number,
+            anchor.box_id.clone(),
+            BoxItem::TextBlock(block),
+        ));
+    }
+    for (page_number, anchor_box, item) in pending {
+        let _ = document.append_region_item(page_number, &anchor_box, item);
+    }
+    document.diagnostics.extend(diagnostics.iter().cloned());
+    diagnostics
+}
+
+fn anchor_matches(anchor: &Anchor, target: &str) -> bool {
+    anchor.id.as_deref() == Some(target) || anchor_id(anchor) == target
+}
+
+fn annotation_extra(placed: &PlacedAnnotation) -> serde_json::Map<String, Value> {
+    let mut extra = serde_json::Map::new();
+    extra.insert(
+        "annotation".to_string(),
+        Value::String(placed.annotation.clone()),
+    );
+    extra.insert("kind".to_string(), Value::String(placed.kind.clone()));
+    extra
+}
+
+fn annotation_no_text_diagnostic(placed: &PlacedAnnotation, reason: &str) -> Diagnostic {
+    let mut extra = annotation_extra(placed);
+    extra.insert("reason".to_string(), Value::String(reason.to_string()));
+    let source = DiagnosticSource::Structured(DiagnosticSourceObject {
+        stage: Some(DiagnosticStage::Content),
+        extra,
+        ..DiagnosticSourceObject::default()
+    });
+    Diagnostic::new(
+        "ARO-CONTENT-023",
+        Severity::Warning,
+        format!(
+            "annotation `{}`: no renderable text (value or payload)",
+            placed.annotation
+        ),
+    )
+    .expect("ARO-CONTENT-023 is registered")
+    .with_source(source)
+}
+
+fn annotation_unresolved_diagnostic(
+    placed: &PlacedAnnotation,
+    reason: &str,
+    page: Option<u32>,
+) -> Diagnostic {
+    let mut extra = annotation_extra(placed);
+    extra.insert("anchor".to_string(), Value::String(placed.anchor.clone()));
+    extra.insert("reason".to_string(), Value::String(reason.to_string()));
+    let source = DiagnosticSource::Structured(DiagnosticSourceObject {
+        stage: Some(DiagnosticStage::Psm),
+        page,
+        extra,
+        ..DiagnosticSourceObject::default()
+    });
+    Diagnostic::new(
+        "ARO-PSM-004",
+        Severity::Error,
+        format!(
+            "annotation `{}`: cannot render annotation text: {reason} (anchor `{}`)",
+            placed.annotation, placed.anchor
+        ),
+    )
+    .expect("ARO-PSM-004 is registered")
+    .with_source(source)
+}
+
+fn annotation_font_name(
+    layout_spec: Option<&LayoutSpec>,
+    anchor_block: Option<&TextBlock>,
+) -> String {
+    if let Some(font) = layout_spec
+        .and_then(|spec| spec.styles.as_ref())
+        .and_then(|styles| styles.get(ANNOTATION_STYLE_NAME))
+        .and_then(|style| style.font.as_deref())
+        .map(str::trim)
+        .filter(|font| !font.is_empty())
+    {
+        return font.to_string();
+    }
+    anchor_block
+        .and_then(block_font_name)
+        .unwrap_or_else(|| DEFAULT_FONT_NAME.to_string())
+}
+
+fn block_font_name(block: &TextBlock) -> Option<String> {
+    let from_run = block
+        .lines
+        .iter()
+        .flat_map(|line| &line.items)
+        .find_map(|run| match run {
+            Run::TextRun(run) if !run.font.is_empty() => Some(run.font.clone()),
+            _ => None,
+        });
+    from_run.or_else(|| {
+        block
+            .style
+            .as_ref()
+            .and_then(|style| style.font.clone())
+            .filter(|font| !font.is_empty())
+    })
+}
+
+/// Column lanes follow the anchor's vertical writing mode; page-level lanes
+/// (`margin`, `marks`, `side-line`, `annotation`) keep horizontal text.
+fn annotation_is_vertical(anchor_block: Option<&TextBlock>, lane: &str) -> bool {
+    let block_vertical = anchor_block.is_some_and(block_is_vertical);
+    block_vertical
+        && matches!(
+            lane,
+            "over" | "under" | "interlinear" | "inline_after" | "marker"
+        )
+}
+
+fn build_annotation_text_block(
+    placed: &PlacedAnnotation,
+    text: &str,
+    anchor_block: Option<&TextBlock>,
+    lane_spec: Option<&LaneSpec>,
+    layout_spec: Option<&LayoutSpec>,
+    block_id: &str,
+) -> Option<TextBlock> {
+    let rect = placed.rect;
+    if !rect.x.is_finite()
+        || !rect.y.is_finite()
+        || !rect.width.is_finite()
+        || !rect.height.is_finite()
+        || rect.width <= 0.0
+        || rect.height <= 0.0
+    {
+        return None;
+    }
+    let base_font_size = anchor_block
+        .map(block_font_size)
+        .unwrap_or(DEFAULT_FONT_SIZE);
+    let size_ratio = lane_spec
+        .and_then(|spec| spec.size_ratio)
+        .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+        .unwrap_or(DEFAULT_SIZE_RATIO);
+    let font_size = (base_font_size * size_ratio).max(0.1);
+    let font_name = annotation_font_name(layout_spec, anchor_block);
+    let measurer = GlyphMeasurer::new(&font_name);
+    let mut run = ParagraphRun::plain(text, font_size);
+    run.font = Some(font_name.clone());
+    let runs = [run];
+    let vertical = annotation_is_vertical(anchor_block, &placed.lane);
+    let (lines, writing_mode) = if vertical {
+        let layout = layout_vertical_with(
+            &runs,
+            &measurer,
+            WritingMode::TbRl,
+            rect.height,
+            font_size,
+            Alignment::Left,
+            LineBreak::Greedy,
+            VerticalLayoutOptions::default(),
+        );
+        (
+            vertical_lines(&layout, &rect, &font_name, block_id),
+            WritingMode::TbRl,
+        )
+    } else {
+        (
+            horizontal_lines(
+                &runs,
+                &measurer,
+                &rect,
+                &font_name,
+                font_size,
+                placed.orientation,
+                block_id,
+            ),
+            WritingMode::LrTb,
+        )
+    };
+    let mut style = Style {
+        font: Some(font_name),
+        size: Some(Length::Float(font_size)),
+        align: Some(Alignment::Left),
+        writing_mode: Some(writing_mode),
+        ..Style::default()
+    };
+    if vertical {
+        style.text_orientation = Some(TextOrientation::Mixed);
+    }
+    Some(TextBlock {
+        id: block_id.to_string(),
+        role: Some(ANNOTATION_ROLE.to_string()),
+        rect,
+        lines,
+        style: Some(style),
+        character_grid: None,
+        layer: placed.layer.clone().filter(|layer| !layer.is_empty()),
+    })
+}
+
+fn run_style(font: &str, size: f64) -> Style {
+    Style {
+        font: Some(font.to_string()),
+        size: Some(Length::Float(size)),
+        align: Some(Alignment::Left),
+        ..Style::default()
+    }
+}
+
+fn horizontal_lines(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    rect: &Rect,
+    font_name: &str,
+    font_size: f64,
+    orientation: Option<Orientation>,
+    block_id: &str,
+) -> Vec<Line> {
+    let laid = textlayout::greedy_layout(runs, measurer, rect.width, Alignment::Left);
+    let ascender = measurer.ascender(font_size);
+    let orientation = orientation.unwrap_or(Orientation::Upright);
+    laid.iter()
+        .enumerate()
+        .map(|(line_index, line)| {
+            let baseline = Point {
+                x: rect.x + line.x_offset(),
+                y: rect.y + ascender + line_index as f64 * font_size,
+            };
+            let mut items = Vec::new();
+            for (run_index, placed_run) in line.placed_runs.iter().enumerate() {
+                let run = &placed_run.run;
+                if run.text.is_empty() {
+                    continue;
+                }
+                let font = run.font.clone().unwrap_or_else(|| font_name.to_string());
+                let size = run.font_size * run.font_size_scale;
+                let run_measurer = GlyphMeasurer::new(&font);
+                let advances: Vec<f64> = run
+                    .text
+                    .chars()
+                    .map(|character| run_measurer.advance_width(character, size))
+                    .collect();
+                let offsets = (placed_run.x_offset != 0.0).then(|| {
+                    vec![Point {
+                        x: placed_run.x_offset,
+                        y: 0.0,
+                    }]
+                });
+                let direction = match run.direction.unwrap_or(RunDirection::Ltr) {
+                    RunDirection::Ltr => TextDirection::Ltr,
+                    RunDirection::Rtl => TextDirection::Rtl,
+                };
+                items.push(Run::TextRun(TextRun {
+                    id: format!("{block_id}-l{line_index}-r{run_index}"),
+                    font: font.clone(),
+                    size,
+                    text: Some(run.text.clone()),
+                    glyphs: None,
+                    advances: Some(advances),
+                    offsets,
+                    direction,
+                    orientation,
+                    style: Some(run_style(&font, size)),
+                    decorations: None,
+                }));
+            }
+            Line {
+                kind: LineKind::Line,
+                id: format!("{block_id}-l{line_index}"),
+                baseline,
+                size: Size {
+                    width: line.width,
+                    height: font_size,
+                },
+                items,
+                align: Some(line.align),
+            }
+        })
+        .collect()
+}
+
+fn vertical_lines(
+    layout: &VerticalLayout,
+    rect: &Rect,
+    font_name: &str,
+    block_id: &str,
+) -> Vec<Line> {
+    layout
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(column_index, column)| {
+            let column_x = rect.x + column.x;
+            let inline_offset = column.line.x_offset();
+            let mut items = Vec::new();
+            for (run_index, placed_run) in column.line.placed_runs.iter().enumerate() {
+                let run = &placed_run.run;
+                if run.text.is_empty() {
+                    continue;
+                }
+                let font = run.font.clone().unwrap_or_else(|| font_name.to_string());
+                let size = run.font_size * run.font_size_scale;
+                let run_measurer = GlyphMeasurer::new(&font);
+                let orientation = run.vertical_orientation.unwrap_or(Orientation::Upright);
+                let chars: Vec<char> = run.text.chars().collect();
+                let tcy_share = if run.tate_chu_yoko && !chars.is_empty() {
+                    Some(crate::textlayout::vertical::tcy_cell_advance(size) / chars.len() as f64)
+                } else {
+                    None
+                };
+                let advances: Vec<f64> = chars
+                    .iter()
+                    .map(|character| match tcy_share {
+                        Some(share) => share,
+                        None => vertical_advance(&run_measurer, *character, size, orientation),
+                    })
+                    .collect();
+                let run_advance: f64 = advances.iter().sum();
+                let offsets = match orientation {
+                    Orientation::Rotated => {
+                        let offset_x = run_measurer.ascender(size);
+                        let offset_y = inline_offset + placed_run.x_offset + run_advance;
+                        (offset_x != 0.0 || offset_y != 0.0).then(|| {
+                            vec![Point {
+                                x: offset_x,
+                                y: offset_y,
+                            }]
+                        })
+                    }
+                    Orientation::Upright => {
+                        let offset_y = inline_offset + placed_run.x_offset;
+                        (offset_y != 0.0).then(|| {
+                            vec![Point {
+                                x: 0.0,
+                                y: offset_y,
+                            }]
+                        })
+                    }
+                };
+                items.push(Run::TextRun(TextRun {
+                    id: format!("{block_id}-c{column_index}-r{run_index}"),
+                    font: font.clone(),
+                    size,
+                    text: Some(run.text.clone()),
+                    glyphs: None,
+                    advances: Some(advances),
+                    offsets,
+                    direction: TextDirection::Ttb,
+                    orientation,
+                    style: Some(run_style(&font, size)),
+                    decorations: None,
+                }));
+            }
+            Line {
+                kind: LineKind::Line,
+                id: format!("{block_id}-l{column_index}"),
+                baseline: Point {
+                    x: column_x,
+                    y: rect.y,
+                },
+                size: Size {
+                    width: column.width,
+                    height: layout.height,
+                },
+                items,
+                align: Some(column.line.align),
+            }
+        })
+        .collect()
 }
 
 #[derive(Default)]

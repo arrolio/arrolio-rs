@@ -228,6 +228,10 @@ pub struct GlyphRun {
 pub enum AnnotationOpKind {
     Link,
     Field,
+    /// A PSM placed annotation's text body (`PlacedAnnotation`): emitted as a
+    /// semantic annotation span around its layer and text ops; PDF renders it
+    /// as content (glyph text + OCG layer), not as a link annotation.
+    Note,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -291,6 +295,16 @@ pub fn lower_psm_with_diagnostics(
 ) -> (Vec<PagePresentation>, Vec<Diagnostic>) {
     let mut context = LoweringContext {
         struct_ids: index_structure(&document.structure),
+        annotation_blocks: document
+            .annotations
+            .iter()
+            .map(|placed| {
+                (
+                    crate::annotation_lanes::annotation_text_block_id(&placed.annotation),
+                    placed.clone(),
+                )
+            })
+            .collect(),
         ..LoweringContext::default()
     };
     for page in &document.pages {
@@ -329,7 +343,7 @@ pub fn lower_psm_with_diagnostics(
                 .collect(),
         ),
         colours: None,
-        layers: None,
+        layers: (!context.layers.is_empty()).then(|| context.layers.clone()),
     };
     let mut diagnostics = Vec::new();
     let pages = document
@@ -379,6 +393,10 @@ struct LoweringContext {
     fonts: BTreeMap<String, String>,
     images: BTreeMap<String, String>,
     struct_ids: BTreeMap<String, String>,
+    /// Layer ids declared by PSM text blocks (`TextBlock.layer`).
+    layers: BTreeMap<String, LayerResource>,
+    /// Placed annotations keyed by their rendered text block id.
+    annotation_blocks: BTreeMap<String, crate::psm::PlacedAnnotation>,
 }
 
 impl LoweringContext {
@@ -386,6 +404,14 @@ impl LoweringContext {
         use crate::psm::{BoxItem, Run};
         match item {
             BoxItem::TextBlock(block) => {
+                if let Some(layer) = block.layer.as_deref().filter(|layer| !layer.is_empty()) {
+                    self.layers
+                        .entry(layer.to_string())
+                        .or_insert_with(|| LayerResource {
+                            name: None,
+                            default_visible: None,
+                        });
+                }
                 for line in &block.lines {
                     for run in &line.items {
                         if let Run::TextRun(text) = run {
@@ -514,7 +540,38 @@ fn lower_item(
 ) -> u32 {
     use crate::psm::BoxItem;
     match item {
-        BoxItem::TextBlock(block) => lower_text_block(block, ops, context, mcid, page, diagnostics),
+        BoxItem::TextBlock(block) => {
+            let annotation = context.annotation_blocks.get(&block.id);
+            let annotation_id = annotation.map(|placed| placed.annotation.clone());
+            if let Some(placed) = annotation {
+                ops.push(Op::BeginAnnotation {
+                    kind: AnnotationOpKind::Note,
+                    id: Some(placed.annotation.clone()),
+                    rect: Some(placed.rect),
+                    struct_parent: None,
+                    target: None,
+                });
+            }
+            let layer = block
+                .layer
+                .as_deref()
+                .filter(|layer| !layer.is_empty())
+                .map(str::to_string);
+            if let Some(layer) = &layer {
+                ops.push(Op::BeginLayer {
+                    layer: layer.clone(),
+                    name: None,
+                });
+            }
+            let next = lower_text_block(block, ops, context, mcid, page, diagnostics);
+            if let Some(layer) = layer {
+                ops.push(Op::EndLayer { layer: Some(layer) });
+            }
+            if annotation_id.is_some() {
+                ops.push(Op::EndAnnotation { id: annotation_id });
+            }
+            next
+        }
         BoxItem::Image(image) => lower_image(image, ops, context, mcid),
         BoxItem::Path(path) => {
             ops.push(Op::Draw {

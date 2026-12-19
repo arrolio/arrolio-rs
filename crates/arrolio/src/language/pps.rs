@@ -323,6 +323,7 @@ fn annotation_kind_word(kind: AnnotationOpKind) -> &'static str {
     match kind {
         AnnotationOpKind::Link => "link",
         AnnotationOpKind::Field => "field",
+        AnnotationOpKind::Note => "note",
     }
 }
 

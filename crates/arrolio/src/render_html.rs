@@ -38,6 +38,7 @@ pub fn render_html(page: &PagePresentation, width: f64, height: f64) -> String {
     ));
     let mut open = 0usize;
     let mut open_layers = 0usize;
+    let mut annotation_closers: Vec<&'static str> = Vec::new();
     for op in &page.ops {
         match op {
             Op::Draw { body } => out.push_str(&draw_body(body, page, width, height)),
@@ -63,26 +64,41 @@ pub fn render_html(page: &PagePresentation, width: f64, height: f64) -> String {
             Op::BeginAnnotation {
                 kind, id, target, ..
             } => {
-                let href = match (kind, target) {
-                    (AnnotationOpKind::Link, Some(AnnotationTarget::Text(text))) => text.clone(),
-                    (_, Some(AnnotationTarget::Structured(map))) => map
-                        .get("href")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or("")
-                        .to_string(),
-                    _ => String::new(),
-                };
                 let id_attr = id
                     .as_ref()
                     .map(|value| format!(" id=\"{}\"", escape(value)))
                     .unwrap_or_default();
-                out.push_str(&format!("<a href=\"{}\"{id_attr}>\n", escape(&href)));
-                open += 1;
+                match kind {
+                    AnnotationOpKind::Note => {
+                        let annotation_attr = id
+                            .as_ref()
+                            .map(|value| format!(" data-annotation=\"{}\"", escape(value)))
+                            .unwrap_or_default();
+                        out.push_str(&format!(
+                            "<div data-kind=\"note\"{annotation_attr}{id_attr}>\n"
+                        ));
+                        annotation_closers.push("</div>\n");
+                    }
+                    _ => {
+                        let href = match (kind, target) {
+                            (AnnotationOpKind::Link, Some(AnnotationTarget::Text(text))) => {
+                                text.clone()
+                            }
+                            (_, Some(AnnotationTarget::Structured(map))) => map
+                                .get("href")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            _ => String::new(),
+                        };
+                        out.push_str(&format!("<a href=\"{}\"{id_attr}>\n", escape(&href)));
+                        annotation_closers.push("</a>\n");
+                    }
+                }
             }
             Op::EndAnnotation { .. } => {
-                if open > 0 {
-                    out.push_str("</a>\n");
-                    open -= 1;
+                if let Some(closer) = annotation_closers.pop() {
+                    out.push_str(closer);
                 }
             }
             Op::BeginLayer { layer, name } => {
@@ -104,6 +120,9 @@ pub fn render_html(page: &PagePresentation, width: f64, height: f64) -> String {
     }
     for _ in 0..open_layers {
         out.push_str("</div>\n");
+    }
+    for closer in annotation_closers.into_iter().rev() {
+        out.push_str(closer);
     }
     out.push_str("</div>\n");
     out

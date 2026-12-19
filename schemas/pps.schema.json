@@ -4,7 +4,13 @@
   "title": "Arrolio Page Presentation Stream (PPS) v0",
   "description": "The rendering model: the ordered operations that draw one PSM page. A PPS is a pure function of the PSM page — no measurement, no line breaking, no layout decisions. eikogram is the drawing kernel; GlyphText adds glyph-level text; marked content and annotation ops are first-class.",
   "type": "object",
-  "required": ["schema", "schema_version", "page", "ops", "resources"],
+  "required": [
+    "schema",
+    "schema_version",
+    "page",
+    "ops",
+    "resources"
+  ],
   "additionalProperties": false,
   "properties": {
     "schema": {
@@ -29,7 +35,9 @@
   "$defs": {
     "page_ref": {
       "type": "object",
-      "required": ["number"],
+      "required": [
+        "number"
+      ],
       "properties": {
         "number": {
           "type": "integer",
@@ -87,7 +95,9 @@
     },
     "font_resource": {
       "type": "object",
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
         "name": {
           "$ref": "common.schema.json#/$defs/name"
@@ -119,10 +129,18 @@
     },
     "image_resource": {
       "type": "object",
-      "required": ["format", "ref"],
+      "required": [
+        "format",
+        "ref"
+      ],
       "properties": {
         "format": {
-          "enum": ["png", "jpeg", "jpeg2000", "svg"]
+          "enum": [
+            "png",
+            "jpeg",
+            "jpeg2000",
+            "svg"
+          ]
         },
         "ref": {
           "type": "string",
@@ -169,7 +187,10 @@
     },
     "draw_op": {
       "type": "object",
-      "required": ["op", "body"],
+      "required": [
+        "op",
+        "body"
+      ],
       "properties": {
         "op": {
           "const": "draw"
@@ -185,13 +206,22 @@
       "oneOf": [
         {
           "type": "object",
-          "required": ["kind", "shape", "rect"],
+          "required": [
+            "kind",
+            "shape",
+            "rect"
+          ],
           "properties": {
             "kind": {
               "const": "shape"
             },
             "shape": {
-              "enum": ["rect", "ellipse", "polygon", "line"]
+              "enum": [
+                "rect",
+                "ellipse",
+                "polygon",
+                "line"
+              ]
             },
             "rect": {
               "$ref": "common.schema.json#/$defs/rect"
@@ -204,7 +234,10 @@
         },
         {
           "type": "object",
-          "required": ["kind", "path"],
+          "required": [
+            "kind",
+            "path"
+          ],
           "properties": {
             "kind": {
               "const": "path"
@@ -223,7 +256,11 @@
         },
         {
           "type": "object",
-          "required": ["kind", "image", "rect"],
+          "required": [
+            "kind",
+            "image",
+            "rect"
+          ],
           "properties": {
             "kind": {
               "const": "image"
@@ -243,7 +280,13 @@
     "glyph_run": {
       "type": "object",
       "description": "Glyph-level text run: font resource ref, glyph ids and/or text, per-glyph advances and offsets, direction, orientation, baseline.",
-      "required": ["font", "advances", "direction", "orientation", "baseline"],
+      "required": [
+        "font",
+        "advances",
+        "direction",
+        "orientation",
+        "baseline"
+      ],
       "properties": {
         "font": {
           "$ref": "common.schema.json#/$defs/id"
@@ -270,10 +313,17 @@
           }
         },
         "direction": {
-          "enum": ["ltr", "rtl", "ttb"]
+          "enum": [
+            "ltr",
+            "rtl",
+            "ttb"
+          ]
         },
         "orientation": {
-          "enum": ["upright", "rotated"]
+          "enum": [
+            "upright",
+            "rotated"
+          ]
         },
         "baseline": {
           "$ref": "common.schema.json#/$defs/point"
@@ -294,16 +344,23 @@
       "additionalProperties": false,
       "anyOf": [
         {
-          "required": ["glyphs"]
+          "required": [
+            "glyphs"
+          ]
         },
         {
-          "required": ["text"]
+          "required": [
+            "text"
+          ]
         }
       ]
     },
     "glyph_text_op": {
       "type": "object",
-      "required": ["op", "run"],
+      "required": [
+        "op",
+        "run"
+      ],
       "properties": {
         "op": {
           "const": "glyph_text"
@@ -316,7 +373,12 @@
     },
     "begin_marked_content_op": {
       "type": "object",
-      "required": ["op", "tag", "mcid", "struct_id"],
+      "required": [
+        "op",
+        "tag",
+        "mcid",
+        "struct_id"
+      ],
       "properties": {
         "op": {
           "const": "begin_marked_content"
@@ -336,7 +398,9 @@
     },
     "end_marked_content_op": {
       "type": "object",
-      "required": ["op"],
+      "required": [
+        "op"
+      ],
       "properties": {
         "op": {
           "const": "end_marked_content"
@@ -346,13 +410,20 @@
     },
     "begin_annotation_op": {
       "type": "object",
-      "required": ["op", "kind"],
+      "required": [
+        "op",
+        "kind"
+      ],
       "properties": {
         "op": {
           "const": "begin_annotation"
         },
         "kind": {
-          "enum": ["link", "field"]
+          "enum": [
+            "link",
+            "field",
+            "note"
+          ]
         },
         "id": {
           "$ref": "common.schema.json#/$defs/id"
@@ -379,7 +450,9 @@
     },
     "end_annotation_op": {
       "type": "object",
-      "required": ["op"],
+      "required": [
+        "op"
+      ],
       "properties": {
         "op": {
           "const": "end_annotation"
@@ -393,7 +466,10 @@
     "begin_layer_op": {
       "type": "object",
       "description": "Begin an optional content group (layer) marked-content sequence.",
-      "required": ["op", "layer"],
+      "required": [
+        "op",
+        "layer"
+      ],
       "properties": {
         "op": {
           "const": "begin_layer"
@@ -410,7 +486,9 @@
     "end_layer_op": {
       "type": "object",
       "description": "End the current layer marked-content sequence.",
-      "required": ["op"],
+      "required": [
+        "op"
+      ],
       "properties": {
         "op": {
           "const": "end_layer"
@@ -423,13 +501,30 @@
     },
     "run_decoration": {
       "type": "object",
-      "required": ["kind"],
+      "required": [
+        "kind"
+      ],
       "properties": {
         "kind": {
-          "enum": ["underline", "overline", "side-line", "emphasis-dot", "wavy"]
+          "enum": [
+            "underline",
+            "overline",
+            "side-line",
+            "emphasis-dot",
+            "wavy"
+          ]
         },
         "side": {
-          "enum": ["left", "right", "top", "bottom", "under", "over", "start", "end"]
+          "enum": [
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "under",
+            "over",
+            "start",
+            "end"
+          ]
         },
         "style": {
           "$ref": "common.schema.json#/$defs/style"

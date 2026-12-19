@@ -63,7 +63,11 @@
   "$defs": {
     "document_info": {
       "type": "object",
-      "required": ["title", "lang", "direction"],
+      "required": [
+        "title",
+        "lang",
+        "direction"
+      ],
       "properties": {
         "id": {
           "$ref": "common.schema.json#/$defs/id"
@@ -83,7 +87,12 @@
     },
     "page": {
       "type": "object",
-      "required": ["number", "page_master", "media_box", "regions"],
+      "required": [
+        "number",
+        "page_master",
+        "media_box",
+        "regions"
+      ],
       "properties": {
         "id": {
           "$ref": "common.schema.json#/$defs/id"
@@ -105,7 +114,12 @@
           "$ref": "common.schema.json#/$defs/rect"
         },
         "rotation": {
-          "enum": [0, 90, 180, 270]
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ]
         },
         "regions": {
           "type": "array",
@@ -121,7 +135,11 @@
     },
     "region": {
       "type": "object",
-      "required": ["name", "rect", "items"],
+      "required": [
+        "name",
+        "rect",
+        "items"
+      ],
       "properties": {
         "name": {
           "$ref": "common.schema.json#/$defs/name"
@@ -191,7 +209,12 @@
     "text_block": {
       "type": "object",
       "description": "A composed block of lines. `role` is an open construct-registry name (paragraph, heading, list-item, ...).",
-      "required": ["type", "id", "rect", "lines"],
+      "required": [
+        "type",
+        "id",
+        "rect",
+        "lines"
+      ],
       "properties": {
         "type": {
           "const": "text_block"
@@ -216,13 +239,22 @@
         },
         "character_grid": {
           "$ref": "common.schema.json#/$defs/character_grid"
+        },
+        "layer": {
+          "$ref": "common.schema.json#/$defs/id"
         }
       },
       "additionalProperties": false
     },
     "line": {
       "type": "object",
-      "required": ["type", "id", "baseline", "size", "items"],
+      "required": [
+        "type",
+        "id",
+        "baseline",
+        "size",
+        "items"
+      ],
       "properties": {
         "type": {
           "const": "line"
@@ -243,7 +275,14 @@
           }
         },
         "align": {
-          "enum": ["left", "right", "center", "justify", "start", "end"]
+          "enum": [
+            "left",
+            "right",
+            "center",
+            "justify",
+            "start",
+            "end"
+          ]
         }
       },
       "additionalProperties": false
@@ -251,7 +290,14 @@
     "text_run": {
       "type": "object",
       "description": "A glyph-level text run. `font` names a font resource; `advances` and `offsets` are resolved (points).",
-      "required": ["type", "id", "font", "size", "direction", "orientation"],
+      "required": [
+        "type",
+        "id",
+        "font",
+        "size",
+        "direction",
+        "orientation"
+      ],
       "properties": {
         "type": {
           "const": "text_run"
@@ -287,10 +333,17 @@
           }
         },
         "direction": {
-          "enum": ["ltr", "rtl", "ttb"]
+          "enum": [
+            "ltr",
+            "rtl",
+            "ttb"
+          ]
         },
         "orientation": {
-          "enum": ["upright", "rotated"]
+          "enum": [
+            "upright",
+            "rotated"
+          ]
         },
         "style": {
           "$ref": "common.schema.json#/$defs/style"
@@ -305,16 +358,24 @@
       "additionalProperties": false,
       "anyOf": [
         {
-          "required": ["text"]
+          "required": [
+            "text"
+          ]
         },
         {
-          "required": ["glyphs"]
+          "required": [
+            "glyphs"
+          ]
         }
       ]
     },
     "inline_box": {
       "type": "object",
-      "required": ["type", "id", "rect"],
+      "required": [
+        "type",
+        "id",
+        "rect"
+      ],
       "properties": {
         "type": {
           "const": "inline_box"
@@ -339,7 +400,11 @@
     },
     "path_run": {
       "type": "object",
-      "required": ["type", "id", "path"],
+      "required": [
+        "type",
+        "id",
+        "path"
+      ],
       "properties": {
         "type": {
           "const": "path_run"
@@ -364,7 +429,12 @@
     },
     "image_run": {
       "type": "object",
-      "required": ["type", "id", "rect", "image"],
+      "required": [
+        "type",
+        "id",
+        "rect",
+        "image"
+      ],
       "properties": {
         "type": {
           "const": "image_run"
@@ -383,7 +453,12 @@
     },
     "image": {
       "type": "object",
-      "required": ["type", "id", "rect", "image"],
+      "required": [
+        "type",
+        "id",
+        "rect",
+        "image"
+      ],
       "properties": {
         "type": {
           "const": "image"
@@ -408,7 +483,11 @@
     },
     "path": {
       "type": "object",
-      "required": ["type", "id", "path"],
+      "required": [
+        "type",
+        "id",
+        "path"
+      ],
       "properties": {
         "type": {
           "const": "path"
@@ -436,7 +515,12 @@
     },
     "table": {
       "type": "object",
-      "required": ["type", "id", "rect", "rows"],
+      "required": [
+        "type",
+        "id",
+        "rect",
+        "rows"
+      ],
       "properties": {
         "type": {
           "const": "table"
@@ -464,7 +548,10 @@
     },
     "table_row": {
       "type": "object",
-      "required": ["id", "cells"],
+      "required": [
+        "id",
+        "cells"
+      ],
       "properties": {
         "id": {
           "$ref": "common.schema.json#/$defs/id"
@@ -480,7 +567,10 @@
     },
     "table_cell": {
       "type": "object",
-      "required": ["id", "rect"],
+      "required": [
+        "id",
+        "rect"
+      ],
       "properties": {
         "id": {
           "$ref": "common.schema.json#/$defs/id"
@@ -507,7 +597,12 @@
     },
     "group": {
       "type": "object",
-      "required": ["type", "id", "rect", "children"],
+      "required": [
+        "type",
+        "id",
+        "rect",
+        "children"
+      ],
       "properties": {
         "type": {
           "const": "group"
@@ -535,7 +630,11 @@
     },
     "stream": {
       "type": "object",
-      "required": ["id", "flow", "fragments"],
+      "required": [
+        "id",
+        "flow",
+        "fragments"
+      ],
       "properties": {
         "id": {
           "$ref": "common.schema.json#/$defs/id"
@@ -559,7 +658,12 @@
     "fragment": {
       "type": "object",
       "description": "The join between the stream axis and the page axis.",
-      "required": ["page", "region", "item_range", "break"],
+      "required": [
+        "page",
+        "region",
+        "item_range",
+        "break"
+      ],
       "properties": {
         "id": {
           "$ref": "common.schema.json#/$defs/id"
@@ -575,7 +679,12 @@
           "$ref": "common.schema.json#/$defs/index_range"
         },
         "break": {
-          "enum": ["page", "column", "region", "none"]
+          "enum": [
+            "page",
+            "column",
+            "region",
+            "none"
+          ]
         },
         "continuation": {
           "type": "boolean"
@@ -586,14 +695,22 @@
     "anchor": {
       "type": "object",
       "description": "Content range ↔ box/line/glyph range. Offsets are zero-based over marker-stripped text.",
-      "required": ["source", "page", "box", "kind"],
+      "required": [
+        "source",
+        "page",
+        "box",
+        "kind"
+      ],
       "properties": {
         "id": {
           "$ref": "common.schema.json#/$defs/id"
         },
         "source": {
           "type": "object",
-          "required": ["node", "offset_range"],
+          "required": [
+            "node",
+            "offset_range"
+          ],
           "properties": {
             "node": {
               "$ref": "common.schema.json#/$defs/id"
@@ -615,14 +732,24 @@
           "$ref": "common.schema.json#/$defs/index_range"
         },
         "kind": {
-          "enum": ["link", "ref", "annotation", "structure"]
+          "enum": [
+            "link",
+            "ref",
+            "annotation",
+            "structure"
+          ]
         }
       },
       "additionalProperties": false
     },
     "struct_node": {
       "type": "object",
-      "required": ["id", "role", "namespace", "children"],
+      "required": [
+        "id",
+        "role",
+        "namespace",
+        "children"
+      ],
       "properties": {
         "id": {
           "$ref": "common.schema.json#/$defs/id"
@@ -631,7 +758,11 @@
           "$ref": "common.schema.json#/$defs/name"
         },
         "namespace": {
-          "enum": ["SSN_2_0", "SSN_1_7", "MATHML"]
+          "enum": [
+            "SSN_2_0",
+            "SSN_1_7",
+            "MATHML"
+          ]
         },
         "children": {
           "type": "array",
@@ -660,7 +791,9 @@
     },
     "box_ref": {
       "type": "object",
-      "required": ["box"],
+      "required": [
+        "box"
+      ],
       "properties": {
         "box": {
           "$ref": "common.schema.json#/$defs/id"
@@ -670,7 +803,13 @@
     },
     "placed_annotation": {
       "type": "object",
-      "required": ["annotation", "kind", "anchor", "lane", "rect"],
+      "required": [
+        "annotation",
+        "kind",
+        "anchor",
+        "lane",
+        "rect"
+      ],
       "properties": {
         "annotation": {
           "$ref": "common.schema.json#/$defs/id"
@@ -694,7 +833,10 @@
           "$ref": "common.schema.json#/$defs/rect"
         },
         "orientation": {
-          "enum": ["upright", "rotated"]
+          "enum": [
+            "upright",
+            "rotated"
+          ]
         },
         "continuation": {
           "type": "boolean"
@@ -704,13 +846,30 @@
     },
     "run_decoration": {
       "type": "object",
-      "required": ["kind"],
+      "required": [
+        "kind"
+      ],
       "properties": {
         "kind": {
-          "enum": ["underline", "overline", "side-line", "emphasis-dot", "wavy"]
+          "enum": [
+            "underline",
+            "overline",
+            "side-line",
+            "emphasis-dot",
+            "wavy"
+          ]
         },
         "side": {
-          "enum": ["left", "right", "top", "bottom", "under", "over", "start", "end"]
+          "enum": [
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "under",
+            "over",
+            "start",
+            "end"
+          ]
         },
         "style": {
           "$ref": "common.schema.json#/$defs/style"

@@ -63,9 +63,9 @@ pub mod text_direction;
 pub mod textlayout;
 pub mod toc_builder;
 
-pub use annotation_lanes::place_annotations;
+pub use annotation_lanes::{annotation_text_block_id, place_annotations, render_annotations};
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
-pub use content::Content;
+pub use content::{annotation_plain_text, inlines_plain_text, Content};
 pub use diagnostics::{
     Diagnostic, DiagnosticCodeEntry, DiagnosticCodeRegistry, DiagnosticSource,
     DiagnosticSourceObject, DiagnosticStage, DiagnosticsDocument, Severity,

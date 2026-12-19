@@ -11,6 +11,63 @@ use crate::diagnostics::Diagnostic;
 use crate::envelope::{SchemaEnvelope, CONTENT_SCHEMA};
 use crate::error::Result;
 
+/// Plain text of an inline sequence: text, the inlines of spans and links,
+/// the display text (or text target) of cross-references, the annotation id of
+/// note references, and the base text of ruby annotations.
+pub fn inlines_plain_text(inlines: &[Inline]) -> String {
+    let mut out = String::new();
+    for inline in inlines {
+        match inline {
+            Inline::Text(text) => out.push_str(&text.text),
+            Inline::Span(span) => out.push_str(&inlines_plain_text(&span.inlines)),
+            Inline::Link(link) => out.push_str(&inlines_plain_text(&link.inlines)),
+            Inline::Ruby(Ruby { base, .. }) => out.push_str(&inlines_plain_text(base)),
+            Inline::Xref(Xref { target, text }) => {
+                if let Some(text) = text {
+                    out.push_str(text);
+                } else if let XrefTarget::Text(target) = target {
+                    out.push_str(target);
+                }
+            }
+            Inline::NoteRef(note_ref) => out.push_str(&note_ref.annotation_id),
+        }
+    }
+    out
+}
+
+/// Plain text of an annotation body, extracted from `value` first and then
+/// `payload` (`ValueOrInlines::Text`/`Inlines` or `Payload::Text`/`Inlines`).
+///
+/// Image payloads have no plain text (`Payload::Image` → `None`). The result
+/// is trimmed and returned only when non-empty.
+pub fn annotation_plain_text(annotation: &Annotation) -> Option<String> {
+    if let Some(value) = &annotation.value {
+        let text = match value {
+            ValueOrInlines::Text(text) => text.clone(),
+            ValueOrInlines::Inlines(inlines) => inlines_plain_text(inlines),
+        };
+        if let Some(text) = trimmed_non_empty_string(&text) {
+            return Some(text);
+        }
+    }
+    if let Some(payload) = &annotation.payload {
+        let text = match payload {
+            Payload::Text(text) => text.clone(),
+            Payload::Inlines(inlines) => inlines_plain_text(inlines),
+            Payload::Image(_) => return None,
+        };
+        if let Some(text) = trimmed_non_empty_string(&text) {
+            return Some(text);
+        }
+    }
+    None
+}
+
+fn trimmed_non_empty_string(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Content {
     pub schema: String,

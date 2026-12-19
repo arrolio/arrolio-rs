@@ -224,6 +224,7 @@ fn box_role_registry_maps_roles_to_pdf_structure_types() {
         ("link", "Link"),
         ("quote", "BlockQuote"),
         ("code", "Code"),
+        ("annotation", "Note"),
     ];
     for (role, structure_type) in expected {
         assert!(registry.is_known(role), "role {role} missing");

@@ -1789,18 +1789,26 @@ impl<'a> Renderer<'a> {
         rect: Option<crate::common::Rect>,
         target: &Option<AnnotationTarget>,
     ) {
-        if kind != AnnotationOpKind::Link {
-            let mut extra = serde_json::Map::new();
-            extra.insert(
-                "annotation_kind".to_string(),
-                serde_json::Value::String("field".to_string()),
-            );
-            self.report(
-                "ARO-RENDERER-006",
-                "annotation kind `field` has no PDF representation; annotation skipped".to_string(),
-                extra,
-            );
-            return;
+        match kind {
+            // Annotation text bodies (`PlacedAnnotation` notes) render as
+            // layer-grouped glyph text already; there is no PDF annotation
+            // object to create.
+            AnnotationOpKind::Note => return,
+            AnnotationOpKind::Field => {
+                let mut extra = serde_json::Map::new();
+                extra.insert(
+                    "annotation_kind".to_string(),
+                    serde_json::Value::String("field".to_string()),
+                );
+                self.report(
+                    "ARO-RENDERER-006",
+                    "annotation kind `field` has no PDF representation; annotation skipped"
+                        .to_string(),
+                    extra,
+                );
+                return;
+            }
+            AnnotationOpKind::Link => {}
         }
         let Some(rect) = rect else {
             let mut extra = serde_json::Map::new();

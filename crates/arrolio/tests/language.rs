@@ -101,6 +101,7 @@ fn psm_language_covers_every_box_kind() {
         lines: Vec::new(),
         style: None,
         character_grid: None,
+        layer: None,
     };
     let inline_box = InlineBox {
         id: "inline-1".to_string(),

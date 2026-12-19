@@ -147,6 +147,7 @@ fn lowering_handles_images_paths_groups_and_mcids() {
         lines: vec![line("l1", Point { x: 1.0, y: 2.0 })],
         style: None,
         character_grid: None,
+        layer: None,
     };
     let page = arrolio::psm::Page {
         id: None,

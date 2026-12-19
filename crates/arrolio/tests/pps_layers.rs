@@ -478,6 +478,7 @@ fn psm_document() -> LayoutDocument {
         lines: vec![line],
         style: None,
         character_grid: None,
+        layer: None,
     };
     let page = Page {
         id: None,
