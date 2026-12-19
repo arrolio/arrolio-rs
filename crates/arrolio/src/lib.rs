@@ -30,6 +30,6 @@ pub use envelope::{
 };
 pub use error::{ModelError, Result};
 pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
-pub use pps::PagePresentation;
+pub use pps::{lower_psm, PagePresentation};
 pub use psm::LayoutDocument;
 pub use registry::AnnotationKindRegistry;

@@ -178,3 +178,283 @@ pub enum AnnotationTarget {
     Text(String),
     Structured(serde_json::Map<String, Value>),
 }
+
+/// Pure lowering of a PSM document into PPS pages: no measurement, no
+/// line breaking, no layout decisions.
+pub fn lower_psm(document: &crate::psm::LayoutDocument) -> Vec<PagePresentation> {
+    let mut context = LoweringContext {
+        struct_ids: index_structure(&document.structure),
+        ..LoweringContext::default()
+    };
+    for page in &document.pages {
+        for region in &page.regions {
+            for item in &region.items {
+                context.index_item(item);
+            }
+        }
+    }
+    let resources = Resources {
+        fonts: Some(
+            context
+                .fonts
+                .iter()
+                .map(|(name, id)| {
+                    (
+                        id.clone(),
+                        FontResource {
+                            name: name.clone(),
+                            program: None,
+                            cid: None,
+                            widths: None,
+                            to_unicode: None,
+                            subset: None,
+                            embedded: None,
+                        },
+                    )
+                })
+                .collect(),
+        ),
+        images: Some(
+            context
+                .images
+                .iter()
+                .map(|(resource, id)| (id.clone(), image_resource(resource)))
+                .collect(),
+        ),
+        colours: None,
+    };
+    document
+        .pages
+        .iter()
+        .map(|page| lower_page(page, &context, &resources, &document.schema_version))
+        .collect()
+}
+
+#[derive(Default)]
+struct LoweringContext {
+    fonts: BTreeMap<String, String>,
+    images: BTreeMap<String, String>,
+    struct_ids: BTreeMap<String, String>,
+}
+
+impl LoweringContext {
+    fn index_item(&mut self, item: &crate::psm::BoxItem) {
+        use crate::psm::{BoxItem, Run};
+        match item {
+            BoxItem::TextBlock(block) => {
+                for line in &block.lines {
+                    for run in &line.items {
+                        if let Run::TextRun(text) = run {
+                            self.register_font(&text.font);
+                        }
+                    }
+                }
+            }
+            BoxItem::TextRun(run) => self.register_font(&run.font),
+            BoxItem::Image(image) => self.register_image(&image.image.resource),
+            BoxItem::InlineBox(inline) => {
+                if let Some(children) = &inline.children {
+                    for child in children {
+                        self.index_item(child);
+                    }
+                }
+            }
+            BoxItem::Table(table) => {
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        if let Some(items) = &cell.items {
+                            for child in items {
+                                self.index_item(child);
+                            }
+                        }
+                    }
+                }
+            }
+            BoxItem::Group(group) => {
+                for child in &group.children {
+                    self.index_item(child);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn register_font(&mut self, name: &str) {
+        if self.fonts.contains_key(name) {
+            return;
+        }
+        let id = format!("F{}", self.fonts.len() + 1);
+        self.fonts.insert(name.to_string(), id);
+    }
+
+    fn register_image(&mut self, resource: &str) {
+        if self.images.contains_key(resource) {
+            return;
+        }
+        let id = format!("I{}", self.images.len() + 1);
+        self.images.insert(resource.to_string(), id);
+    }
+}
+
+fn image_resource(resource: &str) -> ImageResource {
+    let lower = resource.to_ascii_lowercase();
+    let format = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        ImageFormat::Jpeg
+    } else if lower.ends_with(".jp2") {
+        ImageFormat::Jpeg2000
+    } else if lower.ends_with(".svg") {
+        ImageFormat::Svg
+    } else {
+        ImageFormat::Png
+    };
+    ImageResource {
+        format,
+        image_ref: resource.to_string(),
+        width: None,
+        height: None,
+    }
+}
+
+fn index_structure(node: &crate::psm::StructNode) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    collect_struct_ids(node, &mut map);
+    map
+}
+
+fn collect_struct_ids(node: &crate::psm::StructNode, map: &mut BTreeMap<String, String>) {
+    if node.id.starts_with("struct-") && node.children.len() == 1 {
+        if let crate::psm::StructChild::BoxRef(box_ref) = &node.children[0] {
+            map.insert(box_ref.box_id.clone(), node.id.clone());
+        }
+    }
+    for child in &node.children {
+        if let crate::psm::StructChild::Node(child_node) = child {
+            collect_struct_ids(child_node, map);
+        }
+    }
+}
+
+fn lower_page(
+    page: &crate::psm::Page,
+    context: &LoweringContext,
+    resources: &Resources,
+    schema_version: &str,
+) -> PagePresentation {
+    let mut ops = Vec::new();
+    let mut mcid = 0u32;
+    for region in &page.regions {
+        for item in &region.items {
+            mcid = lower_item(item, &mut ops, context, mcid);
+        }
+    }
+    PagePresentation {
+        schema: "arrolio.pps".to_string(),
+        schema_version: schema_version.to_string(),
+        page: PageRef {
+            number: page.number,
+            page_master: Some(page.page_master.clone()),
+        },
+        ops,
+        resources: resources.clone(),
+    }
+}
+
+fn lower_item(
+    item: &crate::psm::BoxItem,
+    ops: &mut Vec<Op>,
+    context: &LoweringContext,
+    mcid: u32,
+) -> u32 {
+    use crate::psm::BoxItem;
+    match item {
+        BoxItem::TextBlock(block) => lower_text_block(block, ops, context, mcid),
+        BoxItem::Image(image) => lower_image(image, ops, context, mcid),
+        BoxItem::Path(path) => {
+            ops.push(Op::Draw {
+                body: DrawBody::Path(PathDraw {
+                    path: path.path.clone(),
+                    style: path.style.clone(),
+                }),
+            });
+            mcid
+        }
+        BoxItem::Group(group) => group.children.iter().fold(mcid, |current, child| {
+            lower_item(child, ops, context, current)
+        }),
+        _ => mcid,
+    }
+}
+
+fn lower_text_block(
+    block: &crate::psm::TextBlock,
+    ops: &mut Vec<Op>,
+    context: &LoweringContext,
+    mut mcid: u32,
+) -> u32 {
+    use crate::psm::Run;
+    let struct_id = context.struct_ids.get(&block.id);
+    if let Some(struct_id) = struct_id {
+        ops.push(Op::BeginMarkedContent {
+            tag: "P".to_string(),
+            mcid,
+            struct_id: struct_id.clone(),
+        });
+        mcid += 1;
+    }
+    for line in &block.lines {
+        for run in &line.items {
+            if let Run::TextRun(text) = run {
+                ops.push(Op::GlyphText {
+                    run: GlyphRun {
+                        font: context.fonts.get(&text.font).cloned().unwrap_or_default(),
+                        glyphs: text.glyphs.clone(),
+                        text: text.text.clone(),
+                        advances: text.advances.clone().unwrap_or_default(),
+                        offsets: text.offsets.clone(),
+                        direction: text.direction,
+                        orientation: text.orientation,
+                        baseline: line.baseline,
+                        size: Some(text.size),
+                        style: text.style.clone(),
+                    },
+                });
+            }
+        }
+    }
+    if struct_id.is_some() {
+        ops.push(Op::EndMarkedContent);
+    }
+    mcid
+}
+
+fn lower_image(
+    image: &crate::psm::Image,
+    ops: &mut Vec<Op>,
+    context: &LoweringContext,
+    mut mcid: u32,
+) -> u32 {
+    let struct_id = context.struct_ids.get(&image.id);
+    if let Some(struct_id) = struct_id {
+        ops.push(Op::BeginMarkedContent {
+            tag: "Figure".to_string(),
+            mcid,
+            struct_id: struct_id.clone(),
+        });
+        mcid += 1;
+    }
+    let image_id = context
+        .images
+        .get(&image.image.resource)
+        .cloned()
+        .unwrap_or_default();
+    ops.push(Op::Draw {
+        body: DrawBody::Image(ImageDraw {
+            image: image_id,
+            rect: image.rect,
+        }),
+    });
+    if struct_id.is_some() {
+        ops.push(Op::EndMarkedContent);
+    }
+    mcid
+}
