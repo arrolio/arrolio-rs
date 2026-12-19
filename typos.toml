@@ -4,6 +4,11 @@ extend-exclude = ["target/", ".git/", "schemas/fixtures/"]
 [default.extend-words]
 arrolio = "arrolio"
 Arrolio = "Arrolio"
+FO = "FO"
+Fo = "Fo"
+fo = "fo"
+xsl = "xsl"
+XSL = "XSL"
 hanology = "hanology"
 Hanology = "Hanology"
 cham = "cham"
