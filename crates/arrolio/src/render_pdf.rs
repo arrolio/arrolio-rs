@@ -1373,15 +1373,30 @@ impl<'a> Renderer<'a> {
             .as_bytes(),
         );
 
-        let chars: Vec<char> = text.chars().collect();
-        let positioned = chars.len() > 1
-            && run.advances.len() == chars.len()
-            && run.advances.iter().all(|value| value.is_finite());
+        // Right-to-left runs are emitted in visual order: glyphs and their
+        // advances are reversed so glyph shapes stay unmirrored while the
+        // run fills its box left-to-right.
+        let rtl = run.direction == TextDirection::Rtl;
+        let glyph_chars: Vec<char> = if rtl {
+            text.chars().rev().collect()
+        } else {
+            text.chars().collect()
+        };
+        let reversed_advances: Vec<f64>;
+        let advances: &[f64] = if rtl {
+            reversed_advances = run.advances.iter().rev().copied().collect();
+            &reversed_advances
+        } else {
+            &run.advances
+        };
+        let positioned = glyph_chars.len() > 1
+            && advances.len() == glyph_chars.len()
+            && advances.iter().all(|value| value.is_finite());
         if positioned {
             let mut offset = 0.0;
-            for (index, character) in chars.iter().enumerate() {
+            for (index, character) in glyph_chars.iter().enumerate() {
                 if index > 0 {
-                    offset += run.advances[index - 1];
+                    offset += advances[index - 1];
                 }
                 let tx = origin_x + a * offset;
                 let ty = origin_y + b * offset;
@@ -1415,7 +1430,12 @@ impl<'a> Renderer<'a> {
                 )
                 .as_bytes(),
             );
-            push_glyph_text(&mut self.content, encoder.as_ref(), text);
+            if rtl {
+                let visual: String = text.chars().rev().collect();
+                push_glyph_text(&mut self.content, encoder.as_ref(), &visual);
+            } else {
+                push_glyph_text(&mut self.content, encoder.as_ref(), text);
+            }
             self.content.extend_from_slice(b" Tj\n");
         }
         self.content.extend_from_slice(b"ET\n");
@@ -1443,10 +1463,17 @@ impl<'a> Renderer<'a> {
             return;
         };
         let char_count = text.chars().count();
+        let reversed_advances: Vec<f64>;
+        let source_advances: &[f64] = if run.direction == TextDirection::Rtl {
+            reversed_advances = run.advances.iter().rev().copied().collect();
+            &reversed_advances
+        } else {
+            &run.advances
+        };
         let advances = (char_count > 0
-            && run.advances.len() == char_count
-            && run.advances.iter().all(|advance| advance.is_finite()))
-        .then_some(run.advances.as_slice());
+            && source_advances.len() == char_count
+            && source_advances.iter().all(|advance| advance.is_finite()))
+        .then_some(source_advances);
         let width = match advances {
             Some(advances) => advances.iter().sum(),
             None => char_count as f64 * size * 0.5,

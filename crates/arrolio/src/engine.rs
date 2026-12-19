@@ -27,7 +27,7 @@ use crate::psm::{
     Region, Run, RunDecoration, RunDecorationKind, Stream, StructChild, StructNamespace,
     StructNode, TextBlock, TextDirection, TextRun,
 };
-use crate::textlayout::{BaselineShift, ParagraphRun};
+use crate::textlayout::{BaselineShift, ParagraphRun, RunDirection};
 
 pub use crate::flowables::Flowable;
 
@@ -1261,7 +1261,10 @@ pub(crate) fn to_psm_block(
                 glyphs: None,
                 advances: Some(advances),
                 offsets,
-                direction: TextDirection::Ltr,
+                direction: match run.direction.unwrap_or(RunDirection::Ltr) {
+                    RunDirection::Ltr => TextDirection::Ltr,
+                    RunDirection::Rtl => TextDirection::Rtl,
+                },
                 orientation: Orientation::Upright,
                 style: Some(run_style),
                 decorations: (!decorations.is_empty()).then_some(decorations),
