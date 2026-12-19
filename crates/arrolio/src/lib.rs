@@ -7,6 +7,8 @@
 
 pub mod canonical;
 pub mod cham;
+pub mod color;
+pub mod column_set;
 pub mod common;
 pub mod content;
 pub mod cross_reference;
@@ -31,6 +33,7 @@ pub mod render_html;
 pub mod render_pdf;
 pub mod render_svg;
 pub mod table;
+pub mod text_direction;
 pub mod textlayout;
 pub mod toc_builder;
 

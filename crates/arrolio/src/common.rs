@@ -109,6 +109,51 @@ pub enum WritingMode {
     TbLr,
 }
 
+impl WritingMode {
+    pub fn vertical(self) -> bool {
+        matches!(self, WritingMode::TbRl | WritingMode::TbLr)
+    }
+
+    pub fn rtl(self) -> bool {
+        matches!(self, WritingMode::RlTb | WritingMode::TbRl)
+    }
+
+    pub fn ltr(self) -> bool {
+        matches!(self, WritingMode::LrTb | WritingMode::TbLr)
+    }
+
+    /// Inline progression direction as a 2D vector (x right, y down).
+    pub fn inline_direction(self) -> [i32; 2] {
+        match self {
+            WritingMode::LrTb => [1, 0],
+            WritingMode::RlTb => [-1, 0],
+            WritingMode::TbRl => [0, 1],
+            WritingMode::TbLr => [0, -1],
+        }
+    }
+
+    /// Block progression direction as a 2D vector (x right, y down).
+    pub fn block_direction(self) -> [i32; 2] {
+        match self {
+            WritingMode::LrTb | WritingMode::RlTb => [0, 1],
+            WritingMode::TbRl => [-1, 0],
+            WritingMode::TbLr => [1, 0],
+        }
+    }
+
+    /// Parses XSL-FO spellings (`lr-tb` / `lr_tb` / `lrtb`, …); unknown
+    /// values fall back to `LrTb`.
+    pub fn parse(value: &str) -> WritingMode {
+        match value.to_lowercase().replace('-', "_").as_str() {
+            "lr_tb" | "lrtb" => WritingMode::LrTb,
+            "rl_tb" | "rltb" => WritingMode::RlTb,
+            "tb_rl" | "tbrl" => WritingMode::TbRl,
+            "tb_lr" | "tblr" => WritingMode::TbLr,
+            _ => WritingMode::LrTb,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
