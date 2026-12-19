@@ -6,3 +6,6 @@ crates/arrolio/grammars/** -text
 # Golden layout fixtures are compared byte-exactly after canonicalization:
 # keep LF line endings on every checkout.
 crates/arrolio/tests/fixtures/golden/** text eol=lf
+
+# Embedded sRGB ICC profile: binary bytes must round-trip untouched.
+crates/arrolio/data/*.icc -text

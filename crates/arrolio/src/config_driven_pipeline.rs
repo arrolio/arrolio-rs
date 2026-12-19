@@ -145,6 +145,7 @@ impl ConfigDrivenPipeline {
         };
         let options = RenderOptions {
             font_paths: self.resolved_font_paths_for_renderer(),
+            ..RenderOptions::default()
         };
         render_document_with_options(
             &pdf_pages,

@@ -529,9 +529,16 @@ fn renderer_reports_missing_font_and_missing_image() {
         "MissingFace".to_string(),
         "/does/not/exist-arrolio.ttf".to_string(),
     );
-    let report =
-        render_pdf_with_options_and_report(&page, 100.0, 100.0, &RenderOptions { font_paths })
-            .expect("missing files do not fail the render");
+    let report = render_pdf_with_options_and_report(
+        &page,
+        100.0,
+        100.0,
+        &RenderOptions {
+            font_paths,
+            ..RenderOptions::default()
+        },
+    )
+    .expect("missing files do not fail the render");
     assert!(
         report
             .diagnostics
@@ -566,9 +573,16 @@ fn renderer_reports_glyph_missing_from_embedded_font() {
         "TestFamily".to_string(),
         font_path.to_string_lossy().into_owned(),
     );
-    let report =
-        render_pdf_with_options_and_report(&page, 200.0, 100.0, &RenderOptions { font_paths })
-            .expect("renders");
+    let report = render_pdf_with_options_and_report(
+        &page,
+        200.0,
+        100.0,
+        &RenderOptions {
+            font_paths,
+            ..RenderOptions::default()
+        },
+    )
+    .expect("renders");
     let diagnostic = report
         .diagnostics
         .iter()

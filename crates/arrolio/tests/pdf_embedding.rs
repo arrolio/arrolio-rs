@@ -179,7 +179,10 @@ fn embeds_truetype_font_as_type0_and_encodes_hex_glyph_ids() {
         "TestFamily".to_string(),
         font_path.to_string_lossy().into_owned(),
     );
-    let options = RenderOptions { font_paths };
+    let options = RenderOptions {
+        font_paths,
+        ..RenderOptions::default()
+    };
     let bytes = render_pdf_with_options(&presentation, 200.0, 100.0, &options).expect("renders");
     let text = String::from_utf8_lossy(&bytes);
 
@@ -476,8 +479,16 @@ fn missing_font_and_image_files_are_skipped() {
         "MissingFace".to_string(),
         "/does/not/exist-arrolio.ttf".to_string(),
     );
-    let bytes = render_pdf_with_options(&presentation, 100.0, 100.0, &RenderOptions { font_paths })
-        .expect("missing files do not fail the render");
+    let bytes = render_pdf_with_options(
+        &presentation,
+        100.0,
+        100.0,
+        &RenderOptions {
+            font_paths,
+            ..RenderOptions::default()
+        },
+    )
+    .expect("missing files do not fail the render");
     let text = String::from_utf8_lossy(&bytes);
     assert!(!text.contains("/Subtype /Type0"), "{text}");
     assert!(!text.contains("/Subtype /Image"), "{text}");

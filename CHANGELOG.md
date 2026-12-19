@@ -4,6 +4,24 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (PDF/A-4, PDF/UA-2 and WTPDF conformance profiles)
+
+- `render_pdf::PdfConformance` (`None`, `PdfA4`, `PdfA4f`, `PdfA4e`,
+  `PdfUa2`, `WtpdfReuse`, `WtpdfAccessibility`) on `RenderOptions`;
+  `DocumentMetadata.lang`.
+- PDF/A-4 profiles: XMP `pdfaid:part=4`, `pdfaid:rev=2020`,
+  `pdfaid:conformance=F|E`, catalog `/OutputIntents` with a standard
+  sRGB OutputIntent and embedded ICC profile (`data/srgb.icc`).
+- PDF/UA-2: XMP `pdfuaid:part=2`, catalog `/Lang`,
+  `/ViewerPreferences /DisplayDocTitle true`, `/MarkInfo /Marked true`,
+  structure `/Namespaces` (`http://iso.org/pdf2/ssn`), Document root
+  `/NS` and FENote/H1 role mappings.
+- WTPDF 1.0 declarations (`pdfd:conformsTo` reuse1.0 /
+  accessibility1.0) and PDF 2.0 structure namespace.
+- Non-embedded standard-14 fonts under a conformance profile emit a
+  typed `ARO-RENDERER-002` diagnostic in the render report.
+- 7 tests in `tests/pdf_conformance.rs`; full suite at 560 tests.
+
 ### Added — 2026-12-20 (CHAM JSON → Content adapter)
 
 - `arrolio::cham_adapter` (`convert`, `convert_with_registry`,

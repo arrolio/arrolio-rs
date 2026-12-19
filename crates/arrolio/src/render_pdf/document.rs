@@ -13,12 +13,21 @@ use crate::flow_context::HeadingEntry;
 use crate::pps::PagePresentation;
 
 use super::{
-    assemble, prepare_embedded_fonts, render_page, EmbeddedFontRecord, FontRegistry, ImageRegistry,
-    LinkAnnotation, RenderOptions, RenderReport, RenderedPage,
+    assemble, prepare_embedded_fonts, render_page, report_unembedded_fonts, EmbeddedFontRecord,
+    FontRegistry, ImageRegistry, LinkAnnotation, PdfConformance, RenderOptions, RenderReport,
+    RenderedPage,
 };
 
 const DEFAULT_PRODUCER: &str = "arrolio";
 const DEFAULT_CREATOR_TOOL: &str = "arrolio";
+/// PDF 2.0 standard structure namespace (ISO 32000-2 §14.8.6).
+const PDF2_STRUCTURE_NAMESPACE: &str = "http://iso.org/pdf2/ssn";
+/// Default catalog language when a conformance profile requires `/Lang` and
+/// the metadata does not supply one.
+const DEFAULT_LANGUAGE: &str = "en";
+/// Built-in sRGB IEC61966-2.1 ICC destination profile (LittleCMS generated,
+/// public domain), used by the PDF/A-4 output intent.
+const SRGB_ICC_PROFILE: &[u8] = include_bytes!("../../data/srgb.icc");
 
 /// One page of a multi-page PDF render.
 pub struct PdfPage<'a> {
@@ -40,6 +49,10 @@ pub struct DocumentMetadata {
     pub creator_tool: Option<String>,
     pub created_at: Option<String>,
     pub modified_at: Option<String>,
+    /// Document language tag (BCP 47, e.g. `en` or `de-CH`) emitted as the
+    /// catalog `/Lang` entry. Required by PDF/UA-2 and WTPDF, where it
+    /// defaults to `en` when absent.
+    pub lang: Option<String>,
 }
 
 /// Render a sequence of PPS pages as one multi-page PDF document.
@@ -79,12 +92,15 @@ pub fn render_document_with_report(
 }
 
 /// Render a sequence of PPS pages as one multi-page PDF document with
-/// embedding options.
+/// embedding and conformance options.
 ///
 /// When [`RenderOptions::font_paths`] supplies TrueType files for fonts
 /// used by the pages, each font is subset and embedded as a
 /// Type0/CIDFontType2 Identity-H font. Raster image draws are embedded as
-/// XObject images.
+/// XObject images. [`RenderOptions::conformance`] adds the profile's XMP
+/// identification, catalog entries (`/OutputIntents` for PDF/A-4,
+/// `/Lang`/`/ViewerPreferences` for PDF/UA-2 and WTPDF) and the PDF 2.0
+/// structure namespace with a `Document` root structure element.
 ///
 /// # Errors
 ///
@@ -129,6 +145,9 @@ pub fn render_document_with_options_and_report(
             &embedded,
             &mut diagnostics,
         )?);
+    }
+    if options.conformance.requires_embedded_fonts() {
+        report_unembedded_fonts(pages, &embedded, options.conformance, &mut diagnostics);
     }
 
     let mut table = ObjectTable::new();
@@ -178,8 +197,13 @@ pub fn render_document_with_options_and_report(
         page_annot_refs.push(refs);
     }
 
-    let (struct_tree_oid, pages_with_structure) =
-        build_structure_tree(&mut table, pages, &page_oids);
+    let conformance = options.conformance;
+    let (struct_tree_oid, pages_with_structure) = build_structure_tree(
+        &mut table,
+        pages,
+        &page_oids,
+        conformance.uses_pdf2_structure_namespace(),
+    );
     let outlines_oid = build_outlines(&mut table, headings, pages, &page_oids);
 
     let info_oid = build_info(&mut table, metadata);
@@ -188,7 +212,7 @@ pub fn render_document_with_options_and_report(
             (name("Type"), name("Metadata")),
             (name("Subtype"), name("XML")),
         ],
-        bytes: build_xmp(metadata).into_bytes(),
+        bytes: build_xmp(metadata, conformance).into_bytes(),
     });
 
     for (index, page) in rendered.iter().enumerate() {
@@ -264,6 +288,8 @@ pub fn render_document_with_options_and_report(
     ];
     if let Some(root_oid) = struct_tree_oid {
         catalog_entries.push((name("StructTreeRoot"), reference(root_oid)));
+    }
+    if struct_tree_oid.is_some() || conformance.uses_pdf2_structure_namespace() {
         catalog_entries.push((
             name("MarkInfo"),
             Value::Dictionary(vec![(name("Marked"), Value::Boolean(true))]),
@@ -271,6 +297,31 @@ pub fn render_document_with_options_and_report(
     }
     if let Some(outlines_oid) = outlines_oid {
         catalog_entries.push((name("Outlines"), reference(outlines_oid)));
+    }
+    let lang = metadata
+        .and_then(|metadata| metadata.lang.as_deref())
+        .filter(|lang| !lang.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            conformance
+                .uses_pdf2_structure_namespace()
+                .then(|| DEFAULT_LANGUAGE.to_string())
+        });
+    if let Some(lang) = lang {
+        catalog_entries.push((name("Lang"), pdf_text_string(&lang)));
+    }
+    if conformance.uses_pdf2_structure_namespace() {
+        catalog_entries.push((
+            name("ViewerPreferences"),
+            Value::Dictionary(vec![(name("DisplayDocTitle"), Value::Boolean(true))]),
+        ));
+    }
+    if conformance.is_pdfa4() {
+        let output_intent_oid = add_srgb_output_intent(&mut table);
+        catalog_entries.push((
+            name("OutputIntents"),
+            Value::Array(vec![reference(output_intent_oid)]),
+        ));
     }
     table.put(catalog_oid, Value::Dictionary(catalog_entries));
 
@@ -468,15 +519,34 @@ fn structure_type_for(tag: &str) -> String {
     crate::registry::BoxRoleRegistry::builtin().structure_type(tag)
 }
 
+/// Map a PDF 1.7 structure type to the PDF 2.0 standard structure namespace.
+/// Returns the type name and whether the element belongs to the PDF 2.0
+/// namespace (false keeps it in the default PDF 1.7 namespace, where legacy
+/// types such as `BlockQuote` and `Code` remain valid). `Footnote` maps to
+/// the PDF 2.0 `FENote` type and the unlevelled `H` maps to `H1`, which
+/// WTPDF requires instead of `H`.
+fn pdf2_structure_type(pdf17_type: &str) -> (String, bool) {
+    match pdf17_type {
+        "Footnote" => ("FENote".to_string(), true),
+        "H" => ("H1".to_string(), true),
+        "BlockQuote" | "Code" => (pdf17_type.to_string(), false),
+        other => (other.to_string(), true),
+    }
+}
+
 /// Build the tagged structure tree: one `/StructElem` per marked-content
 /// occurrence (flat tree, parented to the `/StructTreeRoot`), plus the
 /// `/ParentTree` number tree mapping each page's MCIDs to their elements.
+/// When `pdf2_namespace` is set (PDF/UA-2, WTPDF) the elements live in a
+/// single `Document` root structure element in the PDF 2.0 standard
+/// structure namespace declared in `/StructTreeRoot /Namespaces`.
 /// Returns the root object number and the set of pages carrying
 /// `StructParents` entries.
 fn build_structure_tree(
     table: &mut ObjectTable,
     pages: &[PdfPage<'_>],
     page_oids: &[i64],
+    pdf2_namespace: bool,
 ) -> (Option<i64>, BTreeSet<usize>) {
     let entries = collect_struct_entries(pages);
     if entries.is_empty() {
@@ -508,36 +578,98 @@ fn build_structure_tree(
     }
     let parent_tree_oid = table.add(Value::Dictionary(vec![(name("Nums"), Value::Array(nums))]));
 
+    let namespace_oid = pdf2_namespace.then(|| {
+        table.add(Value::Dictionary(vec![
+            (name("Type"), name("Namespace")),
+            (
+                name("NS"),
+                Value::LiteralString(PDF2_STRUCTURE_NAMESPACE.as_bytes().to_vec()),
+            ),
+        ]))
+    });
+    let document_oid = pdf2_namespace.then(|| table.reserve());
+    let parent_oid = document_oid.unwrap_or(root_oid);
+
     for (entry, oid) in entries.iter().zip(elem_oids.iter()) {
-        let struct_type = structure_type_for(&entry.tag);
+        let base_type = structure_type_for(&entry.tag);
+        let (struct_type, in_pdf2_namespace) = if pdf2_namespace {
+            pdf2_structure_type(&base_type)
+        } else {
+            (base_type, false)
+        };
+        let mut elem_entries = vec![
+            (name("Type"), name("StructElem")),
+            (name("S"), Value::name(struct_type.into_bytes())),
+            (name("P"), reference(parent_oid)),
+            (name("Pg"), reference(page_oids[entry.page_index])),
+            (name("K"), Value::Integer(i64::from(entry.mcid))),
+        ];
+        if in_pdf2_namespace {
+            if let Some(namespace_oid) = namespace_oid {
+                elem_entries.push((name("NS"), reference(namespace_oid)));
+            }
+        }
+        table.put(*oid, Value::Dictionary(elem_entries));
+    }
+
+    if let (Some(document_oid), Some(namespace_oid)) = (document_oid, namespace_oid) {
         table.put(
-            *oid,
+            document_oid,
             Value::Dictionary(vec![
                 (name("Type"), name("StructElem")),
-                (name("S"), Value::name(struct_type.into_bytes())),
+                (name("S"), name("Document")),
                 (name("P"), reference(root_oid)),
-                (name("Pg"), reference(page_oids[entry.page_index])),
-                (name("K"), Value::Integer(i64::from(entry.mcid))),
+                (name("NS"), reference(namespace_oid)),
+                (
+                    name("K"),
+                    Value::Array(elem_oids.iter().map(|oid| reference(*oid)).collect()),
+                ),
             ]),
         );
     }
 
-    table.put(
-        root_oid,
-        Value::Dictionary(vec![
-            (name("Type"), name("StructTreeRoot")),
-            (
-                name("K"),
-                Value::Array(elem_oids.iter().map(|oid| reference(*oid)).collect()),
-            ),
-            (name("ParentTree"), reference(parent_tree_oid)),
-            (
-                name("ParentTreeNextKey"),
-                Value::Integer(pages.len() as i64),
-            ),
-        ]),
-    );
+    let kids = match document_oid {
+        Some(document_oid) => reference(document_oid),
+        None => Value::Array(elem_oids.iter().map(|oid| reference(*oid)).collect()),
+    };
+    let mut root_entries = vec![
+        (name("Type"), name("StructTreeRoot")),
+        (name("K"), kids),
+        (name("ParentTree"), reference(parent_tree_oid)),
+        (
+            name("ParentTreeNextKey"),
+            Value::Integer(pages.len() as i64),
+        ),
+    ];
+    if let Some(namespace_oid) = namespace_oid {
+        root_entries.push((
+            name("Namespaces"),
+            Value::Array(vec![reference(namespace_oid)]),
+        ));
+    }
+    table.put(root_oid, Value::Dictionary(root_entries));
     (Some(root_oid), pages_with_structure)
+}
+
+/// Add a PDF/A-4 sRGB `OutputIntent` dictionary with the embedded
+/// destination ICC profile; returns its object number.
+fn add_srgb_output_intent(table: &mut ObjectTable) -> i64 {
+    let profile_oid = table.add(Value::Stream {
+        dict: vec![(name("N"), Value::Integer(3))],
+        bytes: SRGB_ICC_PROFILE.to_vec(),
+    });
+    let condition = Value::LiteralString(b"sRGB IEC61966-2.1".to_vec());
+    table.add(Value::Dictionary(vec![
+        (name("Type"), name("OutputIntent")),
+        (name("S"), name("GTS_PDFA1")),
+        (name("OutputConditionIdentifier"), condition.clone()),
+        (name("Info"), condition),
+        (
+            name("RegistryName"),
+            Value::LiteralString(b"http://www.color.org".to_vec()),
+        ),
+        (name("DestOutputProfile"), reference(profile_oid)),
+    ]))
 }
 
 struct OutlineNode {
@@ -719,7 +851,7 @@ fn build_info(table: &mut ObjectTable, metadata: Option<&DocumentMetadata>) -> i
     table.add(Value::Dictionary(entries))
 }
 
-fn build_xmp(metadata: Option<&DocumentMetadata>) -> String {
+fn build_xmp(metadata: Option<&DocumentMetadata>, conformance: PdfConformance) -> String {
     let title = metadata.and_then(|metadata| metadata.title.as_deref());
     let author = metadata.and_then(|metadata| metadata.author.as_deref());
     let mut descriptions = String::new();
@@ -770,6 +902,43 @@ fn build_xmp(metadata: Option<&DocumentMetadata>) -> String {
     descriptions.push_str(&format!(
         "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">{xmp_inner}</rdf:Description>"
     ));
+    match conformance {
+        PdfConformance::PdfA4 | PdfConformance::PdfA4f | PdfConformance::PdfA4e => {
+            let mut inner =
+                String::from("<pdfaid:part>4</pdfaid:part><pdfaid:rev>2020</pdfaid:rev>");
+            match conformance {
+                PdfConformance::PdfA4f => {
+                    inner.push_str("<pdfaid:conformance>F</pdfaid:conformance>");
+                }
+                PdfConformance::PdfA4e => {
+                    inner.push_str("<pdfaid:conformance>E</pdfaid:conformance>");
+                }
+                _ => {}
+            }
+            descriptions.push_str(&format!(
+                "<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">{inner}</rdf:Description>"
+            ));
+        }
+        PdfConformance::PdfUa2 | PdfConformance::WtpdfAccessibility => {
+            descriptions.push_str(
+                "<rdf:Description rdf:about=\"\" xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\"><pdfuaid:part>2</pdfuaid:part><pdfuaid:rev>2024</pdfuaid:rev></rdf:Description>",
+            );
+        }
+        PdfConformance::None | PdfConformance::WtpdfReuse => {}
+    }
+    if matches!(
+        conformance,
+        PdfConformance::WtpdfReuse | PdfConformance::WtpdfAccessibility
+    ) {
+        let uri = if matches!(conformance, PdfConformance::WtpdfReuse) {
+            "http://pdfa.org/declarations/wtpdf#reuse1.0"
+        } else {
+            "http://pdfa.org/declarations/wtpdf#accessibility1.0"
+        };
+        descriptions.push_str(&format!(
+            "<rdf:Description rdf:about=\"\" xmlns:pdfd=\"http://pdfa.org/declarations/\"><pdfd:declarations><rdf:Bag><rdf:li rdf:parseType=\"Resource\"><pdfd:conformsTo>{uri}</pdfd:conformsTo></rdf:li></rdf:Bag></pdfd:declarations></rdf:Description>"
+        ));
+    }
     format!(
         "<?xpacket begin=\"\u{FEFF}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n\
          <x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">{descriptions}</rdf:RDF></x:xmpmeta>\n\

@@ -480,6 +480,7 @@ fn metadata_info_and_xmp_are_emitted_deterministically() {
         creator_tool: None,
         created_at: Some("2026-12-19T00:00:00Z".to_string()),
         modified_at: None,
+        lang: None,
     };
     let bytes = render_document(&pages, Some(&metadata), &[]).expect("renders document");
     let again = render_document(&pages, Some(&metadata), &[]).expect("renders document again");
@@ -899,6 +900,7 @@ fn xmp_emits_all_namespaces_modify_date_and_escapes_values() {
         creator_tool: Some("Tool \"X\" & Y".to_string()),
         created_at: Some("2026-01-02T03:04:05Z".to_string()),
         modified_at: Some("2026-02-03T04:05:06Z".to_string()),
+        lang: None,
     };
     let bytes = render_document(&pages, Some(&metadata), &[]).expect("renders document");
     let document = parse_document(&bytes);

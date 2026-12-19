@@ -47,6 +47,34 @@
 //! [`render_pdf_with_options_and_report`], [`render_document_with_report`]
 //! and [`render_document_with_options_and_report`]; the legacy functions
 //! return only the PDF bytes and discard the diagnostics.
+//!
+//! # Conformance profiles
+//!
+//! [`RenderOptions::conformance`] selects a conformance claim on the
+//! document-level output (the default `None` emits the plain PDF 2.0 tagged
+//! document):
+//!
+//! * PDF/A-4 (`PdfA4`, `PdfA4f`, `PdfA4e`) — XMP `pdfaid:part` 4 with
+//!   `pdfaid:rev` 2020 and, for the `f`/`e` sub-variants,
+//!   `pdfaid:conformance` `F`/`E`; a catalog `/OutputIntents` entry with an
+//!   embedded sRGB IEC61966-2.1 ICC destination profile (required because
+//!   page content uses DeviceRGB).
+//! * PDF/UA-2 (`PdfUa2`) — XMP `pdfuaid:part` 2 with `pdfuaid:rev` 2024;
+//!   catalog `/Lang` (from [`DocumentMetadata::lang`], defaulting to `en`),
+//!   `/ViewerPreferences << /DisplayDocTitle true >>`, `/MarkInfo
+//!   << /Marked true >>`; structure elements declared in the PDF 2.0
+//!   standard structure namespace `http://iso.org/pdf2/ssn` under a single
+//!   `Document` root, with `Footnote` mapped to `FENote` and `H` to `H1`.
+//! * WTPDF 1.0 (`WtpdfReuse`, `WtpdfAccessibility`) — the PDF Declarations
+//!   `pdfd:conformsTo` claim
+//!   (`.../wtpdf#reuse1.0` / `.../wtpdf#accessibility1.0`) in XMP, plus the
+//!   PDF 2.0 structure namespace, `Document` root, `/Lang`, `/MarkInfo` and
+//!   display-title preference; the Accessibility profile also carries the
+//!   PDF/UA-2 identification.
+//!
+//! Every profile other than `None` requires embedded text fonts; runs that
+//! fall back to a standard-14 Type1 font are reported as `ARO-RENDERER-002`
+//! diagnostics in the [`RenderReport`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -101,10 +129,76 @@ fn push_renderer_diagnostic(
     }
 }
 
-/// Options controlling font and image embedding in the PDF renderer.
+/// Conformance profile claimed by a rendered PDF document.
+///
+/// `None` (the default) emits the plain PDF 2.0 tagged document with no
+/// conformance claim. The other variants add the XMP identification and
+/// catalog entries required by the profile; see the module documentation
+/// for the exact effects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PdfConformance {
+    /// No conformance claim.
+    #[default]
+    None,
+    /// PDF/A-4 (ISO 19005-4) base conformance (`pdfaid:part` 4).
+    PdfA4,
+    /// PDF/A-4f, the PDF/A-4 variant allowing embedded files.
+    PdfA4f,
+    /// PDF/A-4e, the PDF/A-4 engineering variant.
+    PdfA4e,
+    /// PDF/UA-2 (ISO 14289-2) accessibility conformance.
+    PdfUa2,
+    /// WTPDF 1.0 Reuse profile (veraPDF `wt1r`).
+    WtpdfReuse,
+    /// WTPDF 1.0 Accessibility profile (veraPDF `wt1a`).
+    WtpdfAccessibility,
+}
+
+impl PdfConformance {
+    /// Short profile label used in diagnostics, or `None` when no claim is
+    /// made.
+    fn label(self) -> Option<&'static str> {
+        match self {
+            PdfConformance::None => None,
+            PdfConformance::PdfA4 => Some("pdfa4"),
+            PdfConformance::PdfA4f => Some("pdfa4f"),
+            PdfConformance::PdfA4e => Some("pdfa4e"),
+            PdfConformance::PdfUa2 => Some("pdfua2"),
+            PdfConformance::WtpdfReuse => Some("wtpdf1r"),
+            PdfConformance::WtpdfAccessibility => Some("wtpdf1a"),
+        }
+    }
+
+    /// Whether the structure tree is emitted in the PDF 2.0 standard
+    /// structure namespace (with a single `Document` root).
+    fn uses_pdf2_structure_namespace(self) -> bool {
+        matches!(
+            self,
+            PdfConformance::PdfUa2
+                | PdfConformance::WtpdfReuse
+                | PdfConformance::WtpdfAccessibility
+        )
+    }
+
+    /// Whether the profile requires all text fonts to be embedded.
+    fn requires_embedded_fonts(self) -> bool {
+        self.label().is_some()
+    }
+
+    /// Whether the profile is one of the PDF/A-4 variants.
+    fn is_pdfa4(self) -> bool {
+        matches!(
+            self,
+            PdfConformance::PdfA4 | PdfConformance::PdfA4f | PdfConformance::PdfA4e
+        )
+    }
+}
+
+/// Options controlling font and image embedding and conformance in the PDF
+/// renderer.
 ///
 /// The default options reproduce the standard-14 Type1 rendering with no
-/// embedded fonts and no image support.
+/// embedded fonts, no image support and no conformance claim.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RenderOptions {
     /// Font name (the PPS font resource's `name`) → TrueType font file
@@ -113,6 +207,9 @@ pub struct RenderOptions {
     /// Type0/CIDFontType2; missing or invalid files fall back to the
     /// standard-14 path.
     pub font_paths: BTreeMap<String, String>,
+    /// Conformance profile claimed by the rendered document. Defaults to
+    /// [`PdfConformance::None`] (no claim).
+    pub conformance: PdfConformance,
 }
 
 /// Render a `PagePresentation` as a one-page PDF of `width` x `height`
@@ -231,6 +328,9 @@ struct EmbeddedFontRecord {
 struct EmbeddedFontSet {
     records: Vec<EmbeddedFontRecord>,
     by_name: BTreeMap<String, usize>,
+    /// Font names from `font_paths` that failed to embed and fell back to a
+    /// standard-14 substitute; already reported as `ARO-RENDERER-002`.
+    failed: BTreeSet<String>,
 }
 
 impl EmbeddedFontSet {
@@ -238,6 +338,7 @@ impl EmbeddedFontSet {
         EmbeddedFontSet {
             records: Vec::new(),
             by_name: BTreeMap::new(),
+            failed: BTreeSet::new(),
         }
     }
 
@@ -248,6 +349,10 @@ impl EmbeddedFontSet {
 
     fn records(&self) -> &[EmbeddedFontRecord] {
         &self.records
+    }
+
+    fn has_failed(&self, name: &str) -> bool {
+        self.failed.contains(name)
     }
 }
 
@@ -323,6 +428,7 @@ fn prepare_embedded_fonts(
                 Some(path.clone()),
                 extra,
             );
+            set.failed.insert(font_name.clone());
             continue;
         }
         let mut embedder = match Embedder::new(path, Some(font_name)) {
@@ -343,6 +449,7 @@ fn prepare_embedded_fonts(
                     Some(path.clone()),
                     extra,
                 );
+                set.failed.insert(font_name.clone());
                 continue;
             }
         };
@@ -364,6 +471,7 @@ fn prepare_embedded_fonts(
                     Some(path.clone()),
                     extra,
                 );
+                set.failed.insert(font_name.clone());
                 continue;
             }
         };
@@ -377,6 +485,71 @@ fn prepare_embedded_fonts(
         });
     }
     set
+}
+
+/// Report text runs that fall back to a non-embedded standard-14 font under
+/// a conformance profile that requires embedded fonts (PDF/A-4, PDF/UA-2
+/// and WTPDF). Fonts whose embedding already failed were reported by
+/// [`prepare_embedded_fonts`] and are not reported twice.
+fn report_unembedded_fonts(
+    pages: &[PdfPage<'_>],
+    embedded: &EmbeddedFontSet,
+    conformance: PdfConformance,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Some(label) = conformance.label() else {
+        return;
+    };
+    let mut reported: BTreeSet<String> = BTreeSet::new();
+    for page in pages {
+        for op in &page.presentation.ops {
+            let Op::GlyphText { run } = op else {
+                continue;
+            };
+            let Some(text) = run.text.as_deref() else {
+                continue;
+            };
+            if text.is_empty() {
+                continue;
+            }
+            let font_name = resolve_font_name(page.presentation, &run.font);
+            if embedded.get(&font_name).is_some()
+                || embedded.has_failed(&font_name)
+                || !reported.insert(font_name.clone())
+            {
+                continue;
+            }
+            let substitute = standard_base_font(&font_name).to_string();
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "font".to_string(),
+                serde_json::Value::String(font_name.clone()),
+            );
+            extra.insert(
+                "substitute".to_string(),
+                serde_json::Value::String(substitute.clone()),
+            );
+            extra.insert(
+                "reason".to_string(),
+                serde_json::Value::String("not_embedded".to_string()),
+            );
+            extra.insert(
+                "conformance".to_string(),
+                serde_json::Value::String(label.to_string()),
+            );
+            push_renderer_diagnostic(
+                diagnostics,
+                None,
+                "ARO-RENDERER-002",
+                Severity::Warning,
+                format!(
+                    "font `{font_name}` is not embedded (standard-14 substitute `{substitute}` used); {label} requires embedded fonts"
+                ),
+                None,
+                extra,
+            );
+        }
+    }
 }
 
 /// One raster image embedded as an XObject.
