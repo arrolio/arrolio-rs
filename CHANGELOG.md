@@ -4,6 +4,20 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (mixed-flowable paged engine)
+
+- `arrolio::flowables` gains `Spacer`, `PageBreak`, `HeadingFlowable`,
+  `ImageFlowable` and `FootnoteMarkerFlowable` (with `Footnote`,
+  `FootnoteBlock`/`FootnotePage`, and the shared `laid_out` footnote
+  policy — `body_flowable`, `footnote_style`, `margin_bottom`,
+  `ZONE_GAP`, `MM_TO_PT`), plus the `Flowable` enum.
+- `arrolio::engine::layout_flowables` lays out a mixed flowable list into
+  the PSM: page breaks, splittable spacers, unsplittable image boxes with
+  `Figure` structure nodes, heading anchors, and per-page footnote
+  bookkeeping (footnote region, `PlacedAnnotation` of kind `footnote`,
+  annotation anchors, `Note` structure nodes and `stream-footnote`
+  fragments). `layout_text` keeps its signature and delegates to it.
+
 ### Changed — 2026-12-19 (PSM/PPS languages parse through PARG)
 
 - The shared PSM/PPS model language is defined by the PARG grammar
