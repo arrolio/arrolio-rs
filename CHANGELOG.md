@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (PSM streams/fragments: annotation & float streams, break kinds, continuation)
+
+- Engine emits `stream-annotation` (`Flow::Annotation`) whenever
+  placed annotations exist — one fragment per annotation mapped to the
+  page region holding its anchor box; `PositionedBlock` placements now
+  emit `stream-float` fragments.
+- `Fragment.break_kind` semantics cleaned up: `Page` when the next
+  fragment lands on a new page, `Region` when a new region,
+  `None` for the last fragment or same-region continuation; applied to
+  every stream via `assign_break_kinds`.
+- Explicit continuation: `Fragment.continuation: Option<bool>` (skipped
+  when unset), set for pages opened to hold a split tail; propagated to
+  the PSM language print/parse and `schemas/psm.schema.json`.
+- 7 new tests; full suite at 513 tests.
+
 ### Added — 2026-12-20 (open registries: lanes, box roles, layout handlers)
 
 - `arrolio::registry`: `LaneRegistry` with the nine built-in lanes
