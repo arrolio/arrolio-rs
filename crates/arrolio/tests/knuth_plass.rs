@@ -31,6 +31,8 @@ fn style(line_break: LineBreak) -> TextStyle {
         page_break_after: false,
         line_break,
         writing_mode: WritingMode::LrTb,
+        text_orientation: Default::default(),
+        combine_upright: None,
     }
 }
 

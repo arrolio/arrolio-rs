@@ -617,6 +617,8 @@ impl BuildContext<'_> {
             },
             href: run.href.clone(),
             direction: None,
+            vertical_orientation: None,
+            tate_chu_yoko: false,
         }
     }
 
@@ -1218,6 +1220,8 @@ fn paragraph_run_with_definition(text: &str, definition: &Definition) -> Paragra
         baseline_shift: None,
         href: None,
         direction: None,
+        vertical_orientation: None,
+        tate_chu_yoko: false,
     }
 }
 

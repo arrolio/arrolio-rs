@@ -373,6 +373,7 @@ fn prepare_embedded_fonts(
     }
     let mut codepoints: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut seen: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+    let mut vertical_fonts: BTreeSet<String> = BTreeSet::new();
     for page in pages {
         for op in &page.presentation.ops {
             let Op::GlyphText { run } = op else {
@@ -384,6 +385,9 @@ fn prepare_embedded_fonts(
             let font_name = resolve_font_name(page.presentation, &run.font);
             if !font_paths.contains_key(&font_name) {
                 continue;
+            }
+            if run.direction == TextDirection::Ttb && run.orientation == Orientation::Upright {
+                vertical_fonts.insert(font_name.clone());
             }
             let entry = codepoints.entry(font_name.clone()).or_default();
             let seen_entry = seen.entry(font_name).or_default();
@@ -453,7 +457,12 @@ fn prepare_embedded_fonts(
                 continue;
             }
         };
-        let embedded = match embedder.embed(cps) {
+        let embed_result = if vertical_fonts.contains(font_name) {
+            embedder.embed_with_variations_and_vertical(cps, &[], true)
+        } else {
+            embedder.embed(cps)
+        };
+        let embedded = match embed_result {
             Ok(embedded) => embedded,
             Err(error) => {
                 extra.insert(
@@ -1275,10 +1284,12 @@ impl<'a> Renderer<'a> {
         let font_name = resolve_font_name(self.page, &run.font);
         let embedded = self.embedded;
         let record = embedded.get(&font_name);
+        let vertical =
+            run.direction == TextDirection::Ttb && run.orientation == Orientation::Upright;
         let (resource, encoder) = match record {
             Some(record) => (
                 record.resource.clone(),
-                Some(TextEncoder::new(&record.embedder)),
+                Some(TextEncoder::with_vertical(&record.embedder, vertical)),
             ),
             None => {
                 let base = standard_base_font(&font_name);

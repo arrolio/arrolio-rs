@@ -40,6 +40,9 @@ pub struct FontSpec<'a> {
     pub extra_glyphs: usize,
     pub vertical: Option<VerticalSpec<'a>>,
     pub variations: Option<VariationSpec<'a>>,
+    /// Optional raw `GSUB` table bytes (e.g. vertical `vert`/`vrt2`
+    /// single substitutions).
+    pub gsub: Option<&'a [u8]>,
 }
 
 impl<'a> Default for FontSpec<'a> {
@@ -55,6 +58,7 @@ impl<'a> Default for FontSpec<'a> {
             extra_glyphs: 0,
             vertical: None,
             variations: None,
+            gsub: None,
         }
     }
 }
@@ -491,6 +495,9 @@ pub fn build_font(spec: &FontSpec<'_>) -> Vec<u8> {
         (*b"OS/2", os2_table(spec)),
         (*b"post", post_table()),
     ];
+    if let Some(gsub) = spec.gsub {
+        tables.push((*b"GSUB", gsub.to_vec()));
+    }
     if let Some(vertical) = &spec.vertical {
         tables.push((*b"vhea", vhea_table(vertical)));
         tables.push((*b"vmtx", vmtx_table(vertical, count)));

@@ -4,6 +4,32 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (vertical writing slice 2: vertical metrics, vert/vrt2, text-orientation, tate-chu-yoko)
+
+- `gsub`: OpenType `vert`/`vrt2` glyph substitution parser
+  (`VerticalSubstitutions`, `vrt2` preferred, DFLT fallback,
+  SingleSubst format 1/2, Extension type 7, chained lookups).
+- `font_embed`: vertical embedding/subsetting
+  (`vertical_substitutions`, `vertical_glyph_id*`, `embed_vertical`,
+  `embed_with_variations_and_vertical`, `TextEncoder::with_vertical`);
+  substituted glyphs join the subset and ToUnicode; `fontmetrics`
+  exposes `vertical_glyph_id`.
+- `textlayout::vertical`: `VerticalMeasure` uses vmtx vertical advances
+  for upright glyphs and horizontal widths for rotated runs;
+  `VerticalLayoutOptions`, `layout_vertical_with`, `vertical_advance`,
+  `tcy_cell_advance`, `orientation_for_character`,
+  `orientation_for_text_with`, `segment_runs_with`.
+- `common::TextOrientation` (mixed/upright/sideways) and
+  `common::TextCombineUpright` (all / digits N) wired through
+  `style::Definition`, `TextStyle`, CSS (`text-orientation`,
+  `text-combine-upright`), XSL-FO and `common::Style`.
+- Tate-chu-yoko: 2–4 digit groups become one upright em cell, marked in
+  PSM run style `text_combine_upright`; `render_pdf` encodes upright
+  Ttb runs with vertical substitution and retains vertical glyphs.
+- 14 tests added (`tests/vertical_fonts.rs`, extended
+  `tests/vertical_writing.rs`, `tests/css.rs`, `tests/fo.rs`);
+  full suite at 657 tests.
+
 ### Added — 2026-12-20 (vertical writing first slice)
 
 - `textlayout::vertical` (UAX #50): `upright` default

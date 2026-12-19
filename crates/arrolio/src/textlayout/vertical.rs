@@ -8,16 +8,33 @@
 //! fullwidth forms, vertical presentation forms — stay upright in a
 //! vertical column; everything else (Latin, Greek, Cyrillic, digits, most
 //! Latin punctuation, halfwidth forms) takes the rotated (`R`) fallback.
-//! Explicit `text-orientation: upright` / `sideways` overrides are not
-//! modelled in this slice.
+//! Explicit `text-orientation: upright` / `sideways` overrides and
+//! tate-chu-yoko (`text-combine-upright`) combine runs are applied by
+//! [`segment_runs_with`].
+//!
+//! Glyph advances along the column follow the writing axis: upright
+//! glyphs use the font's vertical advance (`vmtx` through
+//! [`GlyphMeasurer::vertical_advance`], with the em advance as fallback),
+//! while rotated glyphs use their horizontal advance width. A
+//! tate-chu-yoko group occupies a single em cell along the column.
+//!
+//! Tate-chu-yoko representation: [`segment_runs_with`] isolates a
+//! 2–4 character ASCII digit (or, under `text-combine-upright: all`,
+//! alphanumeric) group into its own [`ParagraphRun`] carrying
+//! `tate_chu_yoko = true` and `vertical_orientation = Upright`; the
+//! group's inline advance is one em (`tcy_cell_advance`, distributed
+//! evenly across its characters in PSM per-glyph advances). PSM emission
+//! marks the run by adding `text_combine_upright` (CSS keyword form) to
+//! the run style's `extra` map.
 
-use crate::common::{Alignment, WritingMode};
+use crate::common::{Alignment, TextCombineUpright, TextOrientation, WritingMode};
 use crate::flowables::LineBreak;
 use crate::fontmetrics::GlyphMeasurer;
 use crate::psm::Orientation;
 
-use super::knuth_plass::knuth_plass_layout;
-use super::{greedy_layout, Line, ParagraphRun};
+use super::greedy_layout_with_measure;
+use super::knuth_plass::knuth_plass_layout_with_measure;
+use super::{InlineMeasure, Line, ParagraphRun};
 
 /// Whether `character` has the UAX #50 default upright (`U`) orientation.
 ///
@@ -61,63 +78,205 @@ pub fn upright(character: char) -> bool {
     )
 }
 
-/// A paragraph run paired with its UAX #50 vertical orientation.
+/// Orientation of `character` under `text_orientation`: `Mixed` follows
+/// UAX #50, `Upright` keeps every glyph upright and `Sideways` rotates
+/// every glyph.
+pub fn orientation_for_character(
+    character: char,
+    text_orientation: TextOrientation,
+) -> Orientation {
+    match text_orientation {
+        TextOrientation::Mixed => {
+            if upright(character) {
+                Orientation::Upright
+            } else {
+                Orientation::Rotated
+            }
+        }
+        TextOrientation::Upright => Orientation::Upright,
+        TextOrientation::Sideways => Orientation::Rotated,
+    }
+}
+
+/// Advance of one character along the vertical inline (column) axis:
+/// upright glyphs use the font's vertical advance (`vmtx`) and rotated
+/// glyphs use their horizontal advance width.
+pub fn vertical_advance(
+    measurer: &GlyphMeasurer,
+    character: char,
+    font_size: f64,
+    orientation: Orientation,
+) -> f64 {
+    match orientation {
+        Orientation::Upright => measurer.vertical_advance(character, font_size),
+        Orientation::Rotated => measurer.advance_width(character, font_size),
+    }
+}
+
+/// Inline advance of a tate-chu-yoko group: one em cell along the column.
+pub fn tcy_cell_advance(font_size: f64) -> f64 {
+    font_size
+}
+
+/// A paragraph run paired with its vertical orientation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrientedRun {
     pub run: ParagraphRun,
     pub orientation: Orientation,
+    /// True when the run is a tate-chu-yoko group combined into one em
+    /// cell.
+    pub tate_chu_yoko: bool,
 }
 
 /// Splits every run at UAX #50 orientation boundaries so that each
 /// returned run is homogeneously upright or rotated, preserving every
 /// style field on the cloned runs. Empty runs are dropped.
 pub fn segment_runs(runs: &[ParagraphRun]) -> Vec<OrientedRun> {
+    segment_runs_with(runs, TextOrientation::Mixed, None)
+}
+
+/// Splits every run into homogeneously oriented pieces under explicit
+/// vertical layout options (`text-orientation` and
+/// `text-combine-upright`). When `combine_upright` is set, a run of
+/// 2–4 consecutive ASCII digits (plus ASCII letters under `all`) becomes
+/// its own upright tate-chu-yoko piece with `tate_chu_yoko = true`.
+/// Empty runs are dropped.
+pub fn segment_runs_with(
+    runs: &[ParagraphRun],
+    text_orientation: TextOrientation,
+    combine_upright: Option<TextCombineUpright>,
+) -> Vec<OrientedRun> {
     let mut segmented = Vec::new();
     for run in runs {
-        let mut current = String::new();
-        let mut current_orientation: Option<Orientation> = None;
-        for character in run.text.chars() {
-            let orientation = if upright(character) {
-                Orientation::Upright
-            } else {
-                Orientation::Rotated
-            };
-            if let Some(existing) = current_orientation {
-                if existing != orientation {
-                    let mut piece = run.clone();
-                    piece.text = std::mem::take(&mut current);
-                    segmented.push(OrientedRun {
-                        run: piece,
-                        orientation: existing,
-                    });
+        let chars: Vec<char> = run.text.chars().collect();
+        let mut pieces: Vec<(String, Orientation, bool)> = Vec::new();
+        let mut index = 0usize;
+        while index < chars.len() {
+            if let Some(combine) = combine_upright {
+                let allows_letters = combine.combines_letters();
+                if is_tcy_character(chars[index], allows_letters) {
+                    let max_length = combine.max_length();
+                    let mut end = index;
+                    while end < chars.len()
+                        && end - index < max_length
+                        && is_tcy_character(chars[end], allows_letters)
+                    {
+                        end += 1;
+                    }
+                    if end - index >= 2 {
+                        let text: String = chars[index..end].iter().collect();
+                        pieces.push((text, Orientation::Upright, true));
+                        index = end;
+                        continue;
+                    }
                 }
             }
-            current_orientation = Some(orientation);
-            current.push(character);
+            let orientation = orientation_for_character(chars[index], text_orientation);
+            match pieces.last_mut() {
+                Some((text, existing, false)) if *existing == orientation => {
+                    text.push(chars[index]);
+                }
+                _ => pieces.push((chars[index].to_string(), orientation, false)),
+            }
+            index += 1;
         }
-        if let Some(orientation) = current_orientation {
+        for (text, orientation, tate_chu_yoko) in pieces {
             let mut piece = run.clone();
-            piece.text = current;
+            piece.text = text;
+            piece.vertical_orientation = Some(orientation);
+            piece.tate_chu_yoko = tate_chu_yoko;
             segmented.push(OrientedRun {
                 run: piece,
                 orientation,
+                tate_chu_yoko,
             });
         }
     }
     segmented
 }
 
+fn is_tcy_character(character: char, allows_letters: bool) -> bool {
+    character.is_ascii_digit() || (allows_letters && character.is_ascii_alphabetic())
+}
+
 /// Orientation of a run produced by [`segment_runs`]: the first character
 /// decides because the run is homogeneously oriented. Empty text yields
 /// `None`.
 pub fn orientation_for_text(text: &str) -> Option<Orientation> {
-    text.chars().next().map(|character| {
-        if upright(character) {
-            Orientation::Upright
-        } else {
-            Orientation::Rotated
+    orientation_for_text_with(text, TextOrientation::Mixed, None)
+}
+
+/// Orientation of `text` under the given vertical layout options. Text
+/// itself is not split: the orientation of its first resulting piece is
+/// returned. Empty text yields `None`.
+pub fn orientation_for_text_with(
+    text: &str,
+    text_orientation: TextOrientation,
+    combine_upright: Option<TextCombineUpright>,
+) -> Option<Orientation> {
+    let run = ParagraphRun::plain(text, 12.0);
+    segment_runs_with(
+        std::slice::from_ref(&run),
+        text_orientation,
+        combine_upright,
+    )
+    .first()
+    .map(|oriented| oriented.orientation)
+}
+
+/// Vertical inline measurement: upright glyphs advance by their vertical
+/// (`vmtx`) advance, rotated glyphs by their horizontal width, and
+/// tate-chu-yoko groups by one em cell.
+struct VerticalMeasure;
+
+impl InlineMeasure for VerticalMeasure {
+    fn char_break_width(
+        &self,
+        fallback: &GlyphMeasurer,
+        _first_font_size: f64,
+        run: &ParagraphRun,
+        character: char,
+    ) -> f64 {
+        let size = run.font_size * run.font_size_scale;
+        if run.tate_chu_yoko {
+            let total = run.text.chars().count().max(1) as f64;
+            return tcy_cell_advance(size) / total;
         }
-    })
+        let measurer = super::measurer_for(run, fallback);
+        let orientation = run
+            .vertical_orientation
+            .unwrap_or_else(|| orientation_for_character(character, TextOrientation::Mixed));
+        vertical_advance(&measurer, character, size, orientation)
+    }
+
+    fn text_width(&self, measurer: &GlyphMeasurer, run: &ParagraphRun, text: &str) -> f64 {
+        let chars: Vec<char> = text.chars().collect();
+        if chars.is_empty() {
+            return 0.0;
+        }
+        let size = run.font_size * run.font_size_scale;
+        if run.tate_chu_yoko {
+            let total = run.text.chars().count().max(1) as f64;
+            return tcy_cell_advance(size) * chars.len() as f64 / total;
+        }
+        let orientation = run
+            .vertical_orientation
+            .unwrap_or_else(|| orientation_for_character(chars[0], TextOrientation::Mixed));
+        let mut total: f64 = chars
+            .iter()
+            .map(|character| vertical_advance(measurer, *character, size, orientation))
+            .sum();
+        total += run.character_spacing * (chars.len() as f64 - 1.0).max(0.0);
+        total
+    }
+}
+
+/// Options for vertical column layout: `text-orientation` and
+/// `text-combine-upright`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VerticalLayoutOptions {
+    pub text_orientation: TextOrientation,
+    pub combine_upright: Option<TextCombineUpright>,
 }
 
 /// One vertical column: the column's text laid out along the inline
@@ -147,14 +306,8 @@ pub struct VerticalLayout {
 }
 
 /// Lays `runs` out into vertical columns whose inline length is at most
-/// `column_length` points.
-///
-/// The line breaker runs over the orientation-segmented runs with
-/// `column_length` as its measure: each laid-out [`Line`] becomes a
-/// column, advancing along the inline axis by the same glyph widths as
-/// horizontal text. Columns are ordered in logical reading order and
-/// carry block-relative x offsets: `tb_rl` columns progress from the
-/// right edge leftwards, `tb_lr` columns from the left edge rightwards.
+/// `column_length` points, using the default `mixed` text orientation
+/// and no tate-chu-yoko combination.
 pub fn layout_vertical(
     runs: &[ParagraphRun],
     measurer: &GlyphMeasurer,
@@ -164,11 +317,56 @@ pub fn layout_vertical(
     align: Alignment,
     line_break: LineBreak,
 ) -> VerticalLayout {
-    let segmented = segment_runs(runs);
+    layout_vertical_with(
+        runs,
+        measurer,
+        writing_mode,
+        column_length,
+        line_height,
+        align,
+        line_break,
+        VerticalLayoutOptions::default(),
+    )
+}
+
+/// Lays `runs` out into vertical columns whose inline length is at most
+/// `column_length` points under the given vertical layout options.
+///
+/// Runs are segmented at orientation and tate-chu-yoko boundaries, then
+/// the chosen line breaker measures along the vertical inline axis:
+/// upright glyphs advance by their vertical (`vmtx`) advance (the em
+/// advance when the font has no vertical metrics), rotated glyphs by
+/// their horizontal advance width, and a tate-chu-yoko group by one em
+/// cell. Each laid-out [`Line`] becomes a column. Columns are ordered in
+/// logical reading order and carry block-relative x offsets: `tb_rl`
+/// columns progress from the right edge leftwards, `tb_lr` columns from
+/// the left edge rightwards.
+#[allow(clippy::too_many_arguments)]
+pub fn layout_vertical_with(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    writing_mode: WritingMode,
+    column_length: f64,
+    line_height: f64,
+    align: Alignment,
+    line_break: LineBreak,
+    options: VerticalLayoutOptions,
+) -> VerticalLayout {
+    let segmented = segment_runs_with(runs, options.text_orientation, options.combine_upright);
     let oriented: Vec<ParagraphRun> = segmented.into_iter().map(|item| item.run).collect();
+    let measure = VerticalMeasure;
     let lines = match line_break {
-        LineBreak::KnuthPlass => knuth_plass_layout(&oriented, measurer, column_length, align),
-        LineBreak::Greedy => greedy_layout(&oriented, measurer, column_length, align),
+        LineBreak::KnuthPlass => knuth_plass_layout_with_measure(
+            &oriented,
+            measurer,
+            column_length,
+            align,
+            None,
+            &measure,
+        ),
+        LineBreak::Greedy => {
+            greedy_layout_with_measure(&oriented, measurer, column_length, align, None, &measure)
+        }
     };
     let count = lines.len();
     let total_width = count as f64 * line_height;

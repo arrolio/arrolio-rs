@@ -170,6 +170,118 @@ impl WritingMode {
     }
 }
 
+/// CSS `text-orientation` for vertical writing: `mixed` follows UAX #50
+/// defaults, `upright` turns every glyph upright, `sideways` rotates
+/// every glyph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextOrientation {
+    #[default]
+    Mixed,
+    Upright,
+    Sideways,
+}
+
+impl TextOrientation {
+    /// Parses CSS `text-orientation` keywords (`mixed`, `upright`,
+    /// `sideways`, `sideways-right`); unknown values return `None`.
+    pub fn from_name(value: &str) -> Option<TextOrientation> {
+        match value.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "mixed" => Some(TextOrientation::Mixed),
+            "upright" => Some(TextOrientation::Upright),
+            "sideways" | "sideways_right" => Some(TextOrientation::Sideways),
+            _ => None,
+        }
+    }
+
+    /// Canonical `snake_case` spelling (`mixed`, `upright`, `sideways`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TextOrientation::Mixed => "mixed",
+            TextOrientation::Upright => "upright",
+            TextOrientation::Sideways => "sideways",
+        }
+    }
+
+    /// Parses CSS spellings; unknown values fall back to `Mixed`.
+    pub fn parse(value: &str) -> TextOrientation {
+        Self::from_name(value).unwrap_or(TextOrientation::Mixed)
+    }
+}
+
+/// CSS `text-combine-upright` (tate-chu-yoko): `all` combines runs of
+/// ASCII alphanumeric characters, `digits <n>` combines runs of up to
+/// `n` ASCII digits (CSS `digits` defaults to 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextCombineUpright {
+    /// Combine ASCII alphanumeric runs.
+    All,
+    /// Combine runs of at most `n` ASCII digits.
+    Digits(u32),
+}
+
+impl TextCombineUpright {
+    /// Parses CSS keywords (`all`, `digits`, `digits <n>`); `none` and
+    /// unknown values return `None`.
+    pub fn from_name(value: &str) -> Option<TextCombineUpright> {
+        let lower = value.trim().to_ascii_lowercase();
+        match lower.as_str() {
+            "all" => Some(TextCombineUpright::All),
+            "digits" => Some(TextCombineUpright::Digits(2)),
+            other => {
+                let rest = other.strip_prefix("digits ")?;
+                let count = rest.trim().parse::<u32>().ok()?;
+                (1..=4)
+                    .contains(&count)
+                    .then_some(TextCombineUpright::Digits(count))
+            }
+        }
+    }
+
+    /// CSS keyword spelling (`all`, `digits`, or `digits <n>`).
+    pub fn css_value(self) -> String {
+        match self {
+            TextCombineUpright::All => "all".to_string(),
+            TextCombineUpright::Digits(count) => format!("digits {count}"),
+        }
+    }
+
+    /// Maximum length of a combined group (2–4 per the CSS range,
+    /// clamped to the 2–4 character tate-chu-yoko budget).
+    pub fn max_length(self) -> usize {
+        match self {
+            TextCombineUpright::All => 4,
+            TextCombineUpright::Digits(count) => (count as usize).clamp(1, 4),
+        }
+    }
+
+    /// Whether ASCII letters may join a combined group besides digits.
+    pub fn combines_letters(self) -> bool {
+        matches!(self, TextCombineUpright::All)
+    }
+}
+
+impl std::fmt::Display for TextCombineUpright {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.css_value())
+    }
+}
+
+impl Serialize for TextCombineUpright {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.css_value())
+    }
+}
+
+impl<'de> Deserialize<'de> for TextCombineUpright {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        TextCombineUpright::from_name(&value).ok_or_else(|| {
+            serde::de::Error::custom(format!("unknown text-combine-upright value: {value}"))
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
@@ -374,6 +486,10 @@ pub struct Style {
     pub decoration: Option<DecorationKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writing_mode: Option<WritingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_orientation: Option<TextOrientation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_combine_upright: Option<TextCombineUpright>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indent: Option<Indent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

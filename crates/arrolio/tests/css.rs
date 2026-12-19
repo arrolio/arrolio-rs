@@ -1,5 +1,6 @@
 use arrolio::common::{
-    Alignment, BreakValue, DecorationKind, FontStyle, FontWeight, Length, Style, WritingMode,
+    Alignment, BreakValue, DecorationKind, FontStyle, FontWeight, Length, Style,
+    TextCombineUpright, TextOrientation, WritingMode,
 };
 use arrolio::css::{compile, CssCompile};
 use arrolio::layoutspec::{
@@ -469,6 +470,11 @@ fn text_properties_logical_properties_and_writing_mode() {
     assert_eq!(keep.widows, Some(2));
     assert_eq!(keep.orphans, Some(3));
     assert_eq!(paragraph.writing_mode, Some(WritingMode::TbRl));
+    assert_eq!(paragraph.text_orientation, Some(TextOrientation::Upright));
+    assert_eq!(
+        paragraph.text_combine_upright,
+        Some(TextCombineUpright::All)
+    );
     let extra = &paragraph.extra;
     assert_eq!(
         extra.get("text_transform"),
@@ -480,14 +486,8 @@ fn text_properties_logical_properties_and_writing_mode() {
     );
     assert_eq!(extra.get("word_spacing").and_then(Value::as_f64), Some(2.0));
     assert_eq!(extra.get("margin_left").and_then(Value::as_f64), Some(10.0));
-    assert_eq!(
-        extra.get("text_orientation"),
-        Some(&Value::String("upright".to_string()))
-    );
-    assert_eq!(
-        extra.get("text_combine_upright"),
-        Some(&Value::String("all".to_string()))
-    );
+    assert!(!extra.contains_key("text_orientation"));
+    assert!(!extra.contains_key("text_combine_upright"));
     assert_eq!(
         extra.get("inline_size").and_then(Value::as_f64),
         Some(100.0)
@@ -616,4 +616,38 @@ fn compiled_layout_spec_validates_against_schema() {
         }
         other => panic!("expected single bleed, got {other:?}"),
     }
+}
+
+#[test]
+fn text_orientation_and_combine_upright_compile_to_typed_style_fields() {
+    let compiled = compile(
+        r#"
+        p {
+            writing-mode: vertical-rl;
+            text-orientation: sideways-right;
+            text-combine-upright: digits 2;
+        }
+        h2 { text-combine-upright: all; }
+        h3 { text-orientation: mixed; text-combine-upright: none; }
+    "#,
+    );
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "unexpected diagnostics: {:?}",
+        compiled.diagnostics
+    );
+    let paragraph = style(&compiled, "p");
+    assert_eq!(paragraph.writing_mode, Some(WritingMode::TbRl));
+    assert_eq!(paragraph.text_orientation, Some(TextOrientation::Sideways));
+    assert_eq!(
+        paragraph.text_combine_upright,
+        Some(TextCombineUpright::Digits(2))
+    );
+    assert_eq!(
+        style(&compiled, "h2").text_combine_upright,
+        Some(TextCombineUpright::All)
+    );
+    let h3 = style(&compiled, "h3");
+    assert_eq!(h3.text_orientation, Some(TextOrientation::Mixed));
+    assert_eq!(h3.text_combine_upright, None);
 }
