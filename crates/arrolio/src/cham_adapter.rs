@@ -1,4 +1,4 @@
-//! CHAM JSON → [`content::Content`] adapter (design 13 pass 1, arrolio-rs #29).
+//! CHAM JSON → [`crate::content::Content`] adapter (design 13 pass 1, arrolio-rs #29).
 //!
 //! The adapter consumes the parsed output of cham-js — a serialized
 //! `ChamDocument` or `ChamProject` (`packages/cham/src/types/core.ts` and
