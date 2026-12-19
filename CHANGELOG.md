@@ -7,8 +7,8 @@ All notable changes to `arrolio` will be documented in this file.
 ### Changed — 2026-12-19 (PSM/PPS languages parse through PARG)
 
 - The shared PSM/PPS model language is defined by the PARG grammar
-  `grammars/arrolio-model.parg` and parsed through its sealed artifact
-  `grammars/artifacts/arrolio-model.json` via `parsanol::PargArtifact`
+  `crates/arrolio/grammars/arrolio-model.parg` and parsed through its
+  sealed artifact `crates/arrolio/grammars/artifacts/arrolio-model.json` via `parsanol::PargArtifact`
   (replacing the hand-written lexer/recursive-descent parser). PARG
   parse failures surface as typed `ModelError::Language` with
   line/column; the canonical printer and model layers are unchanged and

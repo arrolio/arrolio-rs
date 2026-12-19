@@ -14,11 +14,11 @@ authority — no hand-written lexers or parsers.
 
 ```bash
 # 1. Test the grammar source against its embedded accept/reject suite
-parsanol parg test grammars/arrolio-model.parg
+parsanol parg test crates/arrolio/grammars/arrolio-model.parg
 
 # 2. Bake the sealed artifact the crate embeds (include_str!)
-parsanol parg compile grammars/arrolio-model.parg \
-  -o grammars/artifacts/arrolio-model.json
+parsanol parg compile crates/arrolio/grammars/arrolio-model.parg \
+  -o crates/arrolio/grammars/artifacts/arrolio-model.json
 ```
 
 Baked with `parsanol` 1.8.18.0 (Ruby CLI). The artifact is checksummed: the

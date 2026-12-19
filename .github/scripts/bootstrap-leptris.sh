@@ -13,6 +13,9 @@ if [ ! -d "$SRC" ]; then
   git clone --depth 1 --branch "$REF" https://github.com/leptris/leptris "$SRC"
 fi
 
+# utf8proc / DUCET are optional Unicode features; the XML parser and
+# SAX face used here need neither, so the build stays dependency-free
+# (no apt / brew installs).
 CMAKE_FLAGS=(
   -DCMAKE_BUILD_TYPE=Release
   -DLEPTRIS_BUILD_SHARED=ON
@@ -20,24 +23,13 @@ CMAKE_FLAGS=(
   -DBUILD_TESTING=OFF
   -DLEPTRIS_BUILD_CLI=OFF
   -DLEPTRIS_BUILD_BENCHMARKS=OFF
+  -DLEPTRIS_ENABLE_UTF8PROC=OFF
+  -DLEPTRIS_ENABLE_DUCET=OFF
 )
 
 case "${RUNNER_OS:-$(uname -s)}" in
-  Linux)
-    sudo apt-get update
-    sudo apt-get install -y libutf8proc-dev
-    CMAKE_FLAGS+=(-DLEPTRIS_ENABLE_UTF8PROC=ON)
-    ;;
-  macOS|Darwin)
-    brew install utf8proc
-    CMAKE_FLAGS+=(-DLEPTRIS_ENABLE_UTF8PROC=ON)
-    ;;
   Windows*|MINGW*|MSYS*)
-    CMAKE_FLAGS+=(
-      -DLEPTRIS_ENABLE_UTF8PROC=OFF
-      -DLEPTRIS_ENABLE_DUCET=OFF
-      -DLEPTRIS_ENABLE_ICONV=OFF
-    )
+    CMAKE_FLAGS+=(-DLEPTRIS_ENABLE_ICONV=OFF)
     ;;
 esac
 
@@ -50,11 +42,22 @@ if [ -z "$LIB" ]; then
   echo "ERROR: libleptris shared library not found" >&2
   exit 1
 fi
-LIBDIR=$(cd "$(dirname "$LIB")" && pwd)
+
+# Git Bash's `pwd` yields /d/... which the native Windows build script
+# and the runner PATH cannot resolve; `pwd -W` yields D:/...
+OS="${RUNNER_OS:-$(uname -s)}"
+case "$OS" in
+  Windows*|MINGW*|MSYS*)
+    LIBDIR=$(cd "$(dirname "$LIB")" && pwd -W)
+    ;;
+  *)
+    LIBDIR=$(cd "$(dirname "$LIB")" && pwd)
+    ;;
+esac
 
 echo "Built: $LIB"
 echo "LEPTRIS_LIB_PATH=$LIBDIR" >> "$GITHUB_ENV"
-case "${RUNNER_OS:-$(uname -s)}" in
+case "$OS" in
   Linux)
     echo "LD_LIBRARY_PATH=$LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
     ;;
