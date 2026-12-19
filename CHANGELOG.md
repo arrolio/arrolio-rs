@@ -4,6 +4,25 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (CSS Paged Media evaluator coverage)
+
+- `arrolio::css`: selectors (type/class/id/compound/descendant/child/
+  list/`*`) with specificity, source order, `!important` and
+  inheritance; content-role rules emitted into LayoutSpec.
+- Page masters: named pages, page pseudos (`:first`/`:left`/`:right`/
+  `:nth`), margin boxes → regions with alignment, `@footnote`,
+  `bleed`/`marks`, root columns.
+- Generated content: `string-set`/`string()` running content,
+  counters (`counter`, `counter-reset`/`increment`),
+  `target-counter`, bookmarks, `float: footnote`/page floats,
+  `leader()` expressions.
+- Text/breaking/logical properties → `Style` fields/typed extras;
+  `writing-mode`/`text-orientation`/`text-combine-upright` carried.
+- `@media print`/`@supports` evaluated, `@font-face` collected;
+  unsupported constructs still emit typed ARO-CSS-001/002/003
+  diagnostics.
+- 8 new tests (CSS tests 2 → 10); full suite at 581 tests.
+
 ### Added — 2026-12-20 (runtime content model → v0 Content schema bridge)
 
 - `arrolio::content_bridge::to_content(&content_model::Document) ->
