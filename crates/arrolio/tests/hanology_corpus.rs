@@ -29,9 +29,9 @@ use serde_json::{json, Value};
 
 use arrolio::canonical::canonical_json;
 use arrolio::cham_adapter;
-use arrolio::common::{BoxEdges, Direction, Length, Point, Size, WritingMode};
+use arrolio::common::{BoxEdges, Direction, Length, Size, WritingMode};
 use arrolio::config_driven_pipeline::ConfigDrivenPipeline;
-use arrolio::content::{Annotation, Block, Content, Headword, Inline, ValueOrInlines};
+use arrolio::content::{annotation_plain_text, Annotation, Block, Content, Inline};
 use arrolio::diagnostics::Diagnostic;
 use arrolio::diff::diff_json;
 use arrolio::engine::layout_flowables;
@@ -39,9 +39,7 @@ use arrolio::facade;
 use arrolio::flowables::{Flowable, HeadingFlowable, TextFlowable, TextStyle};
 use arrolio::layout_spec::LayoutSpec as FlavorLayoutSpec;
 use arrolio::layoutspec::{Margins, PageMaster, PageSize};
-use arrolio::pps::{
-    lower_psm, wrap_in_layer, FontResource, GlyphRun, LayerResource, Op, PagePresentation,
-};
+use arrolio::pps::{lower_psm, AnnotationOpKind, Op, PagePresentation};
 use arrolio::psm::{
     Anchor, AnchorKind, AnchorSource, BoxItem, DocumentInfo, LayoutDocument, Orientation, Run,
     TextBlock, TextDirection,
@@ -371,159 +369,6 @@ fn add_full_anchor(document: &mut LayoutDocument, content: &Content) {
 }
 
 // ---------------------------------------------------------------------------
-// Annotation lowering into the PPS (layer-wrapped text ops)
-// ---------------------------------------------------------------------------
-
-fn annotation_text(annotation: &Annotation) -> String {
-    let value = annotation.value.as_ref().map(|value| match value {
-        ValueOrInlines::Text(text) => text.clone(),
-        ValueOrInlines::Inlines(inlines) => inline_text(inlines),
-    });
-    let headword = annotation.headword.as_ref().map(|headword| match headword {
-        Headword::Text(text) => text.clone(),
-        Headword::Inlines(inlines) => inline_text(inlines),
-    });
-    match (headword, value) {
-        (Some(headword), Some(value)) if !headword.is_empty() && !value.is_empty() => {
-            format!("{headword}：{value}")
-        }
-        (_, Some(value)) => value,
-        (Some(headword), None) => headword,
-        (None, None) => annotation.id.clone(),
-    }
-}
-
-fn layer_resources(spec: &FlavorLayoutSpec, content: &Content) -> BTreeMap<String, LayerResource> {
-    let mut layers = BTreeMap::new();
-    for layer in &spec.layers {
-        if let Some(id) = &layer.id {
-            layers.insert(
-                id.clone(),
-                LayerResource {
-                    name: layer.name.clone(),
-                    default_visible: layer.default,
-                },
-            );
-        }
-    }
-    if let Some(content_layers) = &content.annotation_layers {
-        for layer in content_layers {
-            layers
-                .entry(layer.id.clone())
-                .or_insert_with(|| LayerResource {
-                    name: Some(layer.title.clone()),
-                    default_visible: None,
-                });
-        }
-    }
-    layers
-}
-
-/// Returns the font resource key for `font_name`, registering it when the
-/// page has no resource with that name yet.
-fn annotation_font(page: &mut PagePresentation, font_name: &str) -> String {
-    let fonts = page.resources.fonts.get_or_insert_with(BTreeMap::new);
-    if let Some((key, _)) = fonts.iter().find(|(_, font)| font.name == font_name) {
-        return key.clone();
-    }
-    let mut index = fonts.len() + 1;
-    loop {
-        let key = format!("F{index}");
-        if !fonts.contains_key(&key) {
-            fonts.insert(
-                key.clone(),
-                FontResource {
-                    name: font_name.to_string(),
-                    program: None,
-                    cid: None,
-                    widths: None,
-                    to_unicode: None,
-                    subset: None,
-                    embedded: None,
-                },
-            );
-            return key;
-        }
-        index += 1;
-    }
-}
-
-/// Appends each placed annotation's text as a PPS glyph-text op at its lane
-/// rect, wrapped in the annotation's content layer (`pps::wrap_in_layer`)
-/// when the annotation is layered. This is the corpus-gate lowering of
-/// `PlacedAnnotation` into renderable ops; `pps::lower_psm` itself does not
-/// yet lower placed annotations.
-fn add_annotation_ops(
-    pages: &mut [PagePresentation],
-    document: &LayoutDocument,
-    content: &Content,
-    spec: &FlavorLayoutSpec,
-) {
-    let layers = layer_resources(spec, content);
-    let annotations: BTreeMap<&str, &Annotation> = content
-        .annotations
-        .as_deref()
-        .unwrap_or(&[])
-        .iter()
-        .map(|annotation| (annotation.id.as_str(), annotation))
-        .collect();
-    let anchor_pages: BTreeMap<&str, u32> = document
-        .anchors
-        .iter()
-        .filter_map(|anchor| anchor.id.as_deref().map(|id| (id, anchor.page)))
-        .collect();
-    let annotation_style = spec.resolve_style("annotation");
-    let font_name = annotation_style.font_name;
-    let size = annotation_style.font_size;
-    let has_layers = document
-        .annotations
-        .iter()
-        .any(|placed| placed.layer.as_deref().is_some_and(|id| !id.is_empty()));
-    for page in pages.iter_mut() {
-        let font = annotation_font(page, &font_name);
-        let mut ops = Vec::new();
-        for placed in &document.annotations {
-            if anchor_pages.get(placed.anchor.as_str()).copied() != Some(page.page.number) {
-                continue;
-            }
-            let Some(annotation) = annotations.get(placed.annotation.as_str()) else {
-                continue;
-            };
-            let text = annotation_text(annotation);
-            if text.is_empty() {
-                continue;
-            }
-            let glyph = Op::GlyphText {
-                run: GlyphRun {
-                    font: font.clone(),
-                    glyphs: None,
-                    text: Some(text),
-                    advances: Vec::new(),
-                    offsets: None,
-                    direction: TextDirection::Ltr,
-                    orientation: Orientation::Upright,
-                    baseline: Point {
-                        x: placed.rect.x,
-                        y: placed.rect.y + size,
-                    },
-                    size: Some(size),
-                    style: None,
-                    decorations: None,
-                },
-            };
-            match placed.layer.as_deref().filter(|layer| !layer.is_empty()) {
-                Some(layer) => ops.extend(wrap_in_layer(vec![glyph], layer)),
-                None => ops.push(glyph),
-            }
-        }
-        page.ops.extend(ops);
-        if has_layers {
-            page.resources.layers = Some(layers.clone());
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Pipeline emission
 // ---------------------------------------------------------------------------
 
@@ -552,6 +397,12 @@ fn emit(item: &CorpusItem) -> Emitted {
         "{}: annotation placement diagnostics: {placement_diagnostics:?}",
         item.name
     );
+    let render_diagnostics = pipeline.render_annotations(&mut document, &content);
+    assert!(
+        render_diagnostics.is_empty(),
+        "{}: annotation rendering diagnostics: {render_diagnostics:?}",
+        item.name
+    );
     let layout_value = serde_json::to_value(&document).expect("layout serializes");
     if let Err(error) = schema::validate("psm", &layout_value) {
         panic!(
@@ -561,7 +412,14 @@ fn emit(item: &CorpusItem) -> Emitted {
     }
     let layout_json = facade::layout_json(&document).expect("layout canonicalizes");
     let mut pps = lower_psm(&document);
-    add_annotation_ops(&mut pps, &document, &content, spec);
+    let layers = pipeline.annotation_layer_resources(&content);
+    if !layers.is_empty() {
+        for page in &mut pps {
+            if page.resources.layers.is_some() {
+                page.resources.layers = Some(layers.clone());
+            }
+        }
+    }
     let metadata = DocumentMetadata {
         title: content.meta.title.clone(),
         author: content.meta.contributors.as_ref().and_then(|contributors| {
@@ -822,6 +680,8 @@ fn committed_pdf_digests_match_the_rendered_pdf() {
     }
 }
 
+/// Laid-out body text blocks in the `body` region (annotation text blocks are
+/// excluded; see [`annotation_blocks`]).
 fn text_blocks(document: &LayoutDocument) -> Vec<&TextBlock> {
     document
         .pages
@@ -830,7 +690,21 @@ fn text_blocks(document: &LayoutDocument) -> Vec<&TextBlock> {
         .filter(|region| region.name == "body")
         .flat_map(|region| &region.items)
         .filter_map(|item| match item {
-            BoxItem::TextBlock(block) => Some(block),
+            BoxItem::TextBlock(block) if block.role.as_deref() != Some("annotation") => Some(block),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Rendered annotation text blocks (role `annotation`), in page order.
+fn annotation_blocks(document: &LayoutDocument) -> Vec<&TextBlock> {
+    document
+        .pages
+        .iter()
+        .flat_map(|page| &page.regions)
+        .flat_map(|region| &region.items)
+        .filter_map(|item| match item {
+            BoxItem::TextBlock(block) if block.role.as_deref() == Some("annotation") => Some(block),
             _ => None,
         })
         .collect()
@@ -1106,6 +980,86 @@ fn corpus_lays_out_vertically_right_to_left_with_placed_annotations() {
             "{}: placed annotation layers",
             item.name
         );
+
+        // Rendered annotation text blocks: one per placed annotation, carrying
+        // its rect, layer and role; vertical column lanes are `ttb` runs with
+        // real per-character advances, page-level lanes stay horizontal.
+        let rendered: BTreeMap<&str, &TextBlock> = annotation_blocks(document)
+            .into_iter()
+            .map(|block| (block.id.as_str(), block))
+            .collect();
+        assert_eq!(
+            rendered.len(),
+            item.annotation_count,
+            "{}: one annotation text block per placed annotation",
+            item.name
+        );
+        for placed in &document.annotations {
+            let block_id = arrolio::annotation_lanes::annotation_text_block_id(&placed.annotation);
+            let block = rendered
+                .get(block_id.as_str())
+                .unwrap_or_else(|| panic!("{}: missing annotation block {block_id}", item.name));
+            let annotation = content_annotations
+                .get(placed.annotation.as_str())
+                .expect("content annotation");
+            assert_eq!(block.role.as_deref(), Some("annotation"));
+            assert_eq!(block.rect, placed.rect);
+            assert_eq!(block.layer, placed.layer);
+            assert!(!block.lines.is_empty(), "{}: empty {block_id}", item.name);
+            let expected_text = annotation_plain_text(annotation).unwrap_or_else(|| {
+                panic!(
+                    "{}: annotation {} has no text",
+                    item.name, placed.annotation
+                )
+            });
+            assert_eq!(
+                block_text(block),
+                expected_text,
+                "{}: annotation text for {}",
+                item.name,
+                placed.annotation
+            );
+            let vertical = matches!(
+                placed.lane.as_str(),
+                "over" | "under" | "interlinear" | "inline_after" | "marker"
+            );
+            for line in &block.lines {
+                assert!(line.baseline.x.is_finite() && line.baseline.y.is_finite());
+                assert!(line.size.width.is_finite() && line.size.height.is_finite());
+                for run in &line.items {
+                    let Run::TextRun(run) = run else {
+                        panic!("{}: expected a text run in {block_id}", item.name);
+                    };
+                    let text = run.text.as_deref().expect("annotation run text");
+                    assert!(!text.is_empty(), "{}: empty run in {block_id}", item.name);
+                    assert_eq!(
+                        run.direction,
+                        if vertical {
+                            TextDirection::Ttb
+                        } else {
+                            TextDirection::Ltr
+                        },
+                        "{}: direction of {} ({}) in {block_id}",
+                        item.name,
+                        placed.annotation,
+                        placed.lane
+                    );
+                    assert_eq!(
+                        run.advances.as_ref().map(Vec::len),
+                        Some(text.chars().count()),
+                        "{}: per-character advances for {text:?} in {block_id}",
+                        item.name
+                    );
+                    assert!(
+                        run.advances.as_ref().is_some_and(|advances| advances
+                            .iter()
+                            .all(|advance| advance.is_finite() && *advance > 0.0)),
+                        "{}: positive advances for {text:?} in {block_id}",
+                        item.name
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -1196,6 +1150,43 @@ fn pdf_and_svg_render_deterministically_with_scholar_layers() {
             content.matches("BT\n").count(),
             glyph_ops,
             "{}: every glyph op renders a text object",
+            item.name
+        );
+        let note_annotations = first
+            .pps
+            .iter()
+            .flat_map(|page| &page.ops)
+            .filter(|op| {
+                matches!(
+                    op,
+                    Op::BeginAnnotation {
+                        kind: AnnotationOpKind::Note,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(
+            note_annotations,
+            first.document.annotations.len(),
+            "{}: every placed annotation lowers to a note annotation span",
+            item.name
+        );
+        let begin_layers = first
+            .pps
+            .iter()
+            .flat_map(|page| &page.ops)
+            .filter(|op| matches!(op, Op::BeginLayer { .. }))
+            .count();
+        let end_layers = first
+            .pps
+            .iter()
+            .flat_map(|page| &page.ops)
+            .filter(|op| matches!(op, Op::EndLayer { .. }))
+            .count();
+        assert_eq!(
+            begin_layers, end_layers,
+            "{}: layer spans are balanced",
             item.name
         );
         let layer_markers = content.matches("/OC /MC").count();

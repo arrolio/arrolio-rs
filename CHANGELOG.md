@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (annotation text rendering + PPS lowering/layers, design #27/#28)
+
+- `content::annotation_plain_text`/`inlines_plain_text`;
+  `annotation_lanes::render_annotations` appends deterministic
+  `ann-{id}` PSM text blocks per placed annotation (lane geometry,
+  `size_ratio`, greedy wrapping, Ttb vertical segmentation);
+  `LayoutDocument::append_region_item`;
+  `ConfigDrivenPipeline::render_annotations` and
+  `annotation_layer_resources`.
+- PSM `TextBlock.layer` (optional); PPS lowering wraps layered blocks in
+  balanced `BeginLayer`/`EndLayer`, emits
+  `BeginAnnotation(Note)`/`EndAnnotation`, populates layer resources;
+  new diagnostics `ARO-CONTENT-023`, `ARO-PSM-004`; `AnnotationOpKind::Note`.
+- Hanology corpus gate now renders annotations through the library and
+  asserts Note spans, layers/OCG, Ttb runs; goldens regenerated.
+- 6 tests in `tests/annotation_rendering.rs`; full suite at 713 tests.
+
 ### Added — 2026-12-20 (hanology acceptance corpus + golden gate, design #29)
 
 - Corpus fixtures `crates/arrolio/tests/fixtures/hanology/`: 靜夜思

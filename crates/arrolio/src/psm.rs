@@ -107,6 +107,10 @@ pub struct TextBlock {
     pub style: Option<Style>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character_grid: Option<CharacterGrid>,
+    /// Optional content layer (visibility set) the block belongs to; the PPS
+    /// lowering wraps its ops in a matching `BeginLayer`/`EndLayer` span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
 }
 
 /// Type tag for a PSM [`Line`]: always `"line"` in canonical JSON.
@@ -437,6 +441,49 @@ impl LayoutDocument {
     pub fn validate_psm(&self) -> Vec<Diagnostic> {
         validate_psm(self)
     }
+
+    /// Appends `item` to the item list of the region on page `page_number`
+    /// that holds `anchor_box_id` (searched recursively); when no region holds
+    /// that box the page's `body` region is used, then its first region.
+    ///
+    /// Returns `false` when no page with `page_number` exists or that page has
+    /// no regions (nothing is appended).
+    pub fn append_region_item(
+        &mut self,
+        page_number: u32,
+        anchor_box_id: &str,
+        item: BoxItem,
+    ) -> bool {
+        let Some(page) = self
+            .pages
+            .iter_mut()
+            .find(|page| page.number == page_number)
+        else {
+            return false;
+        };
+        if page.regions.is_empty() {
+            return false;
+        }
+        let index = page
+            .regions
+            .iter()
+            .position(|region| {
+                region
+                    .items
+                    .iter()
+                    .any(|existing| item_contains_box(existing, anchor_box_id))
+            })
+            .or_else(|| page.regions.iter().position(|region| region.name == "body"))
+            .unwrap_or(0);
+        page.regions[index].items.push(item);
+        true
+    }
+}
+
+fn item_contains_box(item: &BoxItem, box_id: &str) -> bool {
+    let mut ids = BTreeSet::new();
+    collect_box_ids(item, &mut ids);
+    ids.contains(box_id)
 }
 
 impl SchemaEnvelope for LayoutDocument {

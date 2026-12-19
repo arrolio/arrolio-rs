@@ -16,6 +16,7 @@ pub fn render_svg(page: &PagePresentation, width: f64, height: f64) -> String {
     ));
     let mut open_groups = 0usize;
     let mut open_layers = 0usize;
+    let mut annotation_closers: Vec<&'static str> = Vec::new();
     for op in &page.ops {
         match op {
             Op::Draw { body } => out.push_str(&draw_body(body, page)),
@@ -41,31 +42,47 @@ pub fn render_svg(page: &PagePresentation, width: f64, height: f64) -> String {
             Op::BeginAnnotation {
                 kind, id, target, ..
             } => {
-                let href = match (kind, target) {
-                    (AnnotationOpKind::Link, Some(AnnotationTarget::Text(text))) => text.clone(),
-                    (_, Some(AnnotationTarget::Structured(map))) => map
-                        .get("href")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or("")
-                        .to_string(),
-                    _ => String::new(),
-                };
                 let id_attr = id
                     .as_ref()
                     .map(|value| format!(" id=\"{}\"", escape(value)))
                     .unwrap_or_default();
-                out.push_str(&format!(
-                    "  <a href=\"{}\" data-kind=\"{:?}\"{}>\n",
-                    escape(&href),
-                    kind,
-                    id_attr
-                ));
-                open_groups += 1;
+                match kind {
+                    AnnotationOpKind::Note => {
+                        let annotation_attr = id
+                            .as_ref()
+                            .map(|value| format!(" data-annotation=\"{}\"", escape(value)))
+                            .unwrap_or_default();
+                        out.push_str(&format!(
+                            "  <g data-kind=\"note\"{annotation_attr}{id_attr}>\n"
+                        ));
+                        annotation_closers.push("</g>\n");
+                    }
+                    _ => {
+                        let href = match (kind, target) {
+                            (AnnotationOpKind::Link, Some(AnnotationTarget::Text(text))) => {
+                                text.clone()
+                            }
+                            (_, Some(AnnotationTarget::Structured(map))) => map
+                                .get("href")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            _ => String::new(),
+                        };
+                        out.push_str(&format!(
+                            "  <a href=\"{}\" data-kind=\"{:?}\"{}>\n",
+                            escape(&href),
+                            kind,
+                            id_attr
+                        ));
+                        annotation_closers.push("</a>\n");
+                    }
+                }
             }
             Op::EndAnnotation { .. } => {
-                if open_groups > 0 {
-                    out.push_str("  </a>\n");
-                    open_groups -= 1;
+                if let Some(closer) = annotation_closers.pop() {
+                    out.push_str("  ");
+                    out.push_str(closer);
                 }
             }
             Op::BeginLayer { layer, name } => {
@@ -90,6 +107,10 @@ pub fn render_svg(page: &PagePresentation, width: f64, height: f64) -> String {
     }
     for _ in 0..open_layers {
         out.push_str("  </g>\n");
+    }
+    for closer in annotation_closers.into_iter().rev() {
+        out.push_str("  ");
+        out.push_str(closer);
     }
     out.push_str("</svg>\n");
     out

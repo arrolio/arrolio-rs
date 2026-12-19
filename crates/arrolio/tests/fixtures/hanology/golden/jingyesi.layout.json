@@ -711,6 +711,1241 @@
                 "writing_mode": "tb_rl"
               },
               "type": "text_block"
+            },
+            {
+              "id": "ann-ann-1",
+              "layer": "jingyesi-pron",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 466.23662989999997,
+                    "y": 111.37007875999996
+                  },
+                  "id": "ann-ann-1-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-1-c0-r0",
+                      "offsets": [
+                        {
+                          "x": 6.4,
+                          "y": 32.0
+                        }
+                      ],
+                      "orientation": "rotated",
+                      "size": 8.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 8.0
+                      },
+                      "text": "míng yuè",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 32.0,
+                    "width": 8.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 32.0,
+                "width": 8.0,
+                "x": 466.23662989999997,
+                "y": 111.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 8.0,
+                "text_orientation": "mixed",
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-2",
+              "layer": "jingyesi-pron",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 438.23662989999997,
+                    "y": 111.37007875999996
+                  },
+                  "id": "ann-ann-2-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        8.0,
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-2-c0-r0",
+                      "orientation": "upright",
+                      "size": 8.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 8.0
+                      },
+                      "text": "ㄉㄧ",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 16.0,
+                    "width": 8.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 430.23662989999997,
+                    "y": 111.37007875999996
+                  },
+                  "id": "ann-ann-2-l1",
+                  "items": [
+                    {
+                      "advances": [
+                        4.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-2-c1-r0",
+                      "offsets": [
+                        {
+                          "x": 6.4,
+                          "y": 4.0
+                        }
+                      ],
+                      "orientation": "rotated",
+                      "size": 8.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 8.0
+                      },
+                      "text": "ˋ",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 16.0,
+                    "width": 8.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 16.0,
+                "width": 8.0,
+                "x": 430.23662989999997,
+                "y": 111.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 8.0,
+                "text_orientation": "mixed",
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-3",
+              "layer": "jingyesi-pron",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 394.23662989999997,
+                    "y": 127.37007875999996
+                  },
+                  "id": "ann-ann-3-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-3-c0-r0",
+                      "offsets": [
+                        {
+                          "x": 6.4,
+                          "y": 32.0
+                        }
+                      ],
+                      "orientation": "rotated",
+                      "size": 8.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 8.0
+                      },
+                      "text": "míng yuè",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 32.0,
+                    "width": 8.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 32.0,
+                "width": 8.0,
+                "x": 394.23662989999997,
+                "y": 127.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 8.0,
+                "text_orientation": "mixed",
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-4",
+              "layer": "jingyesi-pron",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 358.23662989999997,
+                    "y": 143.37007875999996
+                  },
+                  "id": "ann-ann-4-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0,
+                        4.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-4-c0-r0",
+                      "offsets": [
+                        {
+                          "x": 6.4,
+                          "y": 20.0
+                        }
+                      ],
+                      "orientation": "rotated",
+                      "size": 8.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 8.0
+                      },
+                      "text": "xiāng",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 16.0,
+                    "width": 8.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 16.0,
+                "width": 8.0,
+                "x": 358.23662989999997,
+                "y": 143.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 8.0,
+                "text_orientation": "mixed",
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-5",
+              "layer": "jingyesi-notes",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 4.0,
+                    "y": 88.97007875999995
+                  },
+                  "id": "ann-ann-5-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0,
+                        6.0
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-5-l0-r0",
+                      "orientation": "upright",
+                      "size": 12.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 12.0
+                      },
+                      "text": "樂府詩題，寫羈旅思鄉之情。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 12.0,
+                    "width": 75.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 12.0,
+                "width": 81.0393701,
+                "x": 4.0,
+                "y": 79.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 12.0,
+                "writing_mode": "lr_tb"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-6",
+              "layer": "jingyesi-notes",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 642.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c0-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "床前",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 632.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l1",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c1-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "灑滿",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 622.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l2",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c2-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "明亮",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 612.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l3",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c3-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "的月",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 602.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l4",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c4-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "光，",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 592.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l5",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c5-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "疑是",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 582.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l6",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c6-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "地上",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 572.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l7",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c7-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "的白",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 562.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l8",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c8-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "霜。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 552.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l9",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c9-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "抬頭",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 542.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l10",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c10-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "望見",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 532.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l11",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c11-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "明",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 522.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l12",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c12-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "月，",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 512.2366299,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l13",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c13-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "低頭",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 502.23662989999997,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l14",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c14-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "思念",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 492.23662989999997,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l15",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c15-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "故",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 482.23662989999997,
+                    "y": 102.37007875999996
+                  },
+                  "id": "ann-ann-6-l16",
+                  "items": [
+                    {
+                      "advances": [
+                        10.0,
+                        10.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-6-c16-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 10.0
+                      },
+                      "text": "鄉。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 20.0,
+                    "width": 10.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 20.0,
+                "width": 20.0,
+                "x": 482.23662989999997,
+                "y": 102.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 10.0,
+                "text_orientation": "mixed",
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-7",
+              "layer": "jingyesi-notes",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 330.23662989999997,
+                    "y": 774.19992124
+                  },
+                  "id": "ann-ann-7-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-7-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.6,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 9.6
+                      },
+                      "text": "化用《古詩十九",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.6,
+                    "width": 33.6
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 330.23662989999997,
+                    "y": 783.79992124
+                  },
+                  "id": "ann-ann-7-l1",
+                  "items": [
+                    {
+                      "advances": [
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-7-l1-r0",
+                      "orientation": "upright",
+                      "size": 9.6,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 9.6
+                      },
+                      "text": "首》思鄉之意。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.6,
+                    "width": 31.19999999999999
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.6,
+                "width": 36.0,
+                "x": 330.23662989999997,
+                "y": 766.51992124
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 9.6,
+                "writing_mode": "lr_tb"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-8",
+              "layer": "jingyesi-notes",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 438.23662989999997,
+                    "y": 774.19992124
+                  },
+                  "id": "ann-ann-8-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-8-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.6,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 9.6
+                      },
+                      "text": "明月照於床前。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.6,
+                    "width": 31.200000000000003
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.6,
+                "width": 36.0,
+                "x": 438.23662989999997,
+                "y": 766.51992124
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 9.6,
+                "writing_mode": "lr_tb"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-9",
+              "layer": "jingyesi-notes",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 366.23662989999997,
+                    "y": 774.19992124
+                  },
+                  "id": "ann-ann-9-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-9-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.6,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 9.6
+                      },
+                      "text": "抬頭望月。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.6,
+                    "width": 21.6
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.6,
+                "width": 36.0,
+                "x": 366.23662989999997,
+                "y": 766.51992124
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 9.6,
+                "writing_mode": "lr_tb"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-10",
+              "layer": "jingyesi-notes",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 438.23662989999997,
+                    "y": 787.79992124
+                  },
+                  "id": "ann-ann-10-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-10-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.6,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 9.6
+                      },
+                      "text": "明月意象，源出",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.6,
+                    "width": 33.6
+                  },
+                  "type": "line"
+                },
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 438.23662989999997,
+                    "y": 797.39992124
+                  },
+                  "id": "ann-ann-10-l1",
+                  "items": [
+                    {
+                      "advances": [
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-10-l1-r0",
+                      "orientation": "upright",
+                      "size": 9.6,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 9.6
+                      },
+                      "text": "《詩經》。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.6,
+                    "width": 19.19999999999999
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.6,
+                "width": 36.0,
+                "x": 438.23662989999997,
+                "y": 780.11992124
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 9.6,
+                "writing_mode": "lr_tb"
+              },
+              "type": "text_block"
             }
           ],
           "name": "body",

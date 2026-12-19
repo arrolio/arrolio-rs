@@ -181,11 +181,17 @@ pub fn layout_flavor(
 }
 
 /// Like [`layout_flavor`], and additionally places `content`'s annotations
-/// into the PSM annotation lanes before lowering to PPS.
+/// into the PSM annotation lanes and renders their text as PSM text blocks
+/// before lowering to PPS.
 ///
-/// The placement uses the flavor's `annotation_lanes` configuration (see
-/// [`ConfigDrivenPipeline::place_annotations`]) and records unresolved
-/// targets in the PSM loss ledger before the diagnostics artifact is built.
+/// Placement and text rendering use the flavor's `annotation_lanes`
+/// configuration and annotation style (see
+/// [`ConfigDrivenPipeline::place_annotations`] and
+/// [`ConfigDrivenPipeline::render_annotations`]); unresolved targets and
+/// unrenderable annotations are recorded in the PSM loss ledger before the
+/// diagnostics artifact is built. Layer display names from the flavor and the
+/// content's `annotation_layers` are applied to each page's PPS layer
+/// resources.
 pub fn layout_flavor_with_content(
     xml: &str,
     pipeline: &ConfigDrivenPipeline,
@@ -206,9 +212,20 @@ fn layout_flavor_inner(
     let mut psm = outcome.document;
     if let Some(content) = content {
         pipeline.place_annotations(&mut psm, content);
+        pipeline.render_annotations(&mut psm, content);
     }
     let diagnostics = psm.diagnostics_document();
-    let pps = lower_psm(&psm);
+    let mut pps = lower_psm(&psm);
+    if let Some(content) = content {
+        let layers = pipeline.annotation_layer_resources(content);
+        if !layers.is_empty() {
+            for page in &mut pps {
+                if page.resources.layers.is_some() {
+                    page.resources.layers = Some(layers.clone());
+                }
+            }
+        }
+    }
     Ok(PipelineOutput {
         psm,
         pps,

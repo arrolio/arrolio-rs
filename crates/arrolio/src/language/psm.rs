@@ -165,7 +165,15 @@ fn form_to_json(form: &Form) -> Result<Json> {
         )?)),
         "text_block" => tagged(
             form,
-            &["id", "role", "rect", "lines", "style", "character_grid"],
+            &[
+                "id",
+                "role",
+                "rect",
+                "lines",
+                "style",
+                "character_grid",
+                "layer",
+            ],
         ),
         "line" => tagged(form, &["id", "baseline", "size", "items", "align"]),
         "text_run" => tagged(
@@ -434,6 +442,9 @@ fn text_block_value(block: &crate::psm::TextBlock) -> Result<Value> {
     }
     if let Some(grid) = &block.character_grid {
         fields.push(("character_grid".to_string(), grid_value(grid)?));
+    }
+    if let Some(layer) = &block.layer {
+        fields.push(("layer".to_string(), Value::Str(layer.clone())));
     }
     Ok(Value::Form(Form {
         name: "text_block".to_string(),

@@ -381,6 +381,23 @@
       "docs": [
         "03-paged-stream-model.md"
       ]
+    },
+    "ARO-CONTENT-023": {
+      "severity": "warning",
+      "stage": "content",
+      "summary": "Annotation has no renderable text in its value or payload.",
+      "docs": [
+        "09-annotation-lanes-han.md"
+      ]
+    },
+    "ARO-PSM-004": {
+      "severity": "error",
+      "stage": "psm",
+      "summary": "Placed annotation anchor, page or rect cannot be resolved for text rendering.",
+      "docs": [
+        "03-paged-stream-model.md",
+        "09-annotation-lanes-han.md"
+      ]
     }
   }
 }
