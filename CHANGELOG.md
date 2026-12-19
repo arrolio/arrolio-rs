@@ -4,6 +4,26 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (GenericFlowBuilder and ConfigDrivenPipeline)
+
+- `arrolio::generic_flow_builder`: port of Ruby
+  `Arrolio::GenericFlowBuilder` — page sequences, cover conditions and
+  `{{key}}` interpolation, section/heading building with inline-header
+  numbering, paragraph/note/example/term/figure/image/list/
+  bibliography/table/preformatted/page-break dispatch, footnote markers,
+  endnotes, asset resolution, table geometry/caption styles and
+  keep-with-next chains.
+- `arrolio::config_driven_pipeline`: port of Ruby
+  `Arrolio::ConfigDrivenPipeline` — flavor directory loading (manifest,
+  layout_spec, adapter_rules, flow_rules), adapter → generic flow
+  builder → engine layout, `populate_toc`, `layout_psm` and `render`
+  (PSM → PPS → PDF via `render_document`).
+- `flowables::TextStyle: From<&style::Definition>`,
+  `textlayout::ParagraphRun` gains `baseline_shift` and `href`,
+  `Alignment::from_name`, `ImageFlowable::with_style`.
+- 38 tests (`tests/generic_flow_builder.rs` 32,
+  `tests/config_driven_pipeline.rs` 6); full suite at 410 tests.
+
 ### Added — 2026-12-20 (flavor manifest/registry and generic XML adapter)
 
 - `arrolio::flavor`: `Manifest` (manifest.yml load + required-field and

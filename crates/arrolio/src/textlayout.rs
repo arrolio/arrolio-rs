@@ -6,6 +6,14 @@ use crate::fontmetrics::GlyphMeasurer;
 
 pub mod knuth_plass;
 
+/// Vertical baseline shift of a laid-out run (Ruby layout
+/// `InlineRun#baseline_shift`: `:sub`, `:sup`, or `nil`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BaselineShift {
+    Sub,
+    Sup,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParagraphRun {
     pub text: String,
@@ -14,6 +22,8 @@ pub struct ParagraphRun {
     pub font_size_scale: f64,
     pub character_spacing: f64,
     pub word_spacing: f64,
+    pub baseline_shift: Option<BaselineShift>,
+    pub href: Option<String>,
 }
 
 impl ParagraphRun {
@@ -25,6 +35,8 @@ impl ParagraphRun {
             font_size_scale: 1.0,
             character_spacing: 0.0,
             word_spacing: 0.0,
+            baseline_shift: None,
+            href: None,
         }
     }
 }

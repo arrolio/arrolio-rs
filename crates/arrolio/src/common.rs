@@ -230,6 +230,24 @@ pub enum Alignment {
     Bottom,
 }
 
+impl Alignment {
+    /// Parses a Ruby-style alignment name (`:left`, `"justify"`, ...).
+    /// Unknown names return `None`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "left" => Some(Alignment::Left),
+            "right" => Some(Alignment::Right),
+            "center" => Some(Alignment::Center),
+            "justify" => Some(Alignment::Justify),
+            "start" => Some(Alignment::Start),
+            "end" => Some(Alignment::End),
+            "top" => Some(Alignment::Top),
+            "bottom" => Some(Alignment::Bottom),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DecorationKind {

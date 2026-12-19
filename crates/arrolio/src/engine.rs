@@ -785,7 +785,7 @@ fn emit_rotated(
     consumed
 }
 
-fn to_psm_block(
+pub(crate) fn to_psm_block(
     block: &PlacedTextBlock,
     style: &TextStyle,
     box_id: &str,
