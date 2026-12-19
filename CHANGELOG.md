@@ -4,6 +4,17 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (PSM and PPS languages)
+
+- `arrolio::language` — textual PSM and PPS languages with a published
+  EBNF (see `docs/language.md`): recursive-descent parser, canonical
+  deterministic printer, geometry constructors (`rect`, `point`, `size`,
+  `grid`, `range`, path commands `M/L/C/Q/Z`), comments, typed
+  `ModelError::Language { line, column, message }` diagnostics.
+- Lossless round-trip `parse(print(model)) == model` for both models,
+  covering every box/run kind and every PPS op; fixtures and
+  `tests/language.rs`.
+
 ### Added — 2026-12-19 (workspace + models v0)
 
 - Single `arrolio` crate with the model contract: Content, LayoutSpec, PSM,

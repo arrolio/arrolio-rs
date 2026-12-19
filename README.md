@@ -54,6 +54,16 @@ let psm: LayoutDocument = serde_json::from_str(&std::fs::read_to_string("schemas
 let canonical = arrolio::canonical_json(&psm)?;
 ```
 
+The PSM and PPS models also have human-readable textual languages
+(`arrolio::language`, documented in [docs/language.md](docs/language.md)):
+
+```rust
+use arrolio::language::{parse_psm, print_psm};
+
+let source = print_psm(&psm)?;          // canonical PSM source
+let parsed = parse_psm(&source)?;       // == psm
+```
+
 ## Standing rules
 
 - **Model-centric**: the model is the contract; every syntax (JSON, PSM/PPS

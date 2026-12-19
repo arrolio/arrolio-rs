@@ -11,6 +11,7 @@ pub mod content;
 pub mod diagnostics;
 pub mod envelope;
 pub mod error;
+pub mod language;
 pub mod layoutspec;
 pub mod pps;
 pub mod psm;
