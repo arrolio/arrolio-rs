@@ -263,14 +263,20 @@ pub fn render_pdf_report(
 // ---------------------------------------------------------------------------
 
 /// Converts flavor XML content into the v0 [`Content`] model through the
-/// pipeline's generic adapter and the runtime-to-schema bridge.
+/// pipeline's generic adapter and the runtime-to-schema bridge. When the
+/// flavor's LayoutSpec declares a `hierarchy`, it is applied to the section
+/// tree (level names, sibling indices and labels).
 pub fn content_from_xml(xml: &str, pipeline: &ConfigDrivenPipeline) -> Result<Content> {
     let adapter = GenericAdapter::new(
         pipeline.adapter_rules.clone(),
         Some(pipeline.layout_spec.clone()),
     )?;
     let document = adapter.convert(xml)?;
-    content_bridge::to_content(&document)
+    let mut content = content_bridge::to_content(&document)?;
+    if let Some(schema) = &pipeline.layout_spec.hierarchy {
+        crate::hierarchy::apply_to_content(&mut content, schema);
+    }
+    Ok(content)
 }
 
 /// Converts a CHAM JSON document into the v0 [`Content`] model.

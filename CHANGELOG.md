@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (configurable HierarchySchema consumption, design #32)
+
+- `hierarchy` module: `apply_to_content`, `apply_to_blocks`,
+  `apply_content_hierarchy`, `apply_to_document`, `format_label`,
+  `effective_hierarchy`, `level_for`, `toc_included`;
+  `Content::apply_hierarchy`. Assigns `level_name`, sibling `index` and
+  hierarchical `label` (prefix/suffix; numbering styles decimal, chinese,
+  roman, alpha, none, structured `{style, sep}`).
+- Wiring: `LayoutSpec.hierarchy` applied by the flow builder to heading
+  numbers; `layout_spec::LayoutSpec` hierarchy field/`with_hierarchy`
+  and YAML loader; HTML/EPUB `data-level-name`/`data-label` attributes,
+  labels in headings/TOC/nav and `toc: false` filtering (HTML, EPUB,
+  PSM ToC); `facade::content_from_xml` applies flavor hierarchy.
+- 15 tests in `tests/hierarchy_schema.rs`; full suite at 690 tests.
+
 ### Added — 2026-12-20 (eikogram layer/OCG op, design #37)
 
 - PPS: `Op::BeginLayer { layer, name }`, `Op::EndLayer { layer }`,

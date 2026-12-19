@@ -373,12 +373,20 @@ impl ConfigDrivenPipeline {
     }
 
     fn toc_flowables(&self, entries: &[HeadingEntry]) -> Vec<TocLineFlowable> {
+        let hierarchy = self.layout_spec.hierarchy.as_ref();
+        let entries: Vec<HeadingEntry> = entries
+            .iter()
+            .filter(|entry| {
+                hierarchy.is_none_or(|schema| crate::hierarchy::toc_included(schema, entry.level))
+            })
+            .cloned()
+            .collect();
         if entries.is_empty() {
             return Vec::new();
         }
         let styles = self.toc_styles();
         let layout_spec = &self.layout_spec;
-        toc_builder::build_flowables(entries, &styles, |id| {
+        toc_builder::build_flowables(&entries, &styles, |id| {
             TextStyle::from(&layout_spec.resolve_style(id))
         })
     }
@@ -508,7 +516,7 @@ fn engine_layout_spec(flavor: &LayoutSpec) -> crate::layoutspec::LayoutSpec {
         annotation_lanes: Some(annotation_lanes),
         generated: flavor.generated.clone(),
         layers: None,
-        hierarchy: None,
+        hierarchy: flavor.hierarchy.clone(),
         publication: None,
     }
 }

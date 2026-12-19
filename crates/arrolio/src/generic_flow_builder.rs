@@ -183,6 +183,15 @@ impl GenericFlowBuilder {
 
     /// Converts `document` into the flowable list for the layout engine.
     pub fn build(&self, document: &Document) -> Vec<Flowable> {
+        // A LayoutSpec `hierarchy` schema drives section heading numbers:
+        // apply it to a copy of the runtime document so the builder's
+        // `section.number` inputs reflect the configured hierarchy.
+        let numbered = self.layout_spec.hierarchy.as_ref().map(|schema| {
+            let mut document = document.clone();
+            crate::hierarchy::apply_to_document(&mut document, schema);
+            document
+        });
+        let document = numbered.as_ref().unwrap_or(document);
         let context = BuildContext {
             builder: self,
             document,
