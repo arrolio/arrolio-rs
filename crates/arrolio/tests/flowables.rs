@@ -11,6 +11,8 @@ fn style() -> TextStyle {
         margin_top: 2.0,
         margin_bottom: 3.0,
         margin_left: 0.0,
+        fill_color: None,
+        underline: false,
         widows: 1,
         keep_together: false,
         keep_with_next: false,

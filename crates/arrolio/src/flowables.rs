@@ -52,6 +52,8 @@ pub fn margin_overlap(previous_space_after: f64, current_space_before: f64) -> f
 pub struct TextStyle {
     pub font_name: String,
     pub font_size: f64,
+    pub fill_color: Option<String>,
+    pub underline: bool,
     pub line_spacing: f64,
     pub align: Alignment,
     pub margin_top: f64,
@@ -70,6 +72,8 @@ impl Default for TextStyle {
         Self {
             font_name: "Helvetica".to_string(),
             font_size: 12.0,
+            fill_color: None,
+            underline: false,
             line_spacing: 1.2,
             align: Alignment::Left,
             margin_top: 0.0,
@@ -85,6 +89,17 @@ impl Default for TextStyle {
     }
 }
 
+impl TextStyle {
+    /// A plain paragraph run sharing this style's size, text colour and
+    /// underline flag (Ruby `InlineRun.new(text, style: style)`).
+    pub fn run(&self, text: impl Into<String>) -> ParagraphRun {
+        let mut run = ParagraphRun::plain(text, self.font_size);
+        run.fill_color = self.fill_color.clone();
+        run.underline = self.underline;
+        run
+    }
+}
+
 impl From<&crate::style::Definition> for TextStyle {
     /// Projects a Ruby `Style::Definition` onto the flowable style
     /// surface. Alignment and line-break names are parsed; negative
@@ -93,6 +108,8 @@ impl From<&crate::style::Definition> for TextStyle {
         Self {
             font_name: definition.font_name.clone(),
             font_size: definition.font_size,
+            fill_color: definition.fill_color_string(),
+            underline: definition.underline,
             line_spacing: definition.line_spacing,
             align: Alignment::from_name(&definition.align).unwrap_or(Alignment::Left),
             margin_top: definition.margin_top,
@@ -606,10 +623,8 @@ impl HeadingFlowable {
     }
 
     fn rebuild(&mut self) {
-        let mut text = TextFlowable::new(
-            vec![ParagraphRun::plain(self.full_text(), self.style.font_size)],
-            self.style.clone(),
-        );
+        let mut text =
+            TextFlowable::new(vec![self.style.run(self.full_text())], self.style.clone());
         if let Some(id) = &self.id {
             text = text.with_anchor_id(id.clone());
         }
@@ -705,10 +720,8 @@ impl TocLineFlowable {
 
     fn text_box(&self, text: &str, x: f64, y: f64, width: f64) -> Option<PlacedTextBlock> {
         let style = self.left_style();
-        let flowable = TextFlowable::new(
-            vec![ParagraphRun::plain(text.to_string(), style.font_size)],
-            style,
-        );
+        let run = style.run(text.to_string());
+        let flowable = TextFlowable::new(vec![run], style);
         flowable.emit(x, y, width).0
     }
 
@@ -932,15 +945,9 @@ impl FootnoteMarkerFlowable {
             margin_bottom: 2.0,
             ..style.clone()
         };
-        let mut runs = vec![ParagraphRun::plain(
-            format!("{}) ", footnote.marker),
-            footnote_style.font_size,
-        )];
+        let mut runs = vec![footnote_style.run(format!("{}) ", footnote.marker))];
         for paragraph in &footnote.body {
-            runs.push(ParagraphRun::plain(
-                paragraph.clone(),
-                footnote_style.font_size,
-            ));
+            runs.push(footnote_style.run(paragraph.clone()));
         }
         TextFlowable::new(runs, footnote_style)
     }
@@ -1227,10 +1234,8 @@ impl ListFlowable {
     /// The text flowable emitted for a plain string marker.
     pub fn marker_flowable(&self, text: impl Into<String>) -> TextFlowable {
         let style = self.marker_style();
-        TextFlowable::new(
-            vec![ParagraphRun::plain(text.into(), style.font_size)],
-            style,
-        )
+        let run = style.run(text.into());
+        TextFlowable::new(vec![run], style)
     }
 
     pub fn height(&self, width: f64) -> f64 {
@@ -1499,24 +1504,14 @@ impl NoteFlowable {
 
     fn marker_flowable(&self) -> TextFlowable {
         let style = self.effective_label_style();
-        TextFlowable::new(
-            vec![ParagraphRun::plain(
-                format!("{} ", self.label_text),
-                style.font_size,
-            )],
-            style,
-        )
+        let run = style.run(format!("{} ", self.label_text));
+        TextFlowable::new(vec![run], style)
     }
 
     fn block_label_flowable(&self) -> TextFlowable {
         let style = self.effective_label_style();
-        TextFlowable::new(
-            vec![ParagraphRun::plain(
-                format!("{}:", self.label_text),
-                style.font_size,
-            )],
-            style,
-        )
+        let run = style.run(format!("{}:", self.label_text));
+        TextFlowable::new(vec![run], style)
     }
 
     fn rebuild(&mut self) {

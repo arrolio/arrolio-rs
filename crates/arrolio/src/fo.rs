@@ -439,6 +439,8 @@ impl Context {
                 font_size_scale: 1.0,
                 character_spacing: 0.0,
                 word_spacing: 0.0,
+                fill_color: style.fill_color.clone(),
+                underline: style.underline,
                 baseline_shift: None,
                 href: None,
             };

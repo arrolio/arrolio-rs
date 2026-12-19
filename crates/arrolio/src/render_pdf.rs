@@ -50,7 +50,7 @@ use std::process::Stdio;
 
 use claricle_pdf::model::{Document, Value};
 
-use crate::common::{PathOp, Style};
+use crate::common::{DecorationKind, PathOp, Style};
 use crate::error::{ModelError, Result};
 use crate::font_embed::{EmbeddedFont, Embedder, TextEncoder};
 use crate::pps::{
@@ -950,6 +950,50 @@ impl<'a> Renderer<'a> {
             self.content.extend_from_slice(b" Tj\n");
         }
         self.content.extend_from_slice(b"ET\n");
+        self.draw_underline(run, size, origin_x, origin_y);
+    }
+
+    /// Draws a thin horizontal rule below the run baseline when the
+    /// style's decoration is `underline`, mirroring Ruby
+    /// `Renderer::Pdf#draw_underline`: weight `max(size * 0.05, 0.5)`,
+    /// baseline offset `size * 0.18`, spanning the run's advances.
+    fn draw_underline(&mut self, run: &GlyphRun, size: f64, origin_x: f64, origin_y: f64) {
+        let underlined = run.style.as_ref().and_then(|style| style.decoration)
+            == Some(DecorationKind::Underline);
+        if !underlined {
+            return;
+        }
+        if run.orientation == Orientation::Rotated || run.direction == TextDirection::Ttb {
+            return;
+        }
+        let Some(text) = run.text.as_deref() else {
+            return;
+        };
+        let char_count = text.chars().count();
+        let width = if char_count > 0
+            && run.advances.len() == char_count
+            && run.advances.iter().all(|advance| advance.is_finite())
+        {
+            run.advances.iter().sum()
+        } else {
+            char_count as f64 * size * 0.5
+        };
+        if !width.is_finite() || width <= 0.0 {
+            return;
+        }
+        let weight = (size * 0.05).max(0.5);
+        let underline_y = origin_y - size * 0.18;
+        self.content.extend(
+            format!(
+                "q\n0 0 0 RG\n{} w\n{} {} m {} {} l\nS\nQ\n",
+                fmt_number(weight),
+                fmt_number(origin_x),
+                fmt_number(underline_y),
+                fmt_number(origin_x + width),
+                fmt_number(underline_y)
+            )
+            .as_bytes(),
+        );
     }
 
     fn text_colour(&self, style: Option<&Style>) -> [u8; 3] {

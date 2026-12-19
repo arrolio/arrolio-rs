@@ -2,7 +2,9 @@
 //! Paged Stream Model (PSM). Mirrors the Ruby `Engine::Paged` +
 //! `Psm::Emitter` path.
 
-use crate::common::{Alignment, ImageRef, Length, PathCommand, PathOp, Point, Rect, Size, Style};
+use crate::common::{
+    Alignment, DecorationKind, ImageRef, Length, PathCommand, PathOp, Point, Rect, Size, Style,
+};
 use crate::flow_context::{FlowContext, HeadingEntry, PageFurniture};
 use crate::flowables::{
     margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, ImageFlowable, ListFlowable,
@@ -14,11 +16,12 @@ use crate::fontmetrics::GlyphMeasurer;
 use crate::geometry::PageGeometry;
 use crate::layoutspec::{Flow, LaneKind, LayoutSpec, PageMaster};
 use crate::psm::{
-    Anchor, AnchorKind, AnchorSource, BoxItem, BoxRef, BreakKind, DocumentInfo, Fragment, Image,
-    LayoutDocument, Line, Orientation, Page, Path, PlacedAnnotation, Region, Run, Stream,
-    StructChild, StructNamespace, StructNode, TextBlock, TextDirection, TextRun,
+    Anchor, AnchorKind, AnchorSource, BoxItem, BoxRef, BreakKind, DecorationSide, DocumentInfo,
+    Fragment, Image, LayoutDocument, Line, Orientation, Page, Path, PlacedAnnotation, Region, Run,
+    RunDecoration, RunDecorationKind, Stream, StructChild, StructNamespace, StructNode, TextBlock,
+    TextDirection, TextRun,
 };
-use crate::textlayout::ParagraphRun;
+use crate::textlayout::{BaselineShift, ParagraphRun};
 
 pub use crate::flowables::Flowable;
 
@@ -821,10 +824,23 @@ pub(crate) fn to_psm_block(
             let run_measurer = GlyphMeasurer::new(&font);
             let text = run.text.clone();
             text_length += text.chars().count();
-            let advances = text
-                .chars()
-                .map(|character| run_measurer.advance_width(character, size))
-                .collect();
+            let advances = formatted_advances(run, &text, size, &run_measurer);
+            let offsets = run_offsets(run, placed.x_offset);
+            let mut run_style = Style {
+                font: Some(font.clone()),
+                size: Some(Length::Float(size)),
+                align: Some(style.align),
+                color: run.fill_color.clone(),
+                decoration: run.underline.then_some(DecorationKind::Underline),
+                ..Style::default()
+            };
+            if let Some(href) = run.href.as_deref().filter(|href| !href.is_empty()) {
+                run_style.extra.insert(
+                    "href".to_string(),
+                    serde_json::Value::String(href.to_string()),
+                );
+            }
+            let decorations = run.underline.then(|| vec![underline_decoration()]);
             items.push(Run::TextRun(TextRun {
                 id: format!("{box_id}-l{index}-r{run_index}"),
                 font,
@@ -832,11 +848,11 @@ pub(crate) fn to_psm_block(
                 text: Some(text),
                 glyphs: None,
                 advances: Some(advances),
-                offsets: None,
+                offsets,
                 direction: TextDirection::Ltr,
                 orientation: Orientation::Upright,
-                style: None,
-                decorations: None,
+                style: Some(run_style),
+                decorations,
             }));
         }
         lines.push(Line {
@@ -864,7 +880,7 @@ pub(crate) fn to_psm_block(
         role: None,
         rect,
         lines,
-        style: None,
+        style: Some(style_from_text_style(style)),
         character_grid: None,
     };
     let anchor = block.anchor_id.as_ref().map(|node| Anchor {
@@ -881,11 +897,67 @@ pub(crate) fn to_psm_block(
     (text_block, anchor)
 }
 
+/// Per-glyph advances in points, including the run's character spacing
+/// (between glyphs, never after the last) and word spacing (after every
+/// space glyph), mirroring `GlyphMeasurer#width_of_run`.
+fn formatted_advances(
+    run: &ParagraphRun,
+    text: &str,
+    size: f64,
+    measurer: &GlyphMeasurer,
+) -> Vec<f64> {
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .map(|(index, character)| {
+            let mut advance = measurer.advance_width(*character, size);
+            if index + 1 < chars.len() {
+                advance += run.character_spacing;
+            }
+            if *character == ' ' || *character == '\u{a0}' {
+                advance += run.word_spacing;
+            }
+            advance
+        })
+        .collect()
+}
+
+/// Run offset relative to the line baseline: the run's horizontal offset
+/// within the line plus the sub/superscript baseline shift. Carried in
+/// the PSM `TextRun.offsets` array (at most one point) and folded into
+/// the PPS baseline during lowering.
+fn run_offsets(run: &ParagraphRun, x_offset: f64) -> Option<Vec<Point>> {
+    let shift_y = match run.baseline_shift {
+        Some(BaselineShift::Sub) => run.font_size * 0.2,
+        Some(BaselineShift::Sup) => -run.font_size * 0.4,
+        None => 0.0,
+    };
+    if x_offset == 0.0 && shift_y == 0.0 {
+        None
+    } else {
+        Some(vec![Point {
+            x: x_offset,
+            y: shift_y,
+        }])
+    }
+}
+
+fn underline_decoration() -> RunDecoration {
+    RunDecoration {
+        kind: RunDecorationKind::Underline,
+        side: Some(DecorationSide::Under),
+        style: None,
+    }
+}
+
 fn style_from_text_style(style: &TextStyle) -> Style {
     Style {
         font: Some(style.font_name.clone()),
         size: Some(Length::Float(style.font_size)),
         align: Some(style.align),
+        color: style.fill_color.clone(),
+        decoration: style.underline.then_some(DecorationKind::Underline),
         ..Style::default()
     }
 }
@@ -901,6 +973,7 @@ fn to_psm_rotated_block(placed: &PlacedRotatedText, box_id: &str, page_height: f
         .chars()
         .map(|character| measurer.advance_width(character, size))
         .collect();
+    let decorations = style.underline.then(|| vec![underline_decoration()]);
     let run = TextRun {
         id: format!("{box_id}-r0"),
         font: style.font_name.clone(),
@@ -912,7 +985,7 @@ fn to_psm_rotated_block(placed: &PlacedRotatedText, box_id: &str, page_height: f
         direction: TextDirection::Ltr,
         orientation: Orientation::Rotated,
         style: Some(style_from_text_style(style)),
-        decorations: None,
+        decorations,
     };
     let line = Line {
         id: format!("{box_id}-l0"),
@@ -1324,10 +1397,8 @@ fn furniture_text_block(
     page_height: f64,
 ) -> Option<TextBlock> {
     let style = furniture_text_style(align);
-    let flowable = TextFlowable::new(
-        vec![ParagraphRun::plain(text.to_string(), style.font_size)],
-        style.clone(),
-    );
+    let run = style.run(text.to_string());
+    let flowable = TextFlowable::new(vec![run], style.clone());
     let y = if bottom_align {
         region.y + flowable.height(region.width)
     } else {

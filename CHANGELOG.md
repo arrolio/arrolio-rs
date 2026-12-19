@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (inline styling parity: underline, colour, baseline shift, links, spacing)
+
+- `TextStyle` and `ParagraphRun` gain `underline` and `fill_color`;
+  `Style::Definition` mapping carries them through the generic flow
+  builder, tables, FO and headings/TOC/list/note/footnote runs.
+- PSM emission now sets per-run and block `style` (font, size, align,
+  colour, decoration) and `RunDecoration` underline entries, mirroring
+  Ruby `Psm::Emitter`.
+- Baseline shift (sub `+0.2em`, sup `−0.4em` in canonical y-down) is
+  carried in `TextRun.offsets` and folded into `GlyphRun.baseline`
+  during PPS lowering; per-glyph advances include character/word
+  spacing.
+- PDF renderer draws underline rules (`max(size*0.05, 0.5)` thick,
+  `size*0.18` below baseline) and resolves run colours; `href` runs
+  emit `BeginAnnotation` link ops (rect + URI) through PPS lowering.
+- 5 tests in `tests/styling.rs`; full suite at 465 tests.
+
 ### Added — 2026-12-20 (Frame, SignatureConfig, harness modules, renderer-helper parity)
 
 - `arrolio::frame`: `Frame` cursor helper (`remaining_height`,

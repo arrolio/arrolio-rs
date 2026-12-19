@@ -604,6 +604,8 @@ impl BuildContext<'_> {
             font_size_scale: run.font_size_scale,
             character_spacing: definition.character_spacing,
             word_spacing: definition.word_spacing,
+            fill_color: definition.fill_color_string(),
+            underline: definition.underline,
             baseline_shift: match run.baseline_shift {
                 BaselineShift::Normal => None,
                 BaselineShift::Sub => Some(LayoutBaselineShift::Sub),
@@ -1202,6 +1204,8 @@ fn paragraph_run_with_definition(text: &str, definition: &Definition) -> Paragra
         font_size_scale: 1.0,
         character_spacing: definition.character_spacing,
         word_spacing: definition.word_spacing,
+        fill_color: definition.fill_color_string(),
+        underline: definition.underline,
         baseline_shift: None,
         href: None,
     }
