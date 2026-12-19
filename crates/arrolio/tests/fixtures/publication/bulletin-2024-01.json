@@ -1,0 +1,496 @@
+{
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0",
+  "meta": {
+    "id": "oiml-bulletin-2024-01",
+    "title": "OIML Bulletin 2024/01",
+    "lang": "en"
+  },
+  "body": [],
+  "publication": {
+    "title": "OIML Bulletin",
+    "issn": "0473-2812",
+    "languages": ["en", "fr"],
+    "hierarchy": {
+      "levels": [
+        { "name": "volume", "label": "Volume", "numbering": "roman", "toc": true },
+        { "name": "issue", "label": "Issue", "toc": true },
+        { "name": "section", "label": "Section", "toc": true },
+        { "name": "article", "label": "Article", "toc": true },
+        { "name": "subsection", "label": "Subsection", "toc": false }
+      ]
+    },
+    "volumes": [
+      {
+        "number": 64,
+        "issues": [
+          {
+            "pubid": "OIML-BULLETIN-2024-01",
+            "date": "2024-01",
+            "number": "1",
+            "cover": {
+              "title": "OIML Bulletin",
+              "subtitle": "Digital transformation in legal metrology",
+              "cover_lines": [
+                "Digital transformation in legal metrology",
+                "Standards in practice",
+                "Committee report: digital calibration certificates"
+              ],
+              "issuers": ["International Organization of Legal Metrology"]
+            },
+            "masthead": {
+              "title": "OIML Bulletin",
+              "issuer": "International Organization of Legal Metrology",
+              "publisher": "Bureau International de Metrologie Legale",
+              "editor": "Editorial Board"
+            },
+            "toc": {
+              "depth": 2,
+              "leaders": true,
+              "groups": ["Articles", "News and Events", "Reports"]
+            },
+            "page_range": [1, 32],
+            "sections": [
+              {
+                "kind": "articles",
+                "title": "Articles",
+                "articles": [
+                  {
+                    "id": "art-digital-metrology",
+                    "kind": "article",
+                    "lang": "en",
+                    "kicker": "Legal metrology",
+                    "title": "Digital transformation in legal metrology",
+                    "subtitle": "Software-controlled instruments and remote verification",
+                    "byline": {
+                      "authors": [
+                        {
+                          "name": "Jane Doe",
+                          "affiliation": "International Bureau of Legal Metrology",
+                          "orcid": "0000-0002-1825-0097",
+                          "ror": "02mhbdp94"
+                        },
+                        {
+                          "name": "Paul Martin",
+                          "affiliation": [
+                            "International Bureau of Legal Metrology",
+                            "Regional metrology laboratory"
+                          ],
+                          "orcid": "0000-0003-1415-9264",
+                          "ror": "02mhbdp94"
+                        }
+                      ]
+                    },
+                    "abstract": "Legal metrology is undergoing a digital transformation driven by software-controlled measuring instruments and remote verification.",
+                    "keywords": ["legal metrology", "digital transformation", "software-controlled instruments"],
+                    "doi": "10.5555/oiml.bulletin.2024.01.01",
+                    "page_range": [1, 8],
+                    "license": "CC BY 4.0",
+                    "body": [
+                      {
+                        "type": "section",
+                        "id": "art-digital-en-sec-1",
+                        "level": 1,
+                        "title": [{ "type": "text", "text": "Introduction" }],
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-digital-en-para-1",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "Digital transformation is reshaping legal metrology across every national service."
+                              }
+                            ]
+                          },
+                          {
+                            "type": "para",
+                            "id": "art-digital-en-para-2",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "Software-controlled instruments require remote verification and continuous traceability."
+                              }
+                            ]
+                          },
+                          {
+                            "type": "construct",
+                            "id": "art-digital-en-break-1",
+                            "role": "column-break"
+                          },
+                          {
+                            "type": "para",
+                            "id": "art-digital-en-para-3",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "Trustworthy measurement remains the foundation of fair trade and consumer protection."
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "construct",
+                        "id": "art-digital-en-pull-1",
+                        "role": "pull-quote",
+                        "data": {
+                          "text": "Software-controlled instruments require remote verification.",
+                          "attribution": "Jane Doe"
+                        }
+                      },
+                      {
+                        "type": "note",
+                        "id": "art-digital-en-sidebar-1",
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-digital-en-sidebar-para-1",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "OIML D 31 provides the general requirements for software-controlled measuring instruments."
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ],
+                    "references": [
+                      {
+                        "label": "[1]",
+                        "text": "OIML D 31: General requirements for software controlled measuring instruments"
+                      },
+                      {
+                        "label": "[2]",
+                        "text": "OIML G 20: Guide for remote verification of measuring instruments"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "art-digital-metrology",
+                    "kind": "article",
+                    "lang": "fr",
+                    "kicker": "Metrologie legale",
+                    "title": "La transformation numerique de la metrologie legale",
+                    "subtitle": "Instruments de mesure pilotes par logiciel et verification a distance",
+                    "byline": {
+                      "authors": [
+                        {
+                          "name": "Jean Dupont",
+                          "affiliation": "Bureau international de metrologie legale",
+                          "orcid": "0000-0001-5109-3700",
+                          "ror": "02mhbdp94"
+                        }
+                      ]
+                    },
+                    "abstract": "La metrologie legale connait une transformation numerique portee par les instruments de mesure pilotes par logiciel et la verification a distance.",
+                    "keywords": ["metrologie legale", "transformation numerique", "instruments pilotes par logiciel"],
+                    "doi": "10.5555/oiml.bulletin.2024.01.01.fr",
+                    "page_range": [1, 8],
+                    "license": "CC BY 4.0",
+                    "body": [
+                      {
+                        "type": "section",
+                        "id": "art-digital-fr-sec-1",
+                        "level": 1,
+                        "title": [{ "type": "text", "text": "Introduction" }],
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-digital-fr-para-1",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "La transformation numerique transforme la metrologie legale."
+                              }
+                            ]
+                          },
+                          {
+                            "type": "para",
+                            "id": "art-digital-fr-para-2",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "Les instruments pilotes par logiciel exigent une verification a distance."
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "art-standards-practice",
+                    "kind": "column",
+                    "lang": "en",
+                    "kicker": "Column",
+                    "title": "Standards in practice",
+                    "subtitle": "From recommendation to laboratory",
+                    "byline": {
+                      "authors": [
+                        {
+                          "name": "Paul Martin",
+                          "affiliation": "Regional metrology laboratory",
+                          "orcid": "0000-0003-1415-9264",
+                          "ror": "02mhbdp94"
+                        }
+                      ]
+                    },
+                    "abstract": "How international recommendations reach the laboratory bench.",
+                    "keywords": ["standards", "laboratory", "calibration"],
+                    "doi": "10.5555/oiml.bulletin.2024.01.02",
+                    "page_range": [8, 14],
+                    "license": "CC BY 4.0",
+                    "body": [
+                      {
+                        "type": "section",
+                        "id": "art-standards-sec-1",
+                        "level": 1,
+                        "title": [{ "type": "text", "text": "From recommendation to bench" }],
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-standards-para-1",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "An international recommendation becomes useful only when a laboratory can apply it."
+                              }
+                            ]
+                          },
+                          {
+                            "type": "para",
+                            "id": "art-standards-para-2",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "Calibration procedures translate high-level requirements into daily practice."
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "construct",
+                        "id": "art-standards-pull-1",
+                        "role": "pull-quote",
+                        "data": {
+                          "text": "Standards only matter when they reach the laboratory bench.",
+                          "attribution": "Paul Martin"
+                        }
+                      },
+                      {
+                        "type": "note",
+                        "id": "art-standards-sidebar-1",
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-standards-sidebar-para-1",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "Calibration laboratories can request an OIML Certificate System evaluation for their instruments."
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "section",
+                        "id": "art-standards-sec-2",
+                        "level": 1,
+                        "title": [{ "type": "text", "text": "Outlook" }],
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-standards-para-3",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "New digital certificates will simplify mutual recognition between economies."
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ],
+                    "references": [
+                      {
+                        "label": "[1]",
+                        "text": "OIML Blueprint on digital calibration certificates"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "news",
+                "title": "News and Events",
+                "articles": [
+                  {
+                    "id": "art-interview-director",
+                    "kind": "interview",
+                    "lang": "en",
+                    "kicker": "Interview",
+                    "title": "The future of metrology",
+                    "subtitle": "A conversation with the BIML director",
+                    "byline": {
+                      "authors": [
+                        {
+                          "name": "Anna Lee",
+                          "affiliation": "OIML Bulletin editorial team"
+                        }
+                      ]
+                    },
+                    "page_range": [14, 20],
+                    "body": [
+                      {
+                        "type": "section",
+                        "id": "art-interview-sec-1",
+                        "level": 1,
+                        "title": [{ "type": "text", "text": "Global alignment" }],
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-interview-para-1",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "International cooperation remains essential for trustworthy measurement."
+                              }
+                            ]
+                          },
+                          {
+                            "type": "para",
+                            "id": "art-interview-para-2",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "The digital economy demands comparable results across borders."
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "construct",
+                        "id": "art-interview-sidebar-1",
+                        "role": "sidebar",
+                        "data": {
+                          "title": "About the BIML",
+                          "text": "The International Bureau of Legal Metrology coordinates the OIML technical work."
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "art-news-meetings",
+                    "kind": "news",
+                    "lang": "en",
+                    "title": "News and events",
+                    "subtitle": "Recent meetings and announcements",
+                    "page_range": [20, 23],
+                    "body": [
+                      {
+                        "type": "section",
+                        "id": "art-news-sec-1",
+                        "level": 1,
+                        "title": [{ "type": "text", "text": "Committee meetings" }],
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-news-para-1",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "Technical committees met to advance work on digital calibration certificates."
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "reports",
+                "title": "Reports and Announcements",
+                "articles": [
+                  {
+                    "id": "art-report-dcc",
+                    "kind": "report",
+                    "lang": "en",
+                    "kicker": "Report",
+                    "title": "Committee report: digital calibration certificates",
+                    "subtitle": "Summary of the 2023 committee session",
+                    "page_range": [23, 28],
+                    "body": [
+                      {
+                        "type": "section",
+                        "id": "art-report-sec-1",
+                        "level": 1,
+                        "title": [{ "type": "text", "text": "Summary" }],
+                        "blocks": [
+                          {
+                            "type": "para",
+                            "id": "art-report-para-1",
+                            "inlines": [
+                              {
+                                "type": "text",
+                                "text": "The committee agreed on a common structure for digital calibration certificates."
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "art-errata-2024",
+                    "kind": "errata",
+                    "lang": "en",
+                    "title": "Errata",
+                    "page_range": [28, 29],
+                    "body": [
+                      {
+                        "type": "para",
+                        "id": "art-errata-para-1",
+                        "inlines": [
+                          {
+                            "type": "text",
+                            "text": "Corrections to previously published articles in the OIML Bulletin."
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "art-booknotice-new",
+                    "kind": "booknotice",
+                    "lang": "en",
+                    "title": "New publications",
+                    "page_range": [29, 32],
+                    "body": [
+                      {
+                        "type": "para",
+                        "id": "art-booknotice-para-1",
+                        "inlines": [
+                          {
+                            "type": "text",
+                            "text": "Recent OIML publications are available from the OIML secretariat."
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

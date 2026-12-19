@@ -467,6 +467,8 @@ fn magazine_spec() -> LayoutSpec {
                 toc: None,
                 aliases: None,
                 page_template: Some("column".to_string()),
+                columns: None,
+                spans: None,
                 extra: json_map(serde_json::json!({"color": "accent"})),
             },
         ]),

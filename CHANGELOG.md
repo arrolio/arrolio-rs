@@ -4,6 +4,24 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (magazine/academic page constructs + templates, design #31)
+
+- `publication_layout`: `PageLayout`, `PageTemplate`, `PublicationLayout`,
+  `ResolvedTemplate`, `TocOptions` — data-driven templates from
+  `PublicationSpec.templates`, content-type `columns`/`spans`/
+  `page_template` (`template` alias), issue furniture templates
+  (cover/masthead/toc/section-divider), generated CSS (`@page` verso/
+  recto running heads and folios, multi-column bodies with rules and
+  balancing, `column-span: all`, drop cap, kicker/byline/pull-quote/
+  sidebar, TOC leaders with `target-counter`).
+- `render_html`: cover, masthead, TOC groups, section dividers, article
+  open (kicker/subtitle/byline with affiliations and superscripts/
+  abstract/keywords/DOI citation line), drop cap, pull quotes, sidebars,
+  callouts, column breaks, references, per-article `lang`; new
+  `render_publication_html_with`/`render_publication_body_with`.
+- Bulletin 2024/01 sample fixture and 6 tests in `tests/magazine_layout.rs`;
+  full suite at 719 tests.
+
 ### Fixed — 2026-12-20 (font subsystem test isolation)
 
 - `tests/font_subsystem.rs`: tests that read or mutate the process-global

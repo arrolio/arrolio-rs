@@ -500,8 +500,16 @@ pub enum ContentTypeSpec {
         toc: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         aliases: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// Page-template name selected for this type (`template` is accepted
+        /// as an alias on input).
+        #[serde(default, skip_serializing_if = "Option::is_none", alias = "template")]
         page_template: Option<String>,
+        /// Default body column count for articles of this type.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<u32>,
+        /// Article elements that span all columns for this type.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spans: Option<Vec<String>>,
         #[serde(flatten, default)]
         extra: serde_json::Map<String, Value>,
     },

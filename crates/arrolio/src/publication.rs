@@ -57,6 +57,12 @@ pub struct ContentType {
     /// Page-template hint selected by the layout layer for this type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_template: Option<String>,
+    /// Default body column count for articles of this type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
+    /// Article elements that span all columns for this type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spans: Option<Vec<String>>,
     /// Alternative kind spellings that resolve to this type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
@@ -77,6 +83,8 @@ impl ContentType {
             requires_byline: false,
             toc: true,
             page_template: None,
+            columns: None,
+            spans: None,
             aliases: Vec::new(),
         }
     }
@@ -97,6 +105,8 @@ fn builtin_type(
         requires_byline,
         toc,
         page_template: None,
+        columns: None,
+        spans: None,
         aliases: aliases.iter().map(|alias| (*alias).to_string()).collect(),
     }
 }
@@ -222,6 +232,8 @@ impl ContentTypeRegistry {
                 toc,
                 aliases,
                 page_template,
+                columns,
+                spans,
                 extra: _,
             } => {
                 let mut content_type = self
@@ -242,6 +254,12 @@ impl ContentTypeRegistry {
                 }
                 if let Some(page_template) = page_template {
                     content_type.page_template = Some(page_template.clone());
+                }
+                if let Some(columns) = columns {
+                    content_type.columns = Some((*columns).max(1));
+                }
+                if let Some(spans) = spans {
+                    content_type.spans = Some(spans.clone());
                 }
                 if let Some(aliases) = aliases {
                     content_type.aliases = aliases.clone();
