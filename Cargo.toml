@@ -21,6 +21,8 @@ claricle-pdf = "0.1.0"
 leptris = "1.10.0"
 parsanol = "1.8.17"
 ttf-parser = "0.25"
+png = "0.18"
+flate2 = "1"
 yeptris = { version = "0.6.113", features = ["vendored"] }
 
 [profile.release]

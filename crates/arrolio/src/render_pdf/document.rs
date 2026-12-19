@@ -11,7 +11,10 @@ use crate::error::Result;
 use crate::flow_context::HeadingEntry;
 use crate::pps::PagePresentation;
 
-use super::{assemble, render_page, sanitize_name, FontRegistry, LinkAnnotation, RenderedPage};
+use super::{
+    assemble, prepare_embedded_fonts, render_page, sanitize_name, EmbeddedFontRecord, FontRegistry,
+    ImageRegistry, LinkAnnotation, RenderOptions, RenderedPage,
+};
 
 const DEFAULT_PRODUCER: &str = "arrolio";
 const DEFAULT_CREATOR_TOOL: &str = "arrolio";
@@ -55,7 +58,31 @@ pub fn render_document(
     metadata: Option<&DocumentMetadata>,
     headings: &[HeadingEntry],
 ) -> Result<Vec<u8>> {
+    render_document_with_options(pages, metadata, headings, &RenderOptions::default())
+}
+
+/// Render a sequence of PPS pages as one multi-page PDF document with
+/// embedding options.
+///
+/// When [`RenderOptions::font_paths`] supplies TrueType files for fonts
+/// used by the pages, each font is subset and embedded as a
+/// Type0/CIDFontType2 Identity-H font. Raster image draws are embedded as
+/// XObject images.
+///
+/// # Errors
+///
+/// Returns [`crate::error::ModelError::Validation`] when any page size is
+/// not a finite positive number, and [`crate::error::ModelError::Pdf`] when
+/// the claricle serializer fails.
+pub fn render_document_with_options(
+    pages: &[PdfPage<'_>],
+    metadata: Option<&DocumentMetadata>,
+    headings: &[HeadingEntry],
+    options: &RenderOptions,
+) -> Result<Vec<u8>> {
+    let embedded = prepare_embedded_fonts(pages, &options.font_paths);
     let mut fonts = FontRegistry::new();
+    let mut images = ImageRegistry::new();
     let mut rendered: Vec<RenderedPage> = Vec::with_capacity(pages.len());
     for page in pages {
         rendered.push(render_page(
@@ -63,6 +90,8 @@ pub fn render_document(
             page.width,
             page.height,
             &mut fonts,
+            &mut images,
+            &embedded,
         )?);
     }
 
@@ -85,6 +114,23 @@ pub fn render_document(
             (name("Encoding"), name("WinAnsiEncoding")),
         ]));
         font_entries.push((Value::name(resource.as_bytes().to_vec()), reference(oid)));
+    }
+    for record in embedded.records() {
+        let oid = add_embedded_font(&mut table, record);
+        font_entries.push((
+            Value::name(record.resource.as_bytes().to_vec()),
+            reference(oid),
+        ));
+    }
+    let font_dictionary = Value::Dictionary(font_entries);
+
+    let mut xobject_oids: BTreeMap<String, i64> = BTreeMap::new();
+    for image in images.entries() {
+        let oid = table.add(Value::Stream {
+            dict: image.dict.clone(),
+            bytes: image.bytes.clone(),
+        });
+        xobject_oids.insert(image.resource.clone(), oid);
     }
 
     let mut page_annot_refs: Vec<Vec<Value>> = Vec::with_capacity(rendered.len());
@@ -109,13 +155,29 @@ pub fn render_document(
         bytes: build_xmp(metadata).into_bytes(),
     });
 
-    let mut resource_entries: Vec<(Value, Value)> = Vec::new();
-    if !font_entries.is_empty() {
-        resource_entries.push((name("Font"), Value::Dictionary(font_entries)));
-    }
-    let resources = Value::Dictionary(resource_entries);
-
     for (index, page) in rendered.iter().enumerate() {
+        let mut resource_entries: Vec<(Value, Value)> = Vec::new();
+        if let Value::Dictionary(entries) = &font_dictionary {
+            if !entries.is_empty() {
+                resource_entries.push((name("Font"), font_dictionary.clone()));
+            }
+        }
+        if !page.xobjects.is_empty() {
+            let mut xobjects: Vec<(Value, Value)> = Vec::new();
+            for image in images.entries() {
+                if !page.xobjects.contains(&image.resource) {
+                    continue;
+                }
+                if let Some(oid) = xobject_oids.get(&image.resource) {
+                    xobjects.push((name(&image.resource), reference(*oid)));
+                }
+            }
+            if !xobjects.is_empty() {
+                resource_entries.push((name("XObject"), Value::Dictionary(xobjects)));
+            }
+        }
+        let resources = Value::Dictionary(resource_entries);
+
         let mut entries = vec![
             (name("Type"), name("Page")),
             (name("Parent"), reference(pages_oid)),
@@ -128,7 +190,7 @@ pub fn render_document(
                     real(page.height),
                 ]),
             ),
-            (name("Resources"), resources.clone()),
+            (name("Resources"), resources),
             (name("Contents"), reference(content_oids[index])),
         ];
         if !page_annot_refs[index].is_empty() {
@@ -233,6 +295,83 @@ fn real(value: f64) -> Value {
 
 fn reference(oid: i64) -> Value {
     Value::Reference { oid, gen: 0 }
+}
+
+/// Emits the Type0 / CIDFontType2 / FontDescriptor / FontFile2 / ToUnicode
+/// object chain for an embedded TrueType font, mirroring Ruby
+/// `Arrolio::Font::Embedder#embed`. Returns the Type0 font object number.
+fn add_embedded_font(table: &mut ObjectTable, record: &EmbeddedFontRecord) -> i64 {
+    let embedded = &record.embedded;
+    let base_font = name(&embedded.base_font_name);
+    let font_file_oid = table.add(Value::Stream {
+        dict: vec![(
+            name("Length1"),
+            Value::Integer(embedded.subset_bytes.len() as i64),
+        )],
+        bytes: embedded.subset_bytes.clone(),
+    });
+    let descriptor_oid = table.add(Value::Dictionary(vec![
+        (name("Type"), name("FontDescriptor")),
+        (name("FontName"), base_font.clone()),
+        (name("Flags"), Value::Integer(32)),
+        (
+            name("FontBBox"),
+            Value::Array(
+                embedded
+                    .font_bbox
+                    .iter()
+                    .map(|value| Value::Integer(*value))
+                    .collect(),
+            ),
+        ),
+        (name("ItalicAngle"), Value::Integer(0)),
+        (name("Ascent"), Value::Integer(embedded.ascent)),
+        (name("Descent"), Value::Integer(embedded.descent)),
+        (name("CapHeight"), Value::Integer(embedded.cap_height)),
+        (name("StemV"), Value::Integer(80)),
+        (name("FontFile2"), reference(font_file_oid)),
+    ]));
+    let mut widths: Vec<Value> = Vec::new();
+    for run in embedded.width_runs() {
+        widths.push(Value::Integer(i64::from(run.start_gid)));
+        widths.push(Value::Array(
+            run.widths
+                .iter()
+                .map(|width| Value::Integer(*width))
+                .collect(),
+        ));
+    }
+    let cid_font_oid = table.add(Value::Dictionary(vec![
+        (name("Type"), name("Font")),
+        (name("Subtype"), name("CIDFontType2")),
+        (name("BaseFont"), base_font.clone()),
+        (
+            name("CIDSystemInfo"),
+            Value::Dictionary(vec![
+                (name("Registry"), Value::LiteralString(b"Adobe".to_vec())),
+                (name("Ordering"), Value::LiteralString(b"Identity".to_vec())),
+                (name("Supplement"), Value::Integer(0)),
+            ]),
+        ),
+        (name("CIDToGIDMap"), name("Identity")),
+        (name("FontDescriptor"), reference(descriptor_oid)),
+        (name("W"), Value::Array(widths)),
+    ]));
+    let tounicode_oid = table.add(Value::Stream {
+        dict: Vec::new(),
+        bytes: embedded.to_unicode.clone(),
+    });
+    table.add(Value::Dictionary(vec![
+        (name("Type"), name("Font")),
+        (name("Subtype"), name("Type0")),
+        (name("BaseFont"), base_font),
+        (name("Encoding"), name("Identity-H")),
+        (
+            name("DescendantFonts"),
+            Value::Array(vec![reference(cid_font_oid)]),
+        ),
+        (name("ToUnicode"), reference(tounicode_oid)),
+    ]))
 }
 
 fn add_annotation(table: &mut ObjectTable, annotation: &LinkAnnotation) -> i64 {

@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Map, Value};
 
@@ -18,6 +19,8 @@ use crate::error::{ModelError, Result};
 use crate::flavor::Manifest;
 use crate::flow_context::FlowContext;
 use crate::flowables::{PlacedBox, TextStyle};
+use crate::font_scanner::FontScanner;
+use crate::fontmetrics;
 use crate::generic_adapter::GenericAdapter;
 use crate::generic_flow_builder::{FlowRules, GenericFlowBuilder};
 use crate::layout_spec::{self, LayoutSpec};
@@ -29,7 +32,7 @@ use crate::pps::lower_psm;
 use crate::psm::{
     BoxItem, BoxRef, DocumentInfo, LayoutDocument, StructChild, StructNamespace, StructNode,
 };
-use crate::render_pdf::{render_document, DocumentMetadata, PdfPage};
+use crate::render_pdf::{render_document_with_options, DocumentMetadata, PdfPage, RenderOptions};
 use crate::style;
 use crate::toc_builder;
 
@@ -119,19 +122,25 @@ impl ConfigDrivenPipeline {
             author: metadata_string(&document_metadata, "author"),
             ..DocumentMetadata::default()
         };
-        render_document(
+        let options = RenderOptions {
+            font_paths: self.resolved_font_paths_for_renderer(),
+        };
+        render_document_with_options(
             &pdf_pages,
             Some(&document_metadata),
             &context.heading_entries,
+            &options,
         )
     }
 
-    /// Resolves the renderer's font paths from `layout_spec.font_paths` and
-    /// the referenced style font names, keeping only paths that exist on
-    /// disk (`font::Resolver` existence semantics). The FontMetrics registry
-    /// and FontScanner/fontist discovery are not ported; the PDF renderer
-    /// currently draws standard-14 fonts only.
-    pub fn resolved_font_paths(&self) -> BTreeMap<String, String> {
+    /// Collects the font paths handed to the PDF renderer, mirroring Ruby
+    /// `ConfigDrivenPipeline#resolved_font_paths_for_renderer`:
+    /// `layout_spec.font_paths` merged with `FontScanner` results for font
+    /// names referenced by the layout styles, keeping only paths that exist
+    /// on disk (`font::Resolver` existence semantics). Standard-14 family
+    /// names are left to the standard-font path instead of scanning the
+    /// system font directories.
+    pub fn resolved_font_paths_for_renderer(&self) -> BTreeMap<String, String> {
         let font_manifest = if self.layout_spec.font_manifest_config.is_empty() {
             None
         } else {
@@ -144,14 +153,22 @@ impl ConfigDrivenPipeline {
         let mut resolver =
             crate::font::Resolver::new(font_manifest, self.layout_spec.font_paths.clone(), false);
         let mut merged = BTreeMap::new();
-        for style_name in self.layout_spec.styles.names() {
-            let definition = self.layout_spec.resolve_style(&style_name);
-            if definition.font_name.is_empty() || merged.contains_key(&definition.font_name) {
+        for font_name in self.collect_referenced_font_names() {
+            if merged.contains_key(&font_name) {
                 continue;
             }
-            if let Some(path) = resolver.resolve(&definition.font_name) {
+            if let Some(path) = resolver.resolve(&font_name) {
                 if Path::new(&path).is_file() {
-                    merged.insert(definition.font_name, path);
+                    merged.insert(font_name, path);
+                    continue;
+                }
+            }
+            if crate::font::Resolver::standard_14(&font_name) {
+                continue;
+            }
+            if let Some(path) = scanner_resolve(&font_name) {
+                if Path::new(&path).is_file() {
+                    merged.insert(font_name, path);
                 }
             }
         }
@@ -161,6 +178,45 @@ impl ConfigDrivenPipeline {
             }
         }
         merged
+    }
+
+    /// Backwards-compatible alias of
+    /// [`ConfigDrivenPipeline::resolved_font_paths_for_renderer`].
+    pub fn resolved_font_paths(&self) -> BTreeMap<String, String> {
+        self.resolved_font_paths_for_renderer()
+    }
+
+    /// Registers the layout spec's font files in the process-global
+    /// [`fontmetrics::Registry`] and resolves referenced style font names
+    /// through [`FontScanner`], mirroring Ruby
+    /// `ConfigDrivenPipeline#register_fonts` (`FontMetrics::Registry` +
+    /// `resolve_fonts_via_fontist`).
+    fn register_fonts(&self) -> Result<()> {
+        fontmetrics::Registry::register_ttf_all(&self.layout_spec.font_paths, self.strict)?;
+        let registered = fontmetrics::Registry::ttf_paths();
+        for font_name in self.collect_referenced_font_names() {
+            if registered.contains_key(&font_name) || crate::font::Resolver::standard_14(&font_name)
+            {
+                continue;
+            }
+            if let Some(path) = scanner_resolve(&font_name) {
+                fontmetrics::Registry::register_ttf(&font_name, &path);
+            }
+        }
+        Ok(())
+    }
+
+    /// Font names referenced by any layout style, in style-registry order,
+    /// deduplicated (Ruby `collect_referenced_font_names`).
+    fn collect_referenced_font_names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for style_name in self.layout_spec.styles.names() {
+            let definition = self.layout_spec.resolve_style(&style_name);
+            if !definition.font_name.is_empty() && !names.contains(&definition.font_name) {
+                names.push(definition.font_name);
+            }
+        }
+        names
     }
 
     fn layout_pages(
@@ -175,10 +231,10 @@ impl ConfigDrivenPipeline {
         for (key, value) in metadata {
             document_metadata.insert(key.clone(), value.clone());
         }
-        // Font registration (FontMetrics::Registry + FontScanner/fontist) is
-        // not ported; standard-14 fonts render directly and
-        // `resolved_font_paths` exposes the existence-checked subset of
-        // layout_spec font paths.
+        // Register the layout spec font files in the metrics registry and
+        // resolve referenced style font names through the font scanner
+        // (Ruby `register_fonts`).
+        self.register_fonts()?;
         let mut extra_dirs = self.extra_image_dirs.clone();
         extra_dirs.push(self.flavor_dir.to_string_lossy().into_owned());
         let resolver = AssetResolver::from_input_path(self.input_path.as_deref(), &extra_dirs);
@@ -319,6 +375,19 @@ fn absolute_path(path: &Path) -> Result<PathBuf> {
             path.display()
         ))
     })
+}
+
+/// Shared lazily-built [`FontScanner`] over the default font directories.
+fn default_font_scanner() -> &'static Mutex<FontScanner> {
+    static SCANNER: OnceLock<Mutex<FontScanner>> = OnceLock::new();
+    SCANNER.get_or_init(|| Mutex::new(FontScanner::with_default_directories()))
+}
+
+fn scanner_resolve(font_name: &str) -> Option<String> {
+    let mut scanner = default_font_scanner()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    scanner.resolve(font_name)
 }
 
 fn load_yaml_file(flavor_dir: &Path, filename: &str) -> Result<Value> {

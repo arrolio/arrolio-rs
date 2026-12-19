@@ -4,6 +4,26 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (PDF font embedding and raster image embedding)
+
+- `render_pdf::RenderOptions` with `render_pdf_with_options` and
+  `render_document_with_options` (existing entry points delegate with
+  default options): pre-scans glyph runs for codepoints per font name
+  and embeds fonts from `font_paths` as Type0 / Identity-H with
+  CIDFontType2, FontDescriptor, FontFile2 (subset) and ToUnicode CMap
+  objects; text is emitted as hex GID strings. Missing or unparsable
+  fonts fall back to the standard-14 path.
+- `DrawBody::Image` rendering: PNG decoded and embedded as FlateDecode
+  image XObject, JPEG passed through as DCTDecode, SVG rasterized via
+  `rsvg-convert` when available; document-wide image registry and
+  per-page `/Resources /XObject`; missing files are skipped.
+- `ConfigDrivenPipeline`: registers `layout_spec.font_paths` with
+  `fontmetrics::Registry`, resolves referenced font names via
+  `FontScanner`, and passes the resolved paths to the renderer.
+- Workspace dependencies `png` 0.18 and `flate2` 1.
+- Shared synthetic TTF test helper in `tests/common/`; 4 tests in
+  `tests/pdf_embedding.rs`; full suite at 423 tests.
+
 ### Added — 2026-12-20 (font subsystem: TrueType metrics, scanner, embedder, text encoder)
 
 - `arrolio::fontmetrics`: `TrueTypeMetrics` (cmap/hmtx/head/hhea/OS-2

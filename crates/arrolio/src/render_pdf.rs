@@ -23,34 +23,59 @@
 //! * glyph text runs — text drawn at `baseline` with `size` in the font
 //!   named by the resource, mapped to a standard-14 Type1 base font
 //!   (Times, Helvetica, Courier with bold/italic variants; unknown names
-//!   fall back to Helvetica). Per-glyph `Tm` positioning is used when
+//!   fall back to Helvetica). When [`RenderOptions::font_paths`] supplies a
+//!   TrueType file for the run's font name, the font is subset and
+//!   embedded as a Type0/CIDFontType2 Identity-H font and the text is
+//!   emitted as 2-byte glyph ids. Per-glyph `Tm` positioning is used when
 //!   `advances` matches the character count; otherwise one `Tj` at the
 //!   baseline. Rotated runs and vertical (`ttb`) direction use 90° text
 //!   matrices.
+//! * image draws — `ImageDraw` looks up its PPS image resource, embeds the
+//!   raster as an `/Image` XObject (JPEG via `DCTDecode`, PNG re-encoded
+//!   through `FlateDecode`, SVG rasterized with `rsvg-convert` when
+//!   available) and paints it with `q … cm /Name Do Q`.
 //! * marked content — `/Tag <</MCID n>> BDC` … `EMC` (balanced), with the
 //!   occurrences feeding the document structure tree.
 //! * link annotations — `BeginAnnotation` with a `rect` and a text/`href`
 //!   target become `/Subtype /Link` annotations on the page.
 //!
-//! Skipped without failing the render: image draws (no raster XObject
-//! embedding in this slice), glyph-id-only runs without `text`, per-glyph
-//! offsets, and non-link annotations.
+//! Skipped without failing the render: missing or unparsable font/image
+//! files, JPEG2000 and SVG images whose rasterization is unavailable,
+//! glyph-id-only runs without `text`, per-glyph offsets, and non-link
+//! annotations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::process::Stdio;
 
 use claricle_pdf::model::{Document, Value};
 
 use crate::common::{PathOp, Style};
 use crate::error::{ModelError, Result};
+use crate::font_embed::{EmbeddedFont, Embedder, TextEncoder};
 use crate::pps::{
-    AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op, PagePresentation, PathDraw,
-    ShapeDraw, ShapeKind,
+    AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, ImageDraw, ImageFormat, ImageResource,
+    Op, PagePresentation, PathDraw, ShapeDraw, ShapeKind,
 };
 use crate::psm::{Orientation, TextDirection};
 
 mod document;
 
-pub use document::{render_document, DocumentMetadata, PdfPage};
+pub use document::{render_document, render_document_with_options, DocumentMetadata, PdfPage};
+
+/// Options controlling font and image embedding in the PDF renderer.
+///
+/// The default options reproduce the standard-14 Type1 rendering with no
+/// embedded fonts and no image support.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RenderOptions {
+    /// Font name (the PPS font resource's `name`) → TrueType font file
+    /// path, mirroring Ruby `RenderOptions` / `Renderer::Pdf` `font_paths:`.
+    /// Fonts referenced by runs with codepoints are subset and embedded as
+    /// Type0/CIDFontType2; missing or invalid files fall back to the
+    /// standard-14 path.
+    pub font_paths: BTreeMap<String, String>,
+}
 
 /// Render a `PagePresentation` as a one-page PDF of `width` x `height`
 /// points.
@@ -61,7 +86,23 @@ pub use document::{render_document, DocumentMetadata, PdfPage};
 /// positive number, and [`ModelError::Pdf`] when the claricle serializer
 /// fails.
 pub fn render_pdf(page: &PagePresentation, width: f64, height: f64) -> Result<Vec<u8>> {
-    render_document(
+    render_pdf_with_options(page, width, height, &RenderOptions::default())
+}
+
+/// Render a `PagePresentation` as a one-page PDF with embedding options.
+///
+/// # Errors
+///
+/// Returns [`ModelError::Validation`] when the page size is not a finite
+/// positive number, and [`ModelError::Pdf`] when the claricle serializer
+/// fails.
+pub fn render_pdf_with_options(
+    page: &PagePresentation,
+    width: f64,
+    height: f64,
+    options: &RenderOptions,
+) -> Result<Vec<u8>> {
+    render_document_with_options(
         &[PdfPage {
             presentation: page,
             width,
@@ -69,6 +110,7 @@ pub fn render_pdf(page: &PagePresentation, width: f64, height: f64) -> Result<Ve
         }],
         None,
         &[],
+        options,
     )
 }
 
@@ -103,6 +145,341 @@ impl FontRegistry {
     }
 }
 
+/// One TrueType font that has been subset for the document's codepoints and
+/// embedded as a Type0/CIDFontType2 Identity-H font.
+struct EmbeddedFontRecord {
+    embedder: Embedder,
+    embedded: EmbeddedFont,
+    /// PDF resource name ("EF1", ...), mirroring Ruby's `EF<n>` keys.
+    resource: String,
+}
+
+/// Document-wide embedded fonts keyed by PPS font resource name, in
+/// registration order.
+struct EmbeddedFontSet {
+    records: Vec<EmbeddedFontRecord>,
+    by_name: BTreeMap<String, usize>,
+}
+
+impl EmbeddedFontSet {
+    fn new() -> Self {
+        EmbeddedFontSet {
+            records: Vec::new(),
+            by_name: BTreeMap::new(),
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<&EmbeddedFontRecord> {
+        let index = *self.by_name.get(name)?;
+        self.records.get(index)
+    }
+
+    fn records(&self) -> &[EmbeddedFontRecord] {
+        &self.records
+    }
+}
+
+/// Pre-scan every page's glyph runs, collecting codepoints per run font
+/// name (the PPS font resource's `name`) and embedding each font present in
+/// `font_paths` that has codepoints (Ruby
+/// `Renderer::Pdf::FontEmbedding#prepare_embedded_fonts`). Missing or
+/// unparsable fonts are skipped so the standard-14 path takes over.
+fn prepare_embedded_fonts(
+    pages: &[PdfPage<'_>],
+    font_paths: &BTreeMap<String, String>,
+) -> EmbeddedFontSet {
+    let mut set = EmbeddedFontSet::new();
+    if font_paths.is_empty() {
+        return set;
+    }
+    let mut codepoints: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+    let mut seen: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+    for page in pages {
+        for op in &page.presentation.ops {
+            let Op::GlyphText { run } = op else {
+                continue;
+            };
+            let Some(text) = run.text.as_deref() else {
+                continue;
+            };
+            let font_name = resolve_font_name(page.presentation, &run.font);
+            if !font_paths.contains_key(&font_name) {
+                continue;
+            }
+            let entry = codepoints.entry(font_name.clone()).or_default();
+            let seen_entry = seen.entry(font_name).or_default();
+            for character in text.chars() {
+                let codepoint = u32::from(character);
+                if seen_entry.insert(codepoint) {
+                    entry.push(codepoint);
+                }
+            }
+        }
+    }
+    for (font_name, path) in font_paths {
+        let Some(cps) = codepoints.get(font_name) else {
+            continue;
+        };
+        if cps.is_empty() || !Path::new(path).is_file() {
+            continue;
+        }
+        let Ok(mut embedder) = Embedder::new(path, Some(font_name)) else {
+            continue;
+        };
+        let Ok(embedded) = embedder.embed(cps) else {
+            continue;
+        };
+        let resource = format!("EF{}", set.records.len() + 1);
+        let index = set.records.len();
+        set.by_name.insert(font_name.clone(), index);
+        set.records.push(EmbeddedFontRecord {
+            embedder,
+            embedded,
+            resource,
+        });
+    }
+    set
+}
+
+/// One raster image embedded as an XObject.
+struct ImageXObject {
+    resource: String,
+    dict: Vec<(Value, Value)>,
+    bytes: Vec<u8>,
+}
+
+/// Document-wide image XObject registry keyed by the PPS image reference.
+struct ImageRegistry {
+    by_ref: BTreeMap<String, String>,
+    entries: Vec<ImageXObject>,
+}
+
+impl ImageRegistry {
+    fn new() -> Self {
+        ImageRegistry {
+            by_ref: BTreeMap::new(),
+            entries: Vec::new(),
+        }
+    }
+
+    fn register(&mut self, resource: &ImageResource) -> Option<String> {
+        if let Some(existing) = self.by_ref.get(&resource.image_ref) {
+            return Some(existing.clone());
+        }
+        let loaded = load_image(resource)?;
+        let name = format!("Im{}", self.entries.len() + 1);
+        self.by_ref.insert(resource.image_ref.clone(), name.clone());
+        self.entries.push(ImageXObject {
+            resource: name.clone(),
+            dict: loaded.dict,
+            bytes: loaded.bytes,
+        });
+        Some(name)
+    }
+
+    fn entries(&self) -> &[ImageXObject] {
+        &self.entries
+    }
+}
+
+struct LoadedImage {
+    dict: Vec<(Value, Value)>,
+    bytes: Vec<u8>,
+}
+
+fn load_image(resource: &ImageResource) -> Option<LoadedImage> {
+    match resource.format {
+        ImageFormat::Png => load_png_image(&resource.image_ref),
+        ImageFormat::Jpeg => load_jpeg_image(resource),
+        ImageFormat::Svg => {
+            let png_path = rasterize_svg(&resource.image_ref)?;
+            load_png_image(&png_path)
+        }
+        ImageFormat::Jpeg2000 => None,
+    }
+}
+
+fn load_jpeg_image(resource: &ImageResource) -> Option<LoadedImage> {
+    let bytes = std::fs::read(&resource.image_ref).ok()?;
+    let info = parse_jpeg_info(&bytes);
+    let width = info
+        .as_ref()
+        .map_or(resource.width, |info| Some(info.width))?;
+    let height = info
+        .as_ref()
+        .map_or(resource.height, |info| Some(info.height))?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let color_space = match info.as_ref().map(|info| info.components) {
+        Some(1) => "DeviceGray",
+        Some(4) => "DeviceCMYK",
+        _ => "DeviceRGB",
+    };
+    Some(LoadedImage {
+        dict: image_dict(width, height, color_space, "DCTDecode"),
+        bytes,
+    })
+}
+
+fn load_png_image(path: &str) -> Option<LoadedImage> {
+    let bytes = std::fs::read(path).ok()?;
+    let (width, height, color_space, pixels) = decode_png(&bytes)?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let compressed = deflate(&pixels)?;
+    Some(LoadedImage {
+        dict: image_dict(width, height, color_space, "FlateDecode"),
+        bytes: compressed,
+    })
+}
+
+fn decode_png(bytes: &[u8]) -> Option<(u32, u32, &'static str, Vec<u8>)> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let mut buffer = vec![0u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buffer).ok()?;
+    let pixels = &buffer[..info.buffer_size()];
+    let width = info.width;
+    let height = info.height;
+    let pixel_count = width as usize * height as usize;
+    match info.color_type {
+        png::ColorType::Grayscale => Some((width, height, "DeviceGray", pixels.to_vec())),
+        png::ColorType::GrayscaleAlpha => {
+            let mut gray = Vec::with_capacity(pixel_count);
+            for chunk in pixels.as_chunks::<2>().0 {
+                gray.push(chunk[0]);
+            }
+            Some((width, height, "DeviceGray", gray))
+        }
+        png::ColorType::Rgb => Some((width, height, "DeviceRGB", pixels.to_vec())),
+        png::ColorType::Rgba => {
+            let mut rgb = Vec::with_capacity(pixel_count * 3);
+            for chunk in pixels.as_chunks::<4>().0 {
+                rgb.extend_from_slice(&chunk[..3]);
+            }
+            Some((width, height, "DeviceRGB", rgb))
+        }
+        png::ColorType::Indexed => None,
+    }
+}
+
+fn deflate(bytes: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(bytes).ok()?;
+    encoder.finish().ok()
+}
+
+fn image_dict(width: u32, height: u32, color_space: &str, filter: &str) -> Vec<(Value, Value)> {
+    vec![
+        (pdf_name("Type"), pdf_name("XObject")),
+        (pdf_name("Subtype"), pdf_name("Image")),
+        (pdf_name("Width"), Value::Integer(i64::from(width))),
+        (pdf_name("Height"), Value::Integer(i64::from(height))),
+        (pdf_name("ColorSpace"), pdf_name(color_space)),
+        (pdf_name("BitsPerComponent"), Value::Integer(8)),
+        (pdf_name("Filter"), pdf_name(filter)),
+    ]
+}
+
+struct JpegInfo {
+    width: u32,
+    height: u32,
+    components: u8,
+}
+
+/// Reads the frame dimensions from a JPEG's `SOF` marker.
+fn parse_jpeg_info(bytes: &[u8]) -> Option<JpegInfo> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut offset = 2usize;
+    while offset < bytes.len() {
+        while offset < bytes.len() && bytes[offset] != 0xFF {
+            offset += 1;
+        }
+        while offset < bytes.len() && bytes[offset] == 0xFF {
+            offset += 1;
+        }
+        if offset >= bytes.len() {
+            return None;
+        }
+        let marker = bytes[offset];
+        offset += 1;
+        if marker == 0xD9 || marker == 0xDA {
+            return None;
+        }
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if offset + 2 > bytes.len() {
+            return None;
+        }
+        let length = usize::from(u16::from_be_bytes([bytes[offset], bytes[offset + 1]]));
+        if length < 2 || offset + length > bytes.len() {
+            return None;
+        }
+        let is_sof = matches!(
+            marker,
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
+        );
+        if is_sof {
+            if length < 8 {
+                return None;
+            }
+            let height = u16::from_be_bytes([bytes[offset + 3], bytes[offset + 4]]);
+            let width = u16::from_be_bytes([bytes[offset + 5], bytes[offset + 6]]);
+            let components = bytes[offset + 7];
+            return Some(JpegInfo {
+                width: u32::from(width),
+                height: u32::from(height),
+                components,
+            });
+        }
+        offset += length;
+    }
+    None
+}
+
+/// Rasterizes an SVG to a cached PNG in the temp directory via
+/// `rsvg-convert`, mirroring Ruby `Renderer::Pdf::Assets`.
+fn rasterize_svg(svg_path: &str) -> Option<String> {
+    let source = std::fs::read(svg_path).ok()?;
+    let digest = fnv1a64(&source);
+    let png_path = std::env::temp_dir().join(format!("arrolio-svg-{digest:016x}.png"));
+    if png_path.is_file() {
+        return Some(png_path.to_string_lossy().into_owned());
+    }
+    let status = std::process::Command::new("rsvg-convert")
+        .args(["-d", "96", "-p", "96", "-o"])
+        .arg(&png_path)
+        .arg(svg_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .ok()?;
+    if !status.success() || !png_path.is_file() {
+        return None;
+    }
+    Some(png_path.to_string_lossy().into_owned())
+}
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    hash
+}
+
+fn pdf_name(text: &str) -> Value {
+    Value::name(text.as_bytes().to_vec())
+}
+
 struct LinkAnnotation {
     rect: [f64; 4],
     uri: Vec<u8>,
@@ -114,6 +491,8 @@ struct RenderedPage {
     height: f64,
     content: Vec<u8>,
     annotations: Vec<LinkAnnotation>,
+    /// XObject resource names referenced by this page's content stream.
+    xobjects: BTreeSet<String>,
 }
 
 struct PaintSpec {
@@ -127,17 +506,29 @@ struct Renderer<'a> {
     height: f64,
     content: Vec<u8>,
     fonts: &'a mut FontRegistry,
+    images: &'a mut ImageRegistry,
+    embedded: &'a EmbeddedFontSet,
     annotations: Vec<LinkAnnotation>,
+    xobjects: BTreeSet<String>,
 }
 
 impl<'a> Renderer<'a> {
-    fn new(page: &'a PagePresentation, height: f64, fonts: &'a mut FontRegistry) -> Self {
+    fn new(
+        page: &'a PagePresentation,
+        height: f64,
+        fonts: &'a mut FontRegistry,
+        images: &'a mut ImageRegistry,
+        embedded: &'a EmbeddedFontSet,
+    ) -> Self {
         Renderer {
             page,
             height,
             content: Vec::new(),
             fonts,
+            images,
+            embedded,
             annotations: Vec::new(),
+            xobjects: BTreeSet::new(),
         }
     }
 
@@ -178,10 +569,45 @@ impl<'a> Renderer<'a> {
         match body {
             DrawBody::Shape(shape) => self.draw_shape(shape),
             DrawBody::Path(path) => self.draw_path(path),
-            // Image draws are skipped: this slice does not embed raster
-            // XObjects.
-            DrawBody::Image(_) => {}
+            DrawBody::Image(image) => self.draw_image(image),
         }
+    }
+
+    fn draw_image(&mut self, draw: &ImageDraw) {
+        let Some(resource) = self
+            .page
+            .resources
+            .images
+            .as_ref()
+            .and_then(|images| images.get(&draw.image))
+        else {
+            return;
+        };
+        let rect = normalize_rect(draw.rect);
+        if !rect.width.is_finite()
+            || !rect.height.is_finite()
+            || rect.width <= 0.0
+            || rect.height <= 0.0
+        {
+            return;
+        }
+        let Some(name) = self.images.register(resource) else {
+            return;
+        };
+        let x = rect.x;
+        let y = self.height - (rect.y + rect.height);
+        self.xobjects.insert(name.clone());
+        self.content.extend(
+            format!(
+                "q\n{} 0 0 {} {} {} cm\n/{} Do\nQ\n",
+                fmt_number(rect.width),
+                fmt_number(rect.height),
+                fmt_number(x),
+                fmt_number(y),
+                name
+            )
+            .as_bytes(),
+        );
     }
 
     fn draw_shape(&mut self, shape: &ShapeDraw) {
@@ -445,9 +871,18 @@ impl<'a> Renderer<'a> {
         if text.is_empty() {
             return;
         }
-        let font_name = self.font_name(&run.font);
-        let base = standard_base_font(&font_name);
-        let resource = self.register_font(base);
+        let font_name = resolve_font_name(self.page, &run.font);
+        let embedded = self.embedded;
+        let (resource, encoder) = match embedded.get(&font_name) {
+            Some(record) => (
+                record.resource.clone(),
+                Some(TextEncoder::new(&record.embedder)),
+            ),
+            None => {
+                let base = standard_base_font(&font_name);
+                (self.fonts.register(base), None)
+            }
+        };
         let size = run
             .size
             .filter(|value| value.is_finite() && *value > 0.0)
@@ -494,10 +929,8 @@ impl<'a> Renderer<'a> {
                     .as_bytes(),
                 );
                 let mut character_bytes = [0u8; 4];
-                push_text(
-                    &mut self.content,
-                    character.encode_utf8(&mut character_bytes),
-                );
+                let character_text = character.encode_utf8(&mut character_bytes);
+                push_glyph_text(&mut self.content, encoder.as_ref(), character_text);
                 self.content.extend_from_slice(b" Tj\n");
             }
         } else {
@@ -513,33 +946,10 @@ impl<'a> Renderer<'a> {
                 )
                 .as_bytes(),
             );
-            push_text(&mut self.content, text);
+            push_glyph_text(&mut self.content, encoder.as_ref(), text);
             self.content.extend_from_slice(b" Tj\n");
         }
         self.content.extend_from_slice(b"ET\n");
-    }
-
-    fn font_name(&self, key: &str) -> String {
-        if let Some(name) = self
-            .page
-            .resources
-            .fonts
-            .as_ref()
-            .and_then(|fonts| fonts.get(key))
-            .map(|font| font.name.clone())
-            .filter(|name| !name.is_empty())
-        {
-            return name;
-        }
-        if key.is_empty() {
-            "Helvetica".to_string()
-        } else {
-            key.to_string()
-        }
-    }
-
-    fn register_font(&mut self, base: &str) -> String {
-        self.fonts.register(base)
     }
 
     fn text_colour(&self, style: Option<&Style>) -> [u8; 3] {
@@ -606,26 +1016,49 @@ impl<'a> Renderer<'a> {
     }
 }
 
-/// Render one page's ops into its content stream, registering fonts in the
-/// shared document registry.
+/// Resolve a PPS font resource id (e.g. "F1") to its font name through the
+/// page's resource table, falling back to the raw key or Helvetica.
+fn resolve_font_name(page: &PagePresentation, key: &str) -> String {
+    if let Some(name) = page
+        .resources
+        .fonts
+        .as_ref()
+        .and_then(|fonts| fonts.get(key))
+        .map(|font| font.name.clone())
+        .filter(|name| !name.is_empty())
+    {
+        return name;
+    }
+    if key.is_empty() {
+        "Helvetica".to_string()
+    } else {
+        key.to_string()
+    }
+}
+
+/// Render one page's ops into its content stream, registering fonts and
+/// images in the shared document registries.
 fn render_page(
     page: &PagePresentation,
     width: f64,
     height: f64,
     fonts: &mut FontRegistry,
+    images: &mut ImageRegistry,
+    embedded: &EmbeddedFontSet,
 ) -> Result<RenderedPage> {
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
         return Err(ModelError::Validation(format!(
             "invalid PDF page size {width} x {height}"
         )));
     }
-    let mut renderer = Renderer::new(page, height, fonts);
+    let mut renderer = Renderer::new(page, height, fonts, images, embedded);
     renderer.render();
     Ok(RenderedPage {
         width,
         height,
         content: renderer.content,
         annotations: renderer.annotations,
+        xobjects: renderer.xobjects,
     })
 }
 
@@ -813,6 +1246,24 @@ fn parse_hex_colour(text: &str) -> Option<[u8; 3]> {
         }
         _ => None,
     }
+}
+
+/// Emits the text payload for a `Tj` operation: 2-byte glyph ids as a hex
+/// string for an embedded Identity-H font, or a WinAnsi literal string for
+/// a standard-14 font.
+fn push_glyph_text(out: &mut Vec<u8>, encoder: Option<&TextEncoder<'_>>, text: &str) {
+    match encoder {
+        Some(encoder) => push_hex_bytes(out, &encoder.encode(text)),
+        None => push_text(out, text),
+    }
+}
+
+fn push_hex_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.push(b'<');
+    for byte in bytes {
+        out.extend_from_slice(format!("{byte:02X}").as_bytes());
+    }
+    out.push(b'>');
 }
 
 fn push_text(out: &mut Vec<u8>, text: &str) {
