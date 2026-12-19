@@ -8,7 +8,7 @@ authority — no hand-written lexers or parsers.
 
 | grammar | artifact | language |
 |---|---|---|
-| `arrolio-model.parg` | `artifacts/arrolio-model.json` | shared Arrolio model language: PSM (`psm`) and PPS (`pps`) textual projections (`docs/language.md`) |
+| `arrolio-model.parg` | `artifacts/arrolio-model.json` | shared Arrolio model language: LayoutSpec (`layoutspec`, "loom"), PSM (`psm`) and PPS (`pps`) textual projections (`docs/language.md`) |
 
 ## Workflow
 
