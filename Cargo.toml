@@ -17,6 +17,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 jsonschema = "0.66"
+claricle-pdf = "0.1.0"
 
 [profile.release]
 opt-level = 3

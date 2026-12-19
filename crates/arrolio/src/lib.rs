@@ -25,6 +25,7 @@ pub mod pps;
 pub mod psm;
 pub mod registry;
 pub mod render_html;
+pub mod render_pdf;
 pub mod render_svg;
 pub mod textlayout;
 pub mod xml;
