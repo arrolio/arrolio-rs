@@ -1181,6 +1181,51 @@ pub(crate) fn to_psm_block(
         };
         let line_x = block.x + indent + line.x_offset();
         offset += slot_height;
+        let justified = line.justified() && !line.ends_paragraph;
+        let gaps: f64 = line
+            .placed_runs
+            .iter()
+            .map(|placed| {
+                placed
+                    .run
+                    .text
+                    .chars()
+                    .filter(|character| *character == ' ')
+                    .count() as f64
+            })
+            .sum();
+        let natural_width: f64 = line
+            .placed_runs
+            .iter()
+            .map(|placed| {
+                let run = &placed.run;
+                let font = run.font.as_deref().unwrap_or(&style.font_name);
+                let size = run.font_size * run.font_size_scale;
+                GlyphMeasurer::new(font).width_of_run(
+                    &run.text,
+                    size,
+                    run.character_spacing,
+                    run.word_spacing,
+                )
+            })
+            .sum();
+        // Mixed-font runs have `Line::width` measured with the paragraph
+        // fallback font, so derive the stretch from the placed runs'
+        // measured natural width to guarantee the emitted line fills the
+        // measure. For consistent measurements this equals
+        // `Line::justify_stretch`.
+        let stretch = if justified && gaps > 0.0 {
+            (line.max_width - natural_width) / gaps
+        } else {
+            0.0
+        };
+        let stretch = if stretch.is_finite() { stretch } else { 0.0 };
+        let emitted_width = if justified && gaps > 0.0 {
+            line.max_width
+        } else {
+            line.width
+        };
+        let mut extra_offset = 0.0;
         let mut items = Vec::new();
         for (run_index, placed) in line.placed_runs.iter().enumerate() {
             let run = &placed.run;
@@ -1189,8 +1234,10 @@ pub(crate) fn to_psm_block(
             let run_measurer = GlyphMeasurer::new(&font);
             let text = run.text.clone();
             text_length += text.chars().count();
-            let advances = formatted_advances(run, &text, size, &run_measurer);
-            let offsets = run_offsets(run, placed.x_offset);
+            let spaces = text.chars().filter(|character| *character == ' ').count();
+            let advances = formatted_advances(run, &text, size, &run_measurer, stretch);
+            let offsets = run_offsets(run, placed.x_offset + extra_offset);
+            extra_offset += spaces as f64 * stretch;
             let decorations = paragraph_run_decorations(run);
             let mut run_style = Style {
                 font: Some(font.clone()),
@@ -1228,7 +1275,7 @@ pub(crate) fn to_psm_block(
                 y: baseline_y,
             },
             size: Size {
-                width: line.width,
+                width: emitted_width,
                 height: slot_height,
             },
             items,
@@ -1264,13 +1311,16 @@ pub(crate) fn to_psm_block(
 }
 
 /// Per-glyph advances in points, including the run's character spacing
-/// (between glyphs, never after the last) and word spacing (after every
-/// space glyph), mirroring `GlyphMeasurer#width_of_run`.
+/// (between glyphs, never after the last), word spacing (after every
+/// space glyph), and the justification stretch added to every ASCII
+/// space glyph, mirroring `GlyphMeasurer#width_of_run` and
+/// `Line#justify_stretch`.
 fn formatted_advances(
     run: &ParagraphRun,
     text: &str,
     size: f64,
     measurer: &GlyphMeasurer,
+    justify_stretch: f64,
 ) -> Vec<f64> {
     let chars: Vec<char> = text.chars().collect();
     chars
@@ -1281,7 +1331,9 @@ fn formatted_advances(
             if index + 1 < chars.len() {
                 advance += run.character_spacing;
             }
-            if *character == ' ' || *character == '\u{a0}' {
+            if *character == ' ' {
+                advance += run.word_spacing + justify_stretch;
+            } else if *character == '\u{a0}' {
                 advance += run.word_spacing;
             }
             advance

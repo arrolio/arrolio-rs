@@ -524,11 +524,16 @@ impl<'a> Breaker<'a> {
         for (line_index, break_pos) in self.reconstruct_breaks(solution).into_iter().enumerate() {
             let width = self.line_width_for(line_index);
             let placed = self.build_placed_runs(previous_item, break_pos);
+            let ends_paragraph = matches!(
+                self.items[break_pos],
+                Item::Penalty { penalty, .. } if penalty == f64::NEG_INFINITY
+            );
             lines.push(Line {
                 placed_runs: placed,
                 width: self.compute_line_width(previous_item, break_pos),
                 max_width: width,
                 align: self.align,
+                ends_paragraph,
             });
             previous_item = break_pos;
         }

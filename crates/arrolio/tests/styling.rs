@@ -845,3 +845,288 @@ fn each_single_decoration_maps_to_style_decoration_and_draws_in_pdf() {
     );
     assert!(content.contains("l\nS\n"), "{content}");
 }
+
+fn line_advances_sum(line: &arrolio::psm::Line) -> f64 {
+    line.items
+        .iter()
+        .filter_map(|item| match item {
+            Run::TextRun(run) => run.advances.as_ref(),
+            _ => None,
+        })
+        .flat_map(|advances| advances.iter().copied())
+        .sum()
+}
+
+fn line_text(line: &arrolio::psm::Line) -> String {
+    line.items
+        .iter()
+        .filter_map(|item| match item {
+            Run::TextRun(run) => run.text.as_deref(),
+            _ => None,
+        })
+        .fold(String::new(), |mut text, part| {
+            text.push_str(part);
+            text
+        })
+}
+
+fn natural_line_width(line: &arrolio::psm::Line) -> f64 {
+    line.items
+        .iter()
+        .filter_map(|item| match item {
+            Run::TextRun(run) => {
+                let measurer = GlyphMeasurer::new(&run.font);
+                let text = run.text.as_deref().unwrap_or("");
+                Some(measurer.width_of_string(text, run.size))
+            }
+            _ => None,
+        })
+        .sum()
+}
+
+fn body_measure() -> f64 {
+    master().geometry("body").body().expect("body region").width
+}
+
+const JUSTIFY_TEXT: &str = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega";
+
+#[test]
+fn justify_stretches_non_final_lines_to_the_measure() {
+    let mut style = base_style();
+    style.align = Alignment::Justify;
+    let flowable = TextFlowable::new(vec![ParagraphRun::plain(JUSTIFY_TEXT, 10.0)], style);
+    let document = layout_text(&master(), "body", &[flowable], document_info());
+    let block = single_block(&document);
+    let measure = body_measure();
+    assert!(
+        block.lines.len() >= 2,
+        "expected wrapping: {}",
+        block.lines.len()
+    );
+
+    let measurer = GlyphMeasurer::new("Times-Roman");
+    for line in &block.lines[..block.lines.len() - 1] {
+        assert_eq!(line.align, Some(Alignment::Justify));
+        let natural = natural_line_width(line);
+        assert!(natural < measure - 1e-6);
+        let text = line_text(line);
+        let spaces = text.chars().filter(|character| *character == ' ').count();
+        assert!(spaces > 0);
+        let stretch = (measure - natural) / spaces as f64;
+        assert!(stretch > 0.0);
+        assert!((line_advances_sum(line) - measure).abs() < 1e-6);
+        assert!((line.size.width - measure).abs() < 1e-6);
+        let Run::TextRun(run) = &line.items[0] else {
+            panic!("expected a single text run");
+        };
+        let advances = run.advances.as_ref().expect("advances");
+        for (character, advance) in text.chars().zip(advances.iter()) {
+            let expected = if character == ' ' {
+                measurer.advance_width(' ', run.size) + stretch
+            } else {
+                measurer.advance_width(character, run.size)
+            };
+            assert!(
+                (advance - expected).abs() < 1e-6,
+                "character {character:?}: advance {advance} != expected {expected}"
+            );
+        }
+    }
+
+    let last = block.lines.last().expect("last line");
+    let last_natural = natural_line_width(last);
+    let last_sum = line_advances_sum(last);
+    assert!((last_sum - last_natural).abs() < 1e-6);
+    assert!((last.size.width - last_natural).abs() < 1e-6);
+    assert!(last_sum < measure);
+}
+
+#[test]
+fn justify_positions_multiple_runs_with_stretched_spaces() {
+    let mut style = base_style();
+    style.align = Alignment::Justify;
+    let mut normal = ParagraphRun::plain(
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda ",
+        10.0,
+    );
+    normal.font = Some("Times-Roman".to_string());
+    let mut bold = ParagraphRun::plain(
+        "mu nu xi omicron pi supercalifragilisticexpialidocioussupercalifragilisticexpialidocious",
+        10.0,
+    );
+    bold.font = Some("Times-Bold".to_string());
+    let flowable = TextFlowable::new(vec![normal, bold], style);
+    let document = layout_text(&master(), "body", &[flowable], document_info());
+    let block = single_block(&document);
+    let measure = body_measure();
+    let line = &block.lines[0];
+    assert_eq!(line.items.len(), 2, "expected two runs on the first line");
+
+    let runs: Vec<&TextRun> = line
+        .items
+        .iter()
+        .map(|item| match item {
+            Run::TextRun(run) => run,
+            other => panic!("expected text run, got {other:?}"),
+        })
+        .collect();
+    let first_text = runs[0].text.as_deref().expect("first text");
+    let second_text = runs[1].text.as_deref().expect("second text");
+    assert_eq!(
+        first_text,
+        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda "
+    );
+    assert_eq!(second_text, "mu nu xi omicron pi ");
+
+    let natural = natural_line_width(line);
+    let spaces: usize = (first_text.chars().chain(second_text.chars()))
+        .filter(|character| *character == ' ')
+        .count();
+    let stretch = (measure - natural) / spaces as f64;
+    assert!(
+        stretch > 0.0,
+        "natural {natural} measure {measure} spaces {spaces}"
+    );
+    assert!((line_advances_sum(line) - measure).abs() < 1e-6);
+    assert!((line.size.width - measure).abs() < 1e-6);
+    assert!(runs[0].offsets.is_none());
+
+    let first_spaces = first_text
+        .chars()
+        .filter(|character| *character == ' ')
+        .count();
+    let first_natural = GlyphMeasurer::new("Times-Roman").width_of_string(first_text, 10.0);
+    let expected_second_x = first_natural + first_spaces as f64 * stretch;
+    let offsets = runs[1].offsets.as_ref().expect("second run offset");
+    assert_eq!(offsets.len(), 1);
+    assert!((offsets[0].x - expected_second_x).abs() < 1e-6);
+    assert_eq!(offsets[0].y, 0.0);
+
+    let pages = lower_psm(&document);
+    let glyphs = glyph_runs(&pages[0]);
+    assert!(glyphs.len() >= 2);
+    let line_baseline_x = line.baseline.x;
+    assert!((glyphs[0].baseline.x - line_baseline_x).abs() < 1e-6);
+    assert!((glyphs[1].baseline.x - (line_baseline_x + expected_second_x)).abs() < 1e-6);
+    let first_line_advances: f64 = glyphs[0]
+        .advances
+        .iter()
+        .chain(glyphs[1].advances.iter())
+        .sum();
+    assert!((first_line_advances - measure).abs() < 1e-6);
+}
+
+#[test]
+fn left_right_and_centre_alignment_are_not_justified() {
+    let measure = body_measure();
+    for align in [Alignment::Left, Alignment::Right, Alignment::Center] {
+        let mut style = base_style();
+        style.align = align;
+        let flowable = TextFlowable::new(vec![ParagraphRun::plain(JUSTIFY_TEXT, 10.0)], style);
+        let document = layout_text(&master(), "body", &[flowable], document_info());
+        let block = single_block(&document);
+        assert!(block.lines.len() >= 2);
+        for line in &block.lines {
+            let natural = natural_line_width(line);
+            assert!((line_advances_sum(line) - natural).abs() < 1e-6);
+            assert!((line.size.width - natural).abs() < 1e-6);
+            let offset = match align {
+                Alignment::Left => 0.0,
+                Alignment::Right => measure - natural,
+                Alignment::Center => (measure - natural) / 2.0,
+                _ => unreachable!(),
+            };
+            assert!(
+                (line.baseline.x - (block.rect.x + offset)).abs() < 1e-6,
+                "{align:?}: baseline {} vs {}",
+                line.baseline.x,
+                block.rect.x + offset
+            );
+        }
+    }
+}
+
+#[test]
+fn justified_pdf_content_places_glyphs_across_the_measure() {
+    let mut style = base_style();
+    style.align = Alignment::Justify;
+    let flowable = TextFlowable::new(vec![ParagraphRun::plain(JUSTIFY_TEXT, 10.0)], style);
+    let document = layout_text(&master(), "body", &[flowable], document_info());
+    let block = single_block(&document);
+    let measure = body_measure();
+    let pages = lower_psm(&document);
+    let glyphs = glyph_runs(&pages[0]);
+    let first_line_text = line_text(&block.lines[0]);
+    let glyph = glyphs
+        .iter()
+        .find(|glyph| glyph.text.as_deref() == Some(first_line_text.as_str()))
+        .expect("first line glyph run");
+    assert!(glyph.advances.len() > 1);
+    assert!((glyph.advances.iter().sum::<f64>() - measure).abs() < 1e-6);
+
+    let media = document.pages[0].media_box;
+    let bytes = render_pdf(&pages[0], media.width, media.height).expect("renders");
+    let content = content_stream(&bytes);
+    let chars: Vec<char> = first_line_text.chars().collect();
+    let pdf_y = media.height - glyph.baseline.y;
+    let mut offset = 0.0;
+    let mut last_x = glyph.baseline.x;
+    for index in 0..chars.len() {
+        if index > 0 {
+            offset += glyph.advances[index - 1];
+        }
+        let tx = glyph.baseline.x + offset;
+        assert!(
+            content.contains(&format!("{} {} Tm", fmt_number(tx), fmt_number(pdf_y))),
+            "missing Tm for glyph {index} at {tx} in:\n{content}"
+        );
+        last_x = tx;
+    }
+    let last_advance = glyph.advances.last().copied().unwrap_or(0.0);
+    let natural = GlyphMeasurer::new("Times-Roman").width_of_string(&first_line_text, 10.0);
+    let natural_last_x = glyph.baseline.x + natural - last_advance;
+    assert!(
+        last_x > natural_last_x + 1e-3,
+        "glyphs did not spread: last {last_x} vs natural {natural_last_x}"
+    );
+}
+
+#[test]
+fn forced_break_line_is_treated_as_paragraph_end() {
+    for line_break in [LineBreak::Greedy, LineBreak::KnuthPlass] {
+        let mut style = base_style();
+        style.align = Alignment::Justify;
+        style.line_break = line_break;
+        let flowable = TextFlowable::new(
+            vec![ParagraphRun::plain("alpha beta gamma\ndelta epsilon", 10.0)],
+            style,
+        );
+        let document = layout_text(&master(), "body", &[flowable], document_info());
+        let block = single_block(&document);
+        assert_eq!(block.lines.len(), 2, "{line_break:?}");
+        assert_eq!(line_text(&block.lines[0]), "alpha beta gamma");
+        assert_eq!(line_text(&block.lines[1]), "delta epsilon");
+        for line in &block.lines {
+            let natural = natural_line_width(line);
+            assert!((line_advances_sum(line) - natural).abs() < 1e-6);
+            assert!((line.size.width - natural).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+fn knuth_plass_justifies_non_final_lines() {
+    let mut style = base_style();
+    style.align = Alignment::Justify;
+    style.line_break = LineBreak::KnuthPlass;
+    let flowable = TextFlowable::new(vec![ParagraphRun::plain(JUSTIFY_TEXT, 10.0)], style);
+    let document = layout_text(&master(), "body", &[flowable], document_info());
+    let block = single_block(&document);
+    let measure = body_measure();
+    assert!(block.lines.len() >= 2);
+    let first = &block.lines[0];
+    assert!((line_advances_sum(first) - measure).abs() < 1e-6);
+    assert!((first.size.width - measure).abs() < 1e-6);
+    let last = block.lines.last().expect("last line");
+    assert!((line_advances_sum(last) - natural_line_width(last)).abs() < 1e-6);
+}

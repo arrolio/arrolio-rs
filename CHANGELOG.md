@@ -4,6 +4,19 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (justification through layout → PSM → PPS → PDF)
+
+- `textlayout::Line` gains `ends_paragraph` (final and forced-break
+  lines); greedy forced-break handling fixed so text after a forced
+  newline lays out instead of being skipped.
+- `engine::to_psm_block` stretches justified non-final lines: the extra
+  space per gap is added to ASCII space advances (negative shrink
+  preserved), subsequent runs' offsets shift by preceding stretch, and
+  `Line.size.width` becomes `max_width`; last/forced-break lines stay
+  unstretched.
+- 6 new tests in `tests/styling.rs` (greedy + Knuth-Plass justification,
+  multi-run lines, PPS baselines, PDF `Tm` spread); full suite at 525.
+
 ### Added — 2026-12-20 (Rust layout.json golden suite + schema parity)
 
 - `crates/arrolio/tests/layout_golden.rs`: Rust port of the Ruby
