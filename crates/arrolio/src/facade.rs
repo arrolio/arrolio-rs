@@ -177,9 +177,36 @@ pub fn layout_flavor(
     pipeline: &ConfigDrivenPipeline,
     metadata: &Metadata,
 ) -> Result<PipelineOutput> {
+    layout_flavor_inner(xml, pipeline, metadata, None)
+}
+
+/// Like [`layout_flavor`], and additionally places `content`'s annotations
+/// into the PSM annotation lanes before lowering to PPS.
+///
+/// The placement uses the flavor's `annotation_lanes` configuration (see
+/// [`ConfigDrivenPipeline::place_annotations`]) and records unresolved
+/// targets in the PSM loss ledger before the diagnostics artifact is built.
+pub fn layout_flavor_with_content(
+    xml: &str,
+    pipeline: &ConfigDrivenPipeline,
+    metadata: &Metadata,
+    content: &Content,
+) -> Result<PipelineOutput> {
+    layout_flavor_inner(xml, pipeline, metadata, Some(content))
+}
+
+fn layout_flavor_inner(
+    xml: &str,
+    pipeline: &ConfigDrivenPipeline,
+    metadata: &Metadata,
+    content: Option<&Content>,
+) -> Result<PipelineOutput> {
     let (outcome, merged_metadata) = pipeline.layout_with_resolution_and_metadata(xml, metadata)?;
     let stable = outcome.is_stable();
-    let psm = outcome.document;
+    let mut psm = outcome.document;
+    if let Some(content) = content {
+        pipeline.place_annotations(&mut psm, content);
+    }
     let diagnostics = psm.diagnostics_document();
     let pps = lower_psm(&psm);
     Ok(PipelineOutput {
