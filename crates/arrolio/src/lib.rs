@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod diff;
 pub mod envelope;
 pub mod error;
+pub mod flowables;
 pub mod fontmetrics;
 pub mod geometry;
 pub mod language;

@@ -1,0 +1,74 @@
+use arrolio::common::Alignment;
+use arrolio::flowables::{margin_overlap, TextFlowable, TextStyle, MATH_LINE_FACTOR};
+use arrolio::textlayout::ParagraphRun;
+
+fn style() -> TextStyle {
+    TextStyle {
+        font_name: "Times-Roman".to_string(),
+        font_size: 10.0,
+        line_spacing: 1.2,
+        align: Alignment::Left,
+        margin_top: 2.0,
+        margin_bottom: 3.0,
+        widows: 1,
+    }
+}
+
+#[test]
+fn margin_overlap_is_min_of_adjacent_spaces() {
+    assert_eq!(margin_overlap(6.0, 4.0), 4.0);
+    assert_eq!(margin_overlap(2.0, 5.0), 2.0);
+    assert_eq!(margin_overlap(0.0, 5.0), 0.0);
+}
+
+#[test]
+fn text_flowable_height_and_emit_match_ruby_math() {
+    let flowable = TextFlowable::new(vec![ParagraphRun::plain("aaa bbb ccc", 10.0)], style());
+    let line_height = 900.0 * 10.0 / 1000.0 * 1.2;
+    assert!((flowable.line_height() - line_height).abs() < 1e-9);
+    assert_eq!(flowable.laid_out(35.0).len(), 2);
+    let height = 2.0 * line_height + 2.0 + 3.0;
+    assert!((flowable.height(35.0) - height).abs() < 1e-9);
+    let (block, total) = flowable.emit(50.0, 100.0, 35.0);
+    let block = block.expect("emits a block");
+    assert!((total - height).abs() < 1e-9);
+    assert_eq!(block.x, 50.0);
+    assert_eq!(block.y, 98.0 - 2.0 * line_height);
+    assert!((block.height - 2.0 * line_height).abs() < 1e-9);
+    assert_eq!(block.line_heights.len(), 2);
+    assert_eq!(block.width, 35.0);
+}
+
+#[test]
+fn text_flowable_splits_head_and_tail_runs() {
+    let flowable = TextFlowable::new(vec![ParagraphRun::plain("aaa bbb ccc", 10.0)], style());
+    let line_height = 900.0 * 10.0 / 1000.0 * 1.2;
+    let (head, tail) = flowable.do_split(35.0, 2.0 + line_height + 1.0);
+    let head = head.expect("head flowable");
+    let tail = tail.expect("tail flowable");
+    assert_eq!(head.runs.len(), 1);
+    assert_eq!(head.runs[0].text, "aaa bbb ");
+    assert_eq!(tail.runs.len(), 1);
+    assert_eq!(tail.runs[0].text, "ccc");
+}
+
+#[test]
+fn split_returns_self_when_it_fits() {
+    let flowable = TextFlowable::new(vec![ParagraphRun::plain("aa bb", 10.0)], style());
+    let height = flowable.height(100.0);
+    let (head, tail) = flowable.split(100.0, height + 1.0);
+    assert!(head.is_some());
+    assert!(tail.is_none());
+    assert!(flowable.splittable());
+}
+
+#[test]
+fn math_lines_are_promoted_by_the_math_factor() {
+    let flowable = TextFlowable::new(vec![ParagraphRun::plain("a ≤ b", 10.0)], style());
+    let line_height = 900.0 * 10.0 / 1000.0 * 1.2;
+    let height = line_height * MATH_LINE_FACTOR + 2.0 + 3.0;
+    assert!((flowable.height(100.0) - height).abs() < 1e-9);
+    let (block, _) = flowable.emit(0.0, 50.0, 100.0);
+    let block = block.unwrap();
+    assert!((block.line_heights[0] - line_height * MATH_LINE_FACTOR).abs() < 1e-9);
+}
