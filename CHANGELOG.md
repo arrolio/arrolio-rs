@@ -4,6 +4,18 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (classical page furniture 古籍版式, design #28)
+
+- LayoutSpec: `PageMaster.furniture: Option<ClassicalFurniture>` with
+  `FrameSpec` (版框, double border), `ColumnRulesSpec` (界行),
+  `FishTailSpec`/`LeafCenterSpec` (魚尾/版心), `RunningHeadSpec` (書眉,
+  `{title}`/`{volume}`/`{page}`), `ColophonSpec` (牌記).
+- `furniture` emitter: resolves the spec into per-page PSM `Path`/text
+  block items (ids `pg{n}-furniture-*`) appended to the body region;
+  `render_svg` stroke-only paths now emit `fill="none"`; LayoutSpec
+  language and `schemas/layoutspec.schema.json` updated with fixtures.
+- 8 tests in `tests/classical_furniture.rs`; full suite at 739 tests.
+
 ### Added — 2026-12-20 (vertical decorations + per-glyph offsets in PDF/SVG, design #28/#17)
 
 - `render_pdf`: per-glyph offsets applied to glyph `Tm` translations

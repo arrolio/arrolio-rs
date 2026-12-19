@@ -1,0 +1,56 @@
+{
+  "schema": "arrolio.layoutspec",
+  "schema_version": "0.1.0",
+  "page_masters": {
+    "classical": {
+      "size": "A4",
+      "margins": { "top": 72, "right": 60, "bottom": 72, "left": 60 },
+      "regions": {
+        "body": { "name": "body", "side": "body", "extent": 500 }
+      },
+      "columns": { "count": 8 },
+      "character_grid": {
+        "char_pitch": 16,
+        "line_pitch": 36,
+        "chars_per_line": 24,
+        "lines_per_page": 19
+      },
+      "furniture": {
+        "writing_mode": "tb_rl",
+        "frame": {
+          "inset": 6,
+          "stroke_width": 1.5,
+          "double": true,
+          "gap": 2,
+          "color": "#000000"
+        },
+        "column_rules": {
+          "enabled": true,
+          "count": 8,
+          "width": 0.5,
+          "inset": 5,
+          "color": "#000000"
+        },
+        "fish_tail": { "position": "both", "size": 14, "filled": true },
+        "leaf_center": {
+          "width": 28,
+          "side": "end",
+          "text": "卷一",
+          "size": 9
+        },
+        "running_head": {
+          "text": "{title} {volume}",
+          "volume": "上",
+          "size": 9,
+          "align": "center"
+        },
+        "colophon": {
+          "corner": "bottom_left",
+          "rect": { "x": 80, "y": 700, "width": 120, "height": 30 },
+          "text": "牌記",
+          "size": 9
+        }
+      }
+    }
+  }
+}

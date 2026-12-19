@@ -37,6 +37,7 @@ pub mod font_scanner;
 mod font_tables;
 pub mod fontmetrics;
 pub mod frame;
+mod furniture;
 pub mod generic_adapter;
 pub mod generic_flow_builder;
 pub mod geometry;

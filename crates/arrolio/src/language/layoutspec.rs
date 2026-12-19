@@ -31,13 +31,14 @@ const ROOT_FIELDS: [&str; 9] = [
     "publication",
 ];
 
-const PAGE_MASTER_FIELDS: [&str; 6] = [
+const PAGE_MASTER_FIELDS: [&str; 7] = [
     "size",
     "margins",
     "bleed",
     "regions",
     "columns",
     "character_grid",
+    "furniture",
 ];
 const PAGE_SIZE_FIELDS: [&str; 2] = ["width", "height"];
 const BOX_EDGES_FIELDS: [&str; 6] = ["top", "right", "bottom", "left", "start", "end"];
@@ -51,6 +52,21 @@ const CHARACTER_GRID_FIELDS: [&str; 4] = [
     "chars_per_line",
     "lines_per_page",
 ];
+const FURNITURE_FIELDS: [&str; 7] = [
+    "writing_mode",
+    "frame",
+    "column_rules",
+    "fish_tail",
+    "leaf_center",
+    "running_head",
+    "colophon",
+];
+const FRAME_FIELDS: [&str; 5] = ["inset", "stroke_width", "double", "gap", "color"];
+const COLUMN_RULES_FIELDS: [&str; 5] = ["enabled", "count", "width", "inset", "color"];
+const FISH_TAIL_FIELDS: [&str; 3] = ["position", "size", "filled"];
+const LEAF_CENTER_FIELDS: [&str; 4] = ["width", "side", "text", "size"];
+const RUNNING_HEAD_FIELDS: [&str; 4] = ["text", "volume", "size", "align"];
+const COLOPHON_FIELDS: [&str; 4] = ["corner", "rect", "text", "size"];
 const STYLE_SPACE_FIELDS: [&str; 2] = ["before", "after"];
 const STYLE_BREAKS_FIELDS: [&str; 3] = ["before", "after", "inside"];
 const STYLE_KEEP_FIELDS: [&str; 6] = [
@@ -340,6 +356,41 @@ fn validate_page_masters(value: &Json) -> Result<()> {
         if let Some(grid) = map.get("character_grid") {
             check_fields(grid, &CHARACTER_GRID_FIELDS, "character grid")?;
         }
+        if let Some(furniture) = map.get("furniture") {
+            validate_furniture(furniture)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_furniture(value: &Json) -> Result<()> {
+    let Some(map) = value.as_object() else {
+        return Ok(());
+    };
+    check_fields(value, &FURNITURE_FIELDS, "furniture")?;
+    if let Some(frame) = map.get("frame") {
+        check_fields(frame, &FRAME_FIELDS, "frame")?;
+        if let Some(inset) = frame.get("inset") {
+            validate_length(inset)?;
+        }
+    }
+    if let Some(rules) = map.get("column_rules") {
+        check_fields(rules, &COLUMN_RULES_FIELDS, "column rules")?;
+        if let Some(inset) = rules.get("inset") {
+            validate_length(inset)?;
+        }
+    }
+    if let Some(fish) = map.get("fish_tail") {
+        check_fields(fish, &FISH_TAIL_FIELDS, "fish tail")?;
+    }
+    if let Some(leaf) = map.get("leaf_center") {
+        check_fields(leaf, &LEAF_CENTER_FIELDS, "leaf center")?;
+    }
+    if let Some(head) = map.get("running_head") {
+        check_fields(head, &RUNNING_HEAD_FIELDS, "running head")?;
+    }
+    if let Some(colophon) = map.get("colophon") {
+        check_fields(colophon, &COLOPHON_FIELDS, "colophon")?;
     }
     Ok(())
 }

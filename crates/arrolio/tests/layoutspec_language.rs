@@ -238,6 +238,7 @@ fn magazine_spec() -> LayoutSpec {
                 }),
             }),
             character_grid: None,
+            furniture: None,
         },
     );
     masters.insert(
@@ -263,6 +264,7 @@ fn magazine_spec() -> LayoutSpec {
                 rule: None,
             }),
             character_grid: None,
+            furniture: None,
         },
     );
 
@@ -562,6 +564,7 @@ fn han_spec() -> LayoutSpec {
                 chars_per_line: 25,
                 lines_per_page: 20,
             }),
+            furniture: None,
         },
     );
 

@@ -30,6 +30,7 @@ fn master() -> PageMaster {
         regions: BTreeMap::new(),
         columns: None,
         character_grid: None,
+        furniture: None,
     }
 }
 
@@ -345,6 +346,7 @@ fn generated_layout_spec() -> LayoutSpec {
         regions,
         columns: None,
         character_grid: None,
+        furniture: None,
     };
     let mut page_masters = BTreeMap::new();
     page_masters.insert("body".to_string(), page_master);

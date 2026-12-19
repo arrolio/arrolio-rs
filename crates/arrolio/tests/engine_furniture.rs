@@ -15,6 +15,7 @@ fn master() -> PageMaster {
         regions: BTreeMap::new(),
         columns: None,
         character_grid: None,
+        furniture: None,
     }
 }
 

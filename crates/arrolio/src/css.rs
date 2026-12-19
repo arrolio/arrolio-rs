@@ -3399,6 +3399,7 @@ fn base_page_master() -> PageMaster {
         regions,
         columns: None,
         character_grid: None,
+        furniture: None,
     }
 }
 

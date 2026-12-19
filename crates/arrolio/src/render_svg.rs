@@ -499,10 +499,14 @@ fn style_attrs(style: Option<&Style>) -> String {
             .and_then(|value| value.as_str())
             .map(str::to_string)
     };
-    if let Some(fill) = extra_string("fill_color").or_else(|| style.color.clone()) {
-        attrs.push_str(&format!(" fill=\"{}\"", escape(&fill)));
+    let fill = extra_string("fill_color").or_else(|| style.color.clone());
+    let stroke = extra_string("stroke_color");
+    match (&fill, &stroke) {
+        (Some(fill), _) => attrs.push_str(&format!(" fill=\"{}\"", escape(fill))),
+        (None, Some(_)) => attrs.push_str(" fill=\"none\""),
+        (None, None) => {}
     }
-    if let Some(stroke) = extra_string("stroke_color") {
+    if let Some(stroke) = stroke {
         attrs.push_str(&format!(" stroke=\"{}\"", escape(&stroke)));
     }
     if let Some(width) = style

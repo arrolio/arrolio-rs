@@ -101,6 +101,7 @@ fn page_master(spec: &layout_spec::LayoutSpec) -> PageMaster {
         regions: BTreeMap::new(),
         columns: None,
         character_grid: template.character_grid,
+        furniture: None,
     }
 }
 
