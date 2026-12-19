@@ -28,7 +28,6 @@ pub mod render_html;
 pub mod render_pdf;
 pub mod render_svg;
 pub mod textlayout;
-pub mod xml;
 
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
 pub use content::Content;

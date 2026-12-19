@@ -2,9 +2,14 @@
 //! `Arrolio::Frontend::Fo::Compiler`): `fo:simple-page-master` compiles to
 //! `PageMaster`s and `fo:block` elements compile to `TextFlowable`s.
 //! Unsupported elements/properties/vendor extensions emit typed
-//! ARO-FO-001/002/003 diagnostics.
+//! ARO-FO-001/002/003 diagnostics. XML parsing rides libleptris through
+//! the `leptris` crate's SAX face.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use leptris::sax;
 
 use crate::common::{Alignment, BoxEdges, Length};
 use crate::diagnostics::{Diagnostic, Severity};
@@ -13,7 +18,103 @@ use crate::layoutspec::{
     LayoutSpec, Margins, PageMaster, PageSize, PageSizeName, RegionSide, RegionSpec,
 };
 use crate::textlayout::ParagraphRun;
-use crate::xml::{parse as parse_xml, Element, Node};
+
+#[derive(Debug, Clone, PartialEq)]
+enum Node {
+    Element(Element),
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Element {
+    prefix: String,
+    name: String,
+    attributes: Vec<(String, String)>,
+    children: Vec<Node>,
+}
+
+impl Element {
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+#[derive(Default)]
+struct TreeBuilder {
+    stack: Vec<Element>,
+    root: Option<Element>,
+}
+
+impl TreeBuilder {
+    fn start(&mut self, qname: &str, attributes: &[(String, String)]) {
+        let (prefix, name) = match qname.split_once(':') {
+            Some((prefix, name)) => (prefix.to_string(), name.to_string()),
+            None => (String::new(), qname.to_string()),
+        };
+        let attributes = attributes
+            .iter()
+            .filter(|(key, _)| !key.starts_with("xmlns"))
+            .cloned()
+            .collect();
+        self.stack.push(Element {
+            prefix,
+            name,
+            attributes,
+            children: Vec::new(),
+        });
+    }
+
+    fn text(&mut self, text: &str) {
+        if let Some(parent) = self.stack.last_mut() {
+            if !text.is_empty() {
+                parent.children.push(Node::Text(text.to_string()));
+            }
+        }
+    }
+
+    fn end(&mut self) {
+        if let Some(element) = self.stack.pop() {
+            if let Some(parent) = self.stack.last_mut() {
+                parent.children.push(Node::Element(element));
+            } else {
+                self.root = Some(element);
+            }
+        }
+    }
+}
+
+fn parse_xml(xml: &str) -> Result<Element, crate::error::ModelError> {
+    let builder = Rc::new(RefCell::new(TreeBuilder::default()));
+    let mut handler = sax::Handler::default();
+    {
+        let builder = Rc::clone(&builder);
+        handler.start_element = Some(Box::new(move |qname, attributes| {
+            builder.borrow_mut().start(qname, attributes);
+        }));
+    }
+    {
+        let builder = Rc::clone(&builder);
+        handler.end_element = Some(Box::new(move |_| builder.borrow_mut().end()));
+    }
+    {
+        let builder = Rc::clone(&builder);
+        handler.characters = Some(Box::new(move |text| builder.borrow_mut().text(text)));
+    }
+    {
+        let builder = Rc::clone(&builder);
+        handler.cdata = Some(Box::new(move |text| builder.borrow_mut().text(text)));
+    }
+    sax::parse(xml.as_bytes(), &mut handler).map_err(|error| {
+        crate::error::ModelError::Validation(format!("FO front end could not parse XML: {error}"))
+    })?;
+    let mut builder = builder.borrow_mut();
+    builder.root.take().ok_or_else(|| {
+        crate::error::ModelError::Validation("FO front end expects an fo:root document".to_string())
+    })
+}
 
 #[derive(Debug, Clone)]
 pub struct FoCompile {

@@ -4,6 +4,16 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Changed — 2026-12-19 (PSM/PPS languages parse through PARG)
+
+- The shared PSM/PPS model language is defined by the PARG grammar
+  `grammars/arrolio-model.parg` and parsed through its sealed artifact
+  `grammars/artifacts/arrolio-model.json` via `parsanol::PargArtifact`
+  (replacing the hand-written lexer/recursive-descent parser). PARG
+  parse failures surface as typed `ModelError::Language` with
+  line/column; the canonical printer and model layers are unchanged and
+  `parse(print(model)) == model` still holds.
+
 ### Added — 2026-12-19 (PPS to PDF renderer)
 
 - `arrolio::render_pdf::render_pdf`: one-page PDF 2.0 from a
@@ -14,11 +24,12 @@ All notable changes to `arrolio` will be documented in this file.
   and per-glyph advances, `BDC`/`EMC` marked content, and link annotations;
   image draws are skipped without failing.
 
-### Added — 2026-12-19 (shared XML reader)
+### Added — 2026-12-19 (XML parsing through leptris)
 
-- `arrolio::xml`: minimal XML reader used by the front ends (elements,
-  attributes, text, comments/declarations, CDATA, namespace prefixes,
-  entity decoding); the XSL-FO front end now uses it.
+- The XSL-FO front end parses XML through the `leptris` crate
+  (libleptris' SAX face, edition-2 names with namespace prefixes and
+  interleaved character data) instead of a private parser; the
+  `leptris` runtime dependency links libleptris at build time.
 
 ### Added — 2026-12-19 (Knuth-Plass paragraph breaker)
 
@@ -47,7 +58,8 @@ All notable changes to `arrolio` will be documented in this file.
 
 ### Added — 2026-12-19 (XSL-FO 1.1 front end)
 
-- `arrolio::fo::compile`: minimal XML reader + XSL-FO 1.1 first slice —
+- `arrolio::fo::compile`: XSL-FO 1.1 first slice (XML parsed through
+  libleptris) —
   `fo:simple-page-master` (page size, margins, region-body margins,
   region extents) to `PageMaster`s; `fo:block`/`fo:inline` text to
   `TextFlowable`s with font, size, alignment and spacing; unsupported
