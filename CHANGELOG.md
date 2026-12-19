@@ -4,6 +4,24 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (font manifest, resolver, and shared helper modules)
+
+- `arrolio::font`: `Manifest` (per-family variant map + fallback chain,
+  JSON construction, `to_flat_paths` over existing files, `resolve`,
+  `path_for`, `required_families`), `STANDARD_14`, and `Resolver`
+  (manifest → font paths → standard-14 chain, lenient/strict modes,
+  `resolved`/`unresolved` records, strict mode returns
+  `ModelError::Validation` listing unresolved fonts).
+- `arrolio::color`: `Color` parsing `#RGB`, `#RRGGBB`, `rgb(...)`
+  integer/percentage, named colors; `grayscale`, `to_grayscale_float`.
+- `arrolio::column_set`: `ColumnSet` geometry helper.
+- `arrolio::text_direction`: `DetectedDirection` (`Ltr`/`Rtl`/`Mixed`),
+  `detect`, `rtl`, `ltr`, `neutral`, `reverse_for_rtl`.
+- `arrolio::common::WritingMode`: `vertical`, `rtl`, `ltr`,
+  `inline_direction`, `block_direction`, `parse`.
+- `crates/arrolio/tests/font.rs` (4 tests) and
+  `crates/arrolio/tests/helpers.rs` (4 tests).
+
 ### Added — 2026-12-19 (page sequences, running headers/footers, page furniture)
 
 - `arrolio::flowables::PageSequenceStart` (role, header/footer

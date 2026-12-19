@@ -21,6 +21,7 @@ pub mod error;
 pub mod flow_context;
 pub mod flowables;
 pub mod fo;
+pub mod font;
 pub mod fontmetrics;
 pub mod geometry;
 pub mod language;
