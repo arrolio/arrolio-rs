@@ -501,7 +501,9 @@ fn pipeline_embeds_fonts_from_layout_spec_font_paths() {
     let font_path = dir.join("TestFamily.ttf");
     write_font(&font_path, &build_font(&FontSpec::default()));
 
-    let layout_spec = fs::read_to_string(sample.join("layout_spec.yml")).expect("read layout");
+    let layout_spec = fs::read_to_string(sample.join("layout_spec.yml"))
+        .expect("read layout")
+        .replace("\r\n", "\n");
     let marker = "styles:\n  body:\n    font_name: Helvetica";
     assert!(layout_spec.contains(marker));
     let replaced = layout_spec.replace(
