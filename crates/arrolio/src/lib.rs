@@ -10,6 +10,7 @@ pub mod common;
 pub mod content;
 pub mod diagnostics;
 pub mod diff;
+pub mod engine;
 pub mod envelope;
 pub mod error;
 pub mod flowables;
