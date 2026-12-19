@@ -4,6 +4,13 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (layout.json diff harness)
+
+- `arrolio::diff::diff_json`: structural diff of two JSON documents with
+  JSON-pointer paths and `Changed`/`Missing`/`Unexpected` kinds,
+  mirroring Ruby `Arrolio::Harness::LayoutJsonDiff`; deterministic key
+  and array-index order.
+
 ### Added — 2026-12-19 (page geometry)
 
 - `arrolio::geometry`: page masters compile to concrete geometry mirroring

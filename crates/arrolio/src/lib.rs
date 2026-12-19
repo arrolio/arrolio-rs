@@ -9,6 +9,7 @@ pub mod canonical;
 pub mod common;
 pub mod content;
 pub mod diagnostics;
+pub mod diff;
 pub mod envelope;
 pub mod error;
 pub mod geometry;
@@ -24,6 +25,7 @@ pub use diagnostics::{
     Diagnostic, DiagnosticCodeEntry, DiagnosticCodeRegistry, DiagnosticSource, DiagnosticStage,
     DiagnosticsDocument, Severity,
 };
+pub use diff::{diff_json, DiffKind, DiffResult, Difference};
 pub use envelope::{
     content_schema, diagnostics_schema, layoutspec_schema, pps_schema, psm_schema, schema_version,
     SchemaEnvelope, CONTENT_SCHEMA, DIAGNOSTICS_SCHEMA, LAYOUTSPEC_SCHEMA, PPS_SCHEMA, PSM_SCHEMA,
