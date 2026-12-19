@@ -1,13 +1,15 @@
 //! PPS → SVG renderer (first Rust slice): one `PagePresentation` becomes an
 //! SVG document in canonical top-left points; draw ops, glyph text runs,
-//! marked content groups, layer groups and annotation links are emitted in
-//! op order.
+//! run decorations (underline/overline/side-line/emphasis-dot/wavy mapped
+//! through the run's text-space frame), marked content groups, layer
+//! groups and annotation links are emitted in op order.
 
-use crate::common::Style;
+use crate::common::{Point, Style};
 use crate::pps::{
-    layer_display_name, AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op,
-    PagePresentation, ShapeKind,
+    decoration_side_above, effective_decorations, layer_display_name, text_matrix_frame,
+    AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op, PagePresentation, ShapeKind,
 };
+use crate::psm::TextDirection;
 
 pub fn render_svg(page: &PagePresentation, width: f64, height: f64) -> String {
     let mut out = String::new();
@@ -203,14 +205,276 @@ fn glyph_text(run: &GlyphRun, page: &PagePresentation) -> String {
         .map(|font| font.name.clone())
         .unwrap_or_else(|| run.font.clone());
     let size = run.size.unwrap_or(12.0);
-    format!(
-        "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
-        run.baseline.x,
-        run.baseline.y,
-        escape(&font_name),
-        size,
-        escape(&text)
-    )
+    let mut out = String::new();
+    let offsets = run
+        .offsets
+        .as_deref()
+        .filter(|offsets| offsets.iter().any(|point| point.x != 0.0 || point.y != 0.0));
+    if let Some(offsets) = offsets {
+        let rtl = run.direction == TextDirection::Rtl;
+        let glyph_chars: Vec<char> = if rtl {
+            text.chars().rev().collect()
+        } else {
+            text.chars().collect()
+        };
+        if offsets.len() == 1 {
+            // Canonical SVG coordinates are PSM top-left (x right, y down),
+            // so offsets add directly.
+            let visual: String = glyph_chars.iter().collect();
+            out.push_str(&format!(
+                "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
+                number(run.baseline.x + offsets[0].x),
+                number(run.baseline.y + offsets[0].y),
+                escape(&font_name),
+                number(size),
+                escape(&visual)
+            ));
+        } else if offsets.len() == glyph_chars.len() && !glyph_chars.is_empty() {
+            let reversed_advances: Vec<f64>;
+            let advances: &[f64] = if rtl {
+                reversed_advances = run.advances.iter().rev().copied().collect();
+                &reversed_advances
+            } else {
+                &run.advances
+            };
+            let visual_offsets: Vec<Point> = if rtl {
+                offsets.iter().rev().copied().collect()
+            } else {
+                offsets.to_vec()
+            };
+            let frame = SvgFrame::new(run);
+            let mut cursor = 0.0;
+            for (index, character) in glyph_chars.iter().enumerate() {
+                let (base_x, base_y) = frame.point(cursor, 0.0);
+                out.push_str(&format!(
+                    "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
+                    number(base_x + visual_offsets[index].x),
+                    number(base_y + visual_offsets[index].y),
+                    escape(&font_name),
+                    number(size),
+                    escape(&character.to_string())
+                ));
+                cursor += advances
+                    .get(index)
+                    .copied()
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(size * 0.5);
+            }
+        } else {
+            out.push_str(&format!(
+                "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
+                run.baseline.x,
+                run.baseline.y,
+                escape(&font_name),
+                size,
+                escape(&text)
+            ));
+        }
+    } else {
+        out.push_str(&format!(
+            "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
+            run.baseline.x,
+            run.baseline.y,
+            escape(&font_name),
+            size,
+            escape(&text)
+        ));
+    }
+    out.push_str(&glyph_decorations(run));
+    out
+}
+
+/// Maps a run's text-space frame into the SVG canvas (canonical top-left,
+/// y down): local `+x` advances along the run's direction and local `+y`
+/// is the glyph-up side. The PDF basis flips `b` and `d` because SVG y
+/// runs downward.
+#[derive(Debug, Clone, Copy)]
+struct SvgFrame {
+    origin_x: f64,
+    origin_y: f64,
+    a: f64,
+    b: f64,
+    c: f64,
+    d: f64,
+}
+
+impl SvgFrame {
+    fn new(run: &GlyphRun) -> Self {
+        let (a, b, c, d) = text_matrix_frame(run.orientation, run.direction);
+        Self {
+            origin_x: run.baseline.x,
+            origin_y: run.baseline.y,
+            a,
+            b: -b,
+            c,
+            d: -d,
+        }
+    }
+
+    fn point(&self, x: f64, y: f64) -> (f64, f64) {
+        (
+            self.origin_x + self.a * x + self.c * y,
+            self.origin_y + self.b * x + self.d * y,
+        )
+    }
+}
+
+/// Emits SVG decoration elements for `run` after its `<text>` element,
+/// using the same local text-space geometry as the PDF renderer.
+fn glyph_decorations(run: &GlyphRun) -> String {
+    let decorations = effective_decorations(run);
+    if decorations.is_empty() {
+        return String::new();
+    }
+    let Some(text) = run.text.as_deref() else {
+        return String::new();
+    };
+    let char_count = text.chars().count();
+    let reversed_advances: Vec<f64>;
+    let source_advances: &[f64] = if run.direction == TextDirection::Rtl {
+        reversed_advances = run.advances.iter().rev().copied().collect();
+        &reversed_advances
+    } else {
+        &run.advances
+    };
+    let advances = (char_count > 0
+        && source_advances.len() == char_count
+        && source_advances.iter().all(|advance| advance.is_finite()))
+    .then_some(source_advances);
+    let size = run
+        .size
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(12.0);
+    let width = match advances {
+        Some(advances) => advances.iter().sum(),
+        None => char_count as f64 * size * 0.5,
+    };
+    if !width.is_finite() || width <= 0.0 {
+        return String::new();
+    }
+    let weight = (size * 0.05).max(0.5);
+    let frame = SvgFrame::new(run);
+    let mut out = String::new();
+    for decoration in &decorations {
+        match decoration.kind {
+            crate::psm::RunDecorationKind::Underline => {
+                push_svg_rule(&mut out, &frame, width, -size * 0.18, weight);
+            }
+            crate::psm::RunDecorationKind::Overline => {
+                push_svg_rule(&mut out, &frame, width, size * 0.80, weight);
+            }
+            crate::psm::RunDecorationKind::SideLine => {
+                let y = if decoration_side_above(decoration.side) {
+                    size * 0.80
+                } else {
+                    -size * 0.18
+                };
+                push_svg_rule(&mut out, &frame, width, y, weight);
+            }
+            crate::psm::RunDecorationKind::EmphasisDot => {
+                let y = if decoration_side_above(decoration.side) {
+                    size * 0.32
+                } else {
+                    -size * 0.32
+                };
+                push_svg_emphasis_dots(&mut out, &frame, y, size, char_count, advances);
+            }
+            crate::psm::RunDecorationKind::Wavy => {
+                push_svg_wavy(&mut out, &frame, width, -size * 0.18, size, weight);
+            }
+        }
+    }
+    out
+}
+
+fn push_svg_rule(out: &mut String, frame: &SvgFrame, width: f64, local_y: f64, weight: f64) {
+    let (x1, y1) = frame.point(0.0, local_y);
+    let (x2, y2) = frame.point(width, local_y);
+    out.push_str(&format!(
+        "  <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#000000\" stroke-width=\"{}\"/>\n",
+        number(x1),
+        number(y1),
+        number(x2),
+        number(y2),
+        number(weight)
+    ));
+}
+
+fn push_svg_emphasis_dots(
+    out: &mut String,
+    frame: &SvgFrame,
+    centre_y: f64,
+    size: f64,
+    char_count: usize,
+    advances: Option<&[f64]>,
+) {
+    if char_count == 0 {
+        return;
+    }
+    let radius = (size * 0.06).max(0.5);
+    let mut cursor = 0.0;
+    for index in 0..char_count {
+        let advance = advances
+            .and_then(|advances| advances.get(index).copied())
+            .unwrap_or(size * 0.5);
+        let (cx, cy) = frame.point(cursor + advance / 2.0, centre_y);
+        out.push_str(&format!(
+            "  <circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"#000000\"/>\n",
+            number(cx),
+            number(cy),
+            number(radius)
+        ));
+        cursor += advance;
+    }
+}
+
+fn push_svg_wavy(
+    out: &mut String,
+    frame: &SvgFrame,
+    width: f64,
+    local_y: f64,
+    size: f64,
+    weight: f64,
+) {
+    let amplitude = size * 0.06;
+    let wavelength = size * 0.5;
+    let step = (wavelength / 8.0).max(0.25);
+    let segments = (width / step).ceil().max(1.0) as usize;
+    let mut points = Vec::with_capacity(segments + 1);
+    for index in 0..=segments {
+        let position = width * index as f64 / segments as f64;
+        let wave_y =
+            local_y + amplitude * (2.0 * std::f64::consts::PI * position / wavelength).sin();
+        let (x, y) = frame.point(position, wave_y);
+        points.push(format!("{},{}", number(x), number(y)));
+    }
+    out.push_str(&format!(
+        "  <polyline points=\"{}\" fill=\"none\" stroke=\"#000000\" stroke-width=\"{}\"/>\n",
+        points.join(" "),
+        number(weight)
+    ));
+}
+
+/// Formats a coordinate compactly with the same six-decimal rounding as the
+/// PDF renderer.
+fn number(value: f64) -> String {
+    if !value.is_finite() {
+        return "0".to_string();
+    }
+    let mut text = format!("{value:.6}");
+    if text.contains('.') {
+        while text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+    }
+    if text == "-0" || text.is_empty() {
+        "0".to_string()
+    } else {
+        text
+    }
 }
 
 fn op_letter(op: crate::common::PathOp) -> &'static str {

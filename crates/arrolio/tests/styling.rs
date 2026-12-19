@@ -445,7 +445,7 @@ fn pdf_draws_underline_uses_run_colour_and_emits_link_annotation() {
 }
 
 #[test]
-fn underline_is_skipped_for_rotated_and_vertical_runs() {
+fn underline_draws_in_frame_for_rotated_and_vertical_runs() {
     let style = CommonStyle {
         decoration: Some(DecorationKind::Underline),
         ..CommonStyle::default()
@@ -509,7 +509,29 @@ fn underline_is_skipped_for_rotated_and_vertical_runs() {
     };
     let bytes = render_pdf(&page, 100.0, 100.0).expect("renders without crashing");
     let content = content_stream(&bytes);
-    assert!(!content.contains("\nS\n"), "{content}");
+    // Rotated frame (0, 1, -1, 0): local y = -12 * 0.18 maps to PDF x =
+    // 10 + 2.16, local x 0..7 maps to PDF y = 80..87.
+    let rotated_x = 10.0 + 12.0 * 0.18;
+    assert!(
+        content.contains(&format!(
+            "{} 80 m {} 87 l\nS\n",
+            fmt_number(rotated_x),
+            fmt_number(rotated_x)
+        )),
+        "{content}"
+    );
+    // Upright Ttb frame (0, -1, 1, 0): local y = -2.16 maps to PDF x =
+    // 40 - 2.16, local x 0..7 maps to PDF y = 80..73.
+    let vertical_x = 40.0 - 12.0 * 0.18;
+    assert!(
+        content.contains(&format!(
+            "{} 80 m {} 73 l\nS\n",
+            fmt_number(vertical_x),
+            fmt_number(vertical_x)
+        )),
+        "{content}"
+    );
+    assert_eq!(content.matches("\nS\n").count(), 2, "{content}");
 }
 
 fn render_single_decoration(run: ParagraphRun) -> (String, GlyphRun) {

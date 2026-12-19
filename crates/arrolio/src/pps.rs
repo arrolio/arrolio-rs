@@ -13,7 +13,7 @@ use crate::diagnostics::{
 };
 use crate::envelope::{SchemaEnvelope, PPS_SCHEMA};
 use crate::error::Result;
-use crate::psm::{Orientation, TextDirection};
+use crate::psm::{DecorationSide, Orientation, RunDecoration, RunDecorationKind, TextDirection};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PagePresentation {
@@ -779,4 +779,67 @@ fn lower_image(
         ops.push(Op::EndMarkedContent);
     }
     mcid
+}
+
+/// The decorations a glyph run draws: the explicit `decorations` list when
+/// present, otherwise the single legacy `style.decoration` projection.
+pub(crate) fn effective_decorations(run: &GlyphRun) -> Vec<RunDecoration> {
+    if let Some(decorations) = &run.decorations {
+        if !decorations.is_empty() {
+            return decorations.clone();
+        }
+    }
+    run.style
+        .as_ref()
+        .and_then(|style| style.decoration)
+        .map(|kind| {
+            vec![RunDecoration {
+                kind: match kind {
+                    DecorationKind::Underline => RunDecorationKind::Underline,
+                    DecorationKind::Overline => RunDecorationKind::Overline,
+                    DecorationKind::SideLine => RunDecorationKind::SideLine,
+                    DecorationKind::EmphasisDot => RunDecorationKind::EmphasisDot,
+                    DecorationKind::Wavy => RunDecorationKind::Wavy,
+                },
+                side: None,
+                style: None,
+            }]
+        })
+        .unwrap_or_default()
+}
+
+/// Whether a decoration side selects the frame's positive local `y` side:
+/// above the baseline in horizontal runs (PDF y up) and to the right of
+/// the column in upright vertical runs.
+pub(crate) fn decoration_side_above(side: Option<DecorationSide>) -> bool {
+    matches!(
+        side,
+        Some(
+            DecorationSide::Over
+                | DecorationSide::Top
+                | DecorationSide::End
+                | DecorationSide::Right
+        )
+    )
+}
+
+/// The `(a, b, c, d)` basis of a run's text matrix in PDF user space
+/// (origin bottom-left, y up). Local `+x` advances along the run's text
+/// direction; local `+y` is the glyph-up direction.
+///
+/// * horizontal (`ltr`/`rtl` upright) — `(1, 0, 0, 1)`
+/// * upright vertical (`ttb` upright) — `(0, -1, 1, 0)`
+/// * rotated — `(0, 1, -1, 0)`
+///
+/// The SVG renderer flips the `b` and `d` components because its canvas is
+/// y-down.
+pub(crate) fn text_matrix_frame(
+    orientation: Orientation,
+    direction: TextDirection,
+) -> (f64, f64, f64, f64) {
+    match (orientation, direction) {
+        (Orientation::Rotated, _) => (0.0, 1.0, -1.0, 0.0),
+        (Orientation::Upright, TextDirection::Ttb) => (0.0, -1.0, 1.0, 0.0),
+        _ => (1.0, 0.0, 0.0, 1.0),
+    }
 }
