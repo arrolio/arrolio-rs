@@ -24,6 +24,7 @@ pub mod layoutspec;
 pub mod pps;
 pub mod psm;
 pub mod registry;
+pub mod render_svg;
 pub mod textlayout;
 
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
