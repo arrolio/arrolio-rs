@@ -1,0 +1,22 @@
+[package]
+name = "arrolio"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Arrolio paged-media engine: Content, LayoutSpec, PSM, PPS models, diagnostics and registries (engine, text and renderers as modules)"
+keywords = ["paged-media", "layout", "pdf", "typesetting"]
+categories = ["graphics", "text-processing"]
+
+[lib]
+name = "arrolio"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+jsonschema = { workspace = true }

@@ -1,0 +1,1042 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arrolio.org/schemas/content.schema.json",
+  "title": "Arrolio Content v0",
+  "description": "The semantic document: what the text is. Presentation-free — no fonts, sizes, coordinates, colours or pages. Annotations are first-class anchored ranges over marker-stripped text; kinds are an open registry.",
+  "type": "object",
+  "required": ["schema", "schema_version", "meta", "body"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "arrolio.content"
+    },
+    "schema_version": {
+      "const": "0.1.0"
+    },
+    "meta": {
+      "$ref": "#/$defs/meta"
+    },
+    "body": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/block"
+      }
+    },
+    "annotations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/annotation"
+      }
+    },
+    "annotation_layers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/annotation_layer"
+      }
+    },
+    "hierarchy": {
+      "$ref": "common.schema.json#/$defs/hierarchy_schema"
+    },
+    "publication": {
+      "$ref": "#/$defs/publication"
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "assets": {
+          "type": "object"
+        },
+        "registry": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "diagnostics.schema.json#/$defs/diagnostic"
+      }
+    }
+  },
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "common.schema.json#/$defs/direction"
+        },
+        "genre": {
+          "enum": ["poetry", "prose", "mixed", "drama"]
+        },
+        "contributors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["ref"],
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "block": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/section"
+        },
+        {
+          "$ref": "#/$defs/para"
+        },
+        {
+          "$ref": "#/$defs/list"
+        },
+        {
+          "$ref": "#/$defs/table"
+        },
+        {
+          "$ref": "#/$defs/figure"
+        },
+        {
+          "$ref": "#/$defs/formula"
+        },
+        {
+          "$ref": "#/$defs/note"
+        },
+        {
+          "$ref": "#/$defs/example"
+        },
+        {
+          "$ref": "#/$defs/definition"
+        },
+        {
+          "$ref": "#/$defs/verse_line"
+        },
+        {
+          "$ref": "#/$defs/stanza"
+        },
+        {
+          "$ref": "#/$defs/text_block"
+        },
+        {
+          "$ref": "#/$defs/part"
+        },
+        {
+          "$ref": "#/$defs/construct"
+        }
+      ]
+    },
+    "section": {
+      "type": "object",
+      "required": ["type", "id", "level", "title", "blocks"],
+      "properties": {
+        "type": {
+          "const": "section"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "level_name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "label": {
+          "type": "string"
+        },
+        "title": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "para": {
+      "type": "object",
+      "required": ["type", "id", "inlines"],
+      "properties": {
+        "type": {
+          "const": "para"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "list": {
+      "type": "object",
+      "required": ["type", "id", "items"],
+      "properties": {
+        "type": {
+          "const": "list"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "ordered": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/list_item"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "list_item": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": ["blocks"]
+        },
+        {
+          "required": ["inlines"]
+        }
+      ]
+    },
+    "table": {
+      "type": "object",
+      "required": ["type", "id", "rows"],
+      "properties": {
+        "type": {
+          "const": "table"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "header_rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/table_row"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "table_row": {
+      "type": "object",
+      "required": ["id", "cells"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/table_cell"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "table_cell": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        },
+        "colspan": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rowspan": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "figure": {
+      "type": "object",
+      "required": ["type", "id", "content"],
+      "properties": {
+        "type": {
+          "const": "figure"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "content": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/image_ref"
+            },
+            {
+              "type": "object",
+              "required": ["drawing"],
+              "properties": {
+                "drawing": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "caption": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "formula": {
+      "type": "object",
+      "required": ["type", "id", "mathml"],
+      "properties": {
+        "type": {
+          "const": "formula"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "mathml": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "note": {
+      "type": "object",
+      "required": ["type", "id", "blocks"],
+      "properties": {
+        "type": {
+          "const": "note"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "example": {
+      "type": "object",
+      "required": ["type", "id", "blocks"],
+      "properties": {
+        "type": {
+          "const": "example"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "definition": {
+      "type": "object",
+      "required": ["type", "id", "term", "blocks"],
+      "properties": {
+        "type": {
+          "const": "definition"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "term": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "verse_line": {
+      "type": "object",
+      "required": ["type", "id", "inlines"],
+      "properties": {
+        "type": {
+          "const": "verse_line"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "stanza": {
+      "type": "object",
+      "required": ["type", "id", "blocks"],
+      "properties": {
+        "type": {
+          "const": "stanza"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "text_block": {
+      "type": "object",
+      "required": ["type", "id", "inlines"],
+      "properties": {
+        "type": {
+          "const": "text_block"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "part": {
+      "type": "object",
+      "required": ["type", "id", "number"],
+      "properties": {
+        "type": {
+          "const": "part"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "group": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "construct": {
+      "type": "object",
+      "description": "Open block registry hook: a construct that is not in the kernel. `role` names the registry entry; `data` is its payload.",
+      "required": ["type", "id", "role"],
+      "properties": {
+        "type": {
+          "const": "construct"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "data": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "inline": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/span"
+        },
+        {
+          "$ref": "#/$defs/link"
+        },
+        {
+          "$ref": "#/$defs/xref"
+        },
+        {
+          "$ref": "#/$defs/note_ref"
+        },
+        {
+          "$ref": "#/$defs/ruby"
+        }
+      ]
+    },
+    "text": {
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "span": {
+      "type": "object",
+      "required": ["type", "role", "inlines"],
+      "properties": {
+        "type": {
+          "const": "span"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "link": {
+      "type": "object",
+      "required": ["type", "target", "inlines"],
+      "properties": {
+        "type": {
+          "const": "link"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inlines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "xref": {
+      "type": "object",
+      "required": ["type", "target"],
+      "properties": {
+        "type": {
+          "const": "xref"
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "note_ref": {
+      "type": "object",
+      "required": ["type", "annotation_id"],
+      "properties": {
+        "type": {
+          "const": "note_ref"
+        },
+        "annotation_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ruby": {
+      "type": "object",
+      "description": "Sugar for a lane annotation: base text plus an annotation (over lane).",
+      "required": ["type", "base", "annotation"],
+      "properties": {
+        "type": {
+          "const": "ruby"
+        },
+        "base": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        },
+        "annotation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/inline"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotation": {
+      "type": "object",
+      "required": ["id", "target", "kind"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/annotation_kind"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "headword": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/inline"
+              }
+            }
+          ]
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/inline"
+              }
+            },
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common.schema.json#/$defs/image_ref"
+            }
+          ]
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/inline"
+              }
+            }
+          ]
+        },
+        "layer": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "display_order": {
+          "type": "integer"
+        },
+        "contributor": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "target": {
+      "description": "Annotation target union covering the 8 CHAM target syntaxes: {N} marker range (char_range), @title/@full (node_ref), @verse:N:C-E / @position:N:C-E / @v:N (verse_range), @[text] / @N[text] (text_quote). Overlapping and nested ranges are allowed.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "{N}…{/N} marker range; offsets are zero-based on the marker-stripped merged block text.",
+          "required": ["type", "node", "start", "end"],
+          "properties": {
+            "type": {
+              "const": "char_range"
+            },
+            "node": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "marker_id": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "@title or @full node reference.",
+          "required": ["type", "target"],
+          "properties": {
+            "type": {
+              "const": "node_ref"
+            },
+            "target": {
+              "enum": ["title", "full"]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "@verse:N:C-E and @position:N:C-E (line/char/end) or @v:N (line + whole).",
+          "required": ["type", "line"],
+          "properties": {
+            "type": {
+              "const": "verse_range"
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "char": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "whole": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "@[text] or @N[text]: exact-match text quote, optionally scoped by verse_hint.",
+          "required": ["type", "quote"],
+          "properties": {
+            "type": {
+              "const": "text_quote"
+            },
+            "quote": {
+              "type": "string",
+              "minLength": 1
+            },
+            "verse_hint": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "annotation_layer": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "contributor": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "enum": ["annotator", "translator", "editor"]
+        },
+        "dynasty": {
+          "type": "string"
+        },
+        "era": {
+          "type": "string"
+        },
+        "era_year": {
+          "type": "string"
+        },
+        "iso": {
+          "type": "string"
+        },
+        "nature": {
+          "enum": ["annotation", "commentary", "translation", "exegesis", "notes"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "publication": {
+      "type": "object",
+      "required": ["title"],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "issn": {
+          "type": "string"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hierarchy": {
+          "$ref": "common.schema.json#/$defs/hierarchy_schema"
+        },
+        "volumes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/volume"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "volume": {
+      "type": "object",
+      "required": ["number"],
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "issue": {
+      "type": "object",
+      "properties": {
+        "pubid": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "number": {
+          "type": "string"
+        },
+        "cover": {
+          "type": "object"
+        },
+        "masthead": {
+          "type": "object"
+        },
+        "toc": {
+          "type": "object"
+        },
+        "page_range": {
+          "$ref": "common.schema.json#/$defs/index_range"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/publication_section"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "publication_section": {
+      "type": "object",
+      "required": ["kind", "title"],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "articles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/article"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "article": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "subtitle": {
+          "type": "string"
+        },
+        "kicker": {
+          "type": "string"
+        },
+        "byline": {
+          "type": "object"
+        },
+        "abstract": {
+          "type": "string"
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "doi": {
+          "type": "string"
+        },
+        "page_range": {
+          "$ref": "common.schema.json#/$defs/index_range"
+        },
+        "license": {
+          "type": "string"
+        },
+        "body": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

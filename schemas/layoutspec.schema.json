@@ -1,0 +1,397 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arrolio.org/schemas/layoutspec.schema.json",
+  "title": "Arrolio LayoutSpec v0",
+  "description": "The layout language: a typed, declarative, serializable description of how Content becomes pages. XSL-FO, CSS Paged Media and IDML are front ends that compile into this model; the engine never reads a foreign syntax.",
+  "type": "object",
+  "required": ["schema", "schema_version", "page_masters"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "arrolio.layoutspec"
+    },
+    "schema_version": {
+      "const": "0.1.0"
+    },
+    "page_masters": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/page_master"
+      }
+    },
+    "styles": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "common.schema.json#/$defs/style"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/rule"
+      }
+    },
+    "streams": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stream_spec"
+      }
+    },
+    "annotation_lanes": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/lane_spec"
+      }
+    },
+    "generated": {
+      "$ref": "#/$defs/generated"
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layer"
+      }
+    },
+    "hierarchy": {
+      "$ref": "common.schema.json#/$defs/hierarchy_schema"
+    },
+    "publication": {
+      "$ref": "#/$defs/publication_spec"
+    }
+  },
+  "$defs": {
+    "page_master": {
+      "type": "object",
+      "required": ["size", "margins", "regions"],
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/page_size"
+        },
+        "margins": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/length"
+            },
+            {
+              "$ref": "common.schema.json#/$defs/box_edges"
+            }
+          ]
+        },
+        "bleed": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/length"
+            },
+            {
+              "$ref": "common.schema.json#/$defs/box_edges"
+            }
+          ]
+        },
+        "regions": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/region_spec"
+          }
+        },
+        "columns": {
+          "$ref": "#/$defs/columns"
+        },
+        "character_grid": {
+          "$ref": "common.schema.json#/$defs/character_grid"
+        }
+      },
+      "additionalProperties": false
+    },
+    "page_size": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["A3", "A4", "A5", "A6", "letter", "legal", "tabloid"]
+        },
+        {
+          "$ref": "common.schema.json#/$defs/size"
+        }
+      ]
+    },
+    "region_spec": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "side": {
+          "enum": ["before", "after", "start", "end", "body", "footnote", "annotation", "header", "footer"]
+        },
+        "extent": {
+          "$ref": "common.schema.json#/$defs/length"
+        },
+        "margin": {
+          "$ref": "common.schema.json#/$defs/length"
+        },
+        "alignment": {
+          "enum": ["left", "right", "center", "top", "bottom", "start", "end", "justify"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "columns": {
+      "type": "object",
+      "required": ["count"],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "gap": {
+          "$ref": "common.schema.json#/$defs/length"
+        },
+        "width": {
+          "$ref": "common.schema.json#/$defs/length"
+        },
+        "rule": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "$ref": "common.schema.json#/$defs/length"
+            },
+            "color": {
+              "type": "string"
+            },
+            "style": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "selector": {
+      "type": "string",
+      "description": "Rule selector grammar: name (\":\" page-pseudo)* (\",\" name (\":\" page-pseudo)*)*, where name is a content role or node type and page-pseudo is first | left | right | nth(<integer>). Example: \"paragraph:first\", \"heading:nth(2)\", \"caption, note\".",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]*(:(?:first|left|right|nth\\([0-9]+\\)))*(?:[ \\t]*,[ \\t]*[A-Za-z][A-Za-z0-9_-]*(:(?:first|left|right|nth\\([0-9]+\\)))*)*$"
+    },
+    "rule": {
+      "type": "object",
+      "required": ["selector", "style"],
+      "properties": {
+        "selector": {
+          "$ref": "#/$defs/selector"
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false
+    },
+    "stream_spec": {
+      "type": "object",
+      "required": ["flow", "target"],
+      "properties": {
+        "flow": {
+          "type": "string",
+          "pattern": "^(body|footnote|float|annotation|running:[a-z][a-z0-9_-]*)$"
+        },
+        "target": {
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/name"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "common.schema.json#/$defs/name"
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "lane_spec": {
+      "type": "object",
+      "required": ["lane"],
+      "properties": {
+        "lane": {
+          "enum": ["over", "under", "inline_after", "margin", "marks", "interlinear", "marker", "side-line", "annotation"]
+        },
+        "size_ratio": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gap": {
+          "$ref": "common.schema.json#/$defs/length"
+        },
+        "orientation": {
+          "enum": ["upright", "rotated", "auto"]
+        },
+        "collision": {
+          "enum": ["stack", "shift", "overlap", "drop"]
+        },
+        "allow_break": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "generated": {
+      "type": "object",
+      "properties": {
+        "counters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "style": {
+                "type": "string"
+              },
+              "initial": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "string_set": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "selector"],
+            "properties": {
+              "name": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "selector": {
+                "$ref": "#/$defs/selector"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "selector"],
+            "properties": {
+              "name": {
+                "$ref": "common.schema.json#/$defs/name"
+              },
+              "selector": {
+                "$ref": "#/$defs/selector"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "bookmarks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["selector"],
+            "properties": {
+              "selector": {
+                "$ref": "#/$defs/selector"
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "index": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "layer": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "default": {
+          "type": "boolean"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "publication_spec": {
+      "type": "object",
+      "description": "Publication templates (magazine/academic article layouts, doc 14). The content-type taxonomy is configurable data.",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "issn": {
+          "type": "string"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "content_types": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "required": ["kind"],
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "page_template": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": true
+              }
+            ]
+          }
+        },
+        "templates": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "toc": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

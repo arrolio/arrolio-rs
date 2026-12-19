@@ -1,0 +1,89 @@
+{
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0",
+  "meta": { "id": "metanorma-sample", "title": "Metanorma sample", "lang": "en", "direction": "ltr" },
+  "body": [
+    {
+      "type": "section",
+      "id": "sec-1",
+      "level": 1,
+      "level_name": "clause",
+      "title": [{ "type": "text", "text": "Scope" }],
+      "blocks": [
+        {
+          "type": "para",
+          "id": "para-1",
+          "inlines": [
+            { "type": "text", "text": "This document defines the " },
+            { "type": "span", "role": "term", "inlines": [{ "type": "text", "text": "load cell" }] },
+            { "type": "text", "text": ", see " },
+            { "type": "xref", "target": "#4.1", "text": "4.1" },
+            { "type": "text", "text": "." },
+            { "type": "note_ref", "annotation_id": "ann-note-1" }
+          ]
+        },
+        {
+          "type": "list",
+          "id": "list-1",
+          "ordered": true,
+          "items": [
+            { "id": "li-1", "inlines": [{ "type": "text", "text": "First item" }] },
+            { "id": "li-2", "inlines": [{ "type": "text", "text": "Second item" }] }
+          ]
+        },
+        {
+          "type": "table",
+          "id": "table-1",
+          "header_rows": 1,
+          "rows": [
+            {
+              "id": "row-1",
+              "cells": [
+                { "id": "cell-1", "inlines": [{ "type": "text", "text": "Symbol" }] },
+                { "id": "cell-2", "inlines": [{ "type": "text", "text": "Unit" }] }
+              ]
+            },
+            {
+              "id": "row-2",
+              "cells": [
+                { "id": "cell-3", "inlines": [{ "type": "text", "text": "m" }] },
+                { "id": "cell-4", "inlines": [{ "type": "text", "text": "kg" }] }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "id": "figure-1",
+          "content": { "resource": "assets/fig1.svg", "alt": "A load cell" },
+          "caption": [{ "type": "text", "text": "Figure 1 — Load cell" }]
+        },
+        {
+          "type": "formula",
+          "id": "formula-1",
+          "mathml": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>m</mi></math>"
+        },
+        {
+          "type": "note",
+          "id": "note-1",
+          "blocks": [{ "type": "para", "id": "para-note-1", "inlines": [{ "type": "text", "text": "A note." }] }]
+        },
+        {
+          "type": "definition",
+          "id": "def-1",
+          "term": [{ "type": "text", "text": "load cell" }],
+          "blocks": [{ "type": "para", "id": "para-def-1", "inlines": [{ "type": "text", "text": "A transducer." }] }]
+        }
+      ]
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-note-1",
+      "target": { "type": "char_range", "node": "para-1", "start": 0, "end": 7 },
+      "kind": "meaning",
+      "payload": "This note is a footnote-style annotation."
+    }
+  ],
+  "annotation_layers": [{ "id": "layer-default", "title": "Default", "role": "editor", "nature": "notes" }]
+}

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arrolio.org/schemas/diagnostics.schema.json",
+  "title": "Arrolio diagnostics artifact v0",
+  "description": "The loss ledger artifact (diagnostics.json) and the shared Diagnostic definition. Every stage and front end emits typed diagnostics with stable codes from schemas/diagnostic-codes.json; an unsupported construct is never silently dropped.",
+  "type": "object",
+  "required": ["schema", "schema_version", "diagnostics"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "arrolio.diagnostics"
+    },
+    "schema_version": {
+      "const": "0.1.0"
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    }
+  },
+  "$defs": {
+    "diagnostic": {
+      "type": "object",
+      "required": ["code", "severity", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^ARO-[A-Z]+-[0-9]{3}$",
+          "description": "Stable diagnostic code from the registry in schemas/diagnostic-codes.json."
+        },
+        "severity": {
+          "enum": ["error", "warning", "info"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "stage": {
+                  "enum": ["content", "layoutspec", "engine", "psm", "pps", "renderer", "frontend-fo", "frontend-css"]
+                },
+                "node": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "page": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        }
+      }
+    }
+  }
+}

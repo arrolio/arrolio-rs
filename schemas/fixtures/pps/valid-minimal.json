@@ -1,0 +1,57 @@
+{
+  "schema": "arrolio.pps",
+  "schema_version": "0.1.0",
+  "page": { "number": 1, "page_master": "body" },
+  "ops": [
+    {
+      "op": "draw",
+      "body": {
+        "kind": "shape",
+        "shape": "rect",
+        "rect": { "x": 72, "y": 72, "width": 451.28, "height": 0.5 },
+        "style": { "color": "#000000" }
+      }
+    },
+    { "op": "begin_marked_content", "tag": "P", "mcid": 0, "struct_id": "struct-p" },
+    {
+      "op": "glyph_text",
+      "run": {
+        "font": "F1",
+        "glyphs": [72, 101],
+        "text": "He",
+        "advances": [7.3, 6.1],
+        "offsets": [{ "x": 0, "y": 0 }, { "x": 7.3, "y": 0 }],
+        "direction": "ltr",
+        "orientation": "upright",
+        "baseline": { "x": 72, "y": 84 },
+        "size": 11
+      }
+    },
+    { "op": "end_marked_content" },
+    {
+      "op": "begin_annotation",
+      "kind": "link",
+      "id": "ann-link-1",
+      "rect": { "x": 72, "y": 72, "width": 40, "height": 14 },
+      "struct_parent": 0,
+      "target": "https://example.org"
+    },
+    { "op": "end_annotation", "id": "ann-link-1" }
+  ],
+  "resources": {
+    "fonts": {
+      "F1": {
+        "name": "Times-Roman",
+        "program": "assets/times.ttf",
+        "widths": [500, 500],
+        "to_unicode": "assets/times.tounicode",
+        "subset": true,
+        "embedded": true
+      }
+    },
+    "images": {
+      "I1": { "format": "png", "ref": "assets/fig1.png", "width": 100, "height": 50 }
+    },
+    "colours": { "black": "#000000" }
+  }
+}

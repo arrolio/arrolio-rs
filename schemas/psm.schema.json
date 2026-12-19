@@ -1,0 +1,719 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arrolio.org/schemas/psm.schema.json",
+  "title": "Arrolio Paged Stream Model (PSM) v0",
+  "description": "The layout model (IR) between the layout engine and every renderer. Canonical geometry: points (1/72 in), origin top-left of the media box, x right, y down. Every coordinate is resolved; ids are stable and deterministic; serialization is canonical JSON with sorted keys.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "document",
+    "pages",
+    "streams",
+    "anchors",
+    "structure",
+    "annotations",
+    "diagnostics"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "arrolio.psm"
+    },
+    "schema_version": {
+      "const": "0.1.0"
+    },
+    "document": {
+      "$ref": "#/$defs/document_info"
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/page"
+      }
+    },
+    "streams": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stream"
+      }
+    },
+    "anchors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/anchor"
+      }
+    },
+    "structure": {
+      "$ref": "#/$defs/struct_node"
+    },
+    "annotations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/placed_annotation"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "diagnostics.schema.json#/$defs/diagnostic"
+      }
+    }
+  },
+  "$defs": {
+    "document_info": {
+      "type": "object",
+      "required": ["title", "lang", "direction"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string",
+          "minLength": 1
+        },
+        "direction": {
+          "$ref": "common.schema.json#/$defs/direction"
+        }
+      },
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "required": ["number", "page_master", "media_box", "regions"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page_master": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "media_box": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "crop_box": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "bleed_box": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "rotation": {
+          "enum": [0, 90, 180, 270]
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/region"
+          }
+        },
+        "character_grid": {
+          "$ref": "common.schema.json#/$defs/character_grid"
+        }
+      },
+      "additionalProperties": false
+    },
+    "region": {
+      "type": "object",
+      "required": ["name", "rect", "items"],
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/box"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "box": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text_block"
+        },
+        {
+          "$ref": "#/$defs/line"
+        },
+        {
+          "$ref": "#/$defs/text_run"
+        },
+        {
+          "$ref": "#/$defs/inline_box"
+        },
+        {
+          "$ref": "#/$defs/path_run"
+        },
+        {
+          "$ref": "#/$defs/image_run"
+        },
+        {
+          "$ref": "#/$defs/image"
+        },
+        {
+          "$ref": "#/$defs/path"
+        },
+        {
+          "$ref": "#/$defs/table"
+        },
+        {
+          "$ref": "#/$defs/group"
+        }
+      ]
+    },
+    "run": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/text_run"
+        },
+        {
+          "$ref": "#/$defs/inline_box"
+        },
+        {
+          "$ref": "#/$defs/path_run"
+        },
+        {
+          "$ref": "#/$defs/image_run"
+        }
+      ]
+    },
+    "text_block": {
+      "type": "object",
+      "description": "A composed block of lines. `role` is an open construct-registry name (paragraph, heading, list-item, ...).",
+      "required": ["type", "id", "rect", "lines"],
+      "properties": {
+        "type": {
+          "const": "text_block"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          }
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        },
+        "character_grid": {
+          "$ref": "common.schema.json#/$defs/character_grid"
+        }
+      },
+      "additionalProperties": false
+    },
+    "line": {
+      "type": "object",
+      "required": ["type", "id", "baseline", "size", "items"],
+      "properties": {
+        "type": {
+          "const": "line"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "baseline": {
+          "$ref": "common.schema.json#/$defs/point"
+        },
+        "size": {
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/run"
+          }
+        },
+        "align": {
+          "enum": ["left", "right", "center", "justify", "start", "end"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "text_run": {
+      "type": "object",
+      "description": "A glyph-level text run. `font` names a font resource; `advances` and `offsets` are resolved (points).",
+      "required": ["type", "id", "font", "size", "direction", "orientation"],
+      "properties": {
+        "type": {
+          "const": "text_run"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "font": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "size": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        },
+        "text": {
+          "type": "string"
+        },
+        "glyphs": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "advances": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "offsets": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/point"
+          }
+        },
+        "direction": {
+          "enum": ["ltr", "rtl", "ttb"]
+        },
+        "orientation": {
+          "enum": ["upright", "rotated"]
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        },
+        "decorations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/run_decoration"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": ["text"]
+        },
+        {
+          "required": ["glyphs"]
+        }
+      ]
+    },
+    "inline_box": {
+      "type": "object",
+      "required": ["type", "id", "rect"],
+      "properties": {
+        "type": {
+          "const": "inline_box"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/box"
+          }
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false
+    },
+    "path_run": {
+      "type": "object",
+      "required": ["type", "id", "path"],
+      "properties": {
+        "type": {
+          "const": "path_run"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/path_command"
+          }
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false
+    },
+    "image_run": {
+      "type": "object",
+      "required": ["type", "id", "rect", "image"],
+      "properties": {
+        "type": {
+          "const": "image_run"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "image": {
+          "$ref": "common.schema.json#/$defs/image_ref"
+        }
+      },
+      "additionalProperties": false
+    },
+    "image": {
+      "type": "object",
+      "required": ["type", "id", "rect", "image"],
+      "properties": {
+        "type": {
+          "const": "image"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "image": {
+          "$ref": "common.schema.json#/$defs/image_ref"
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false
+    },
+    "path": {
+      "type": "object",
+      "required": ["type", "id", "path"],
+      "properties": {
+        "type": {
+          "const": "path"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/path_command"
+          }
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false
+    },
+    "table": {
+      "type": "object",
+      "required": ["type", "id", "rect", "rows"],
+      "properties": {
+        "type": {
+          "const": "table"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/table_row"
+          }
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false
+    },
+    "table_row": {
+      "type": "object",
+      "required": ["id", "cells"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/table_cell"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "table_cell": {
+      "type": "object",
+      "required": ["id", "rect"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/box"
+          }
+        },
+        "colspan": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rowspan": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "group": {
+      "type": "object",
+      "required": ["type", "id", "rect", "children"],
+      "properties": {
+        "type": {
+          "const": "group"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/box"
+          }
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false
+    },
+    "stream": {
+      "type": "object",
+      "required": ["id", "flow", "fragments"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "flow": {
+          "type": "string",
+          "pattern": "^(body|footnote|float|annotation|running:[a-z][a-z0-9_-]*)$"
+        },
+        "source": {
+          "$ref": "common.schema.json#/$defs/content_ref"
+        },
+        "fragments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fragment"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "fragment": {
+      "type": "object",
+      "description": "The join between the stream axis and the page axis.",
+      "required": ["page", "region", "item_range", "break"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "region": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "item_range": {
+          "$ref": "common.schema.json#/$defs/index_range"
+        },
+        "break": {
+          "enum": ["page", "column", "region", "none"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "anchor": {
+      "type": "object",
+      "description": "Content range ↔ box/line/glyph range. Offsets are zero-based over marker-stripped text.",
+      "required": ["source", "page", "box", "kind"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "source": {
+          "type": "object",
+          "required": ["node", "offset_range"],
+          "properties": {
+            "node": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "offset_range": {
+              "$ref": "common.schema.json#/$defs/index_range"
+            }
+          },
+          "additionalProperties": false
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "box": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "glyph_range": {
+          "$ref": "common.schema.json#/$defs/index_range"
+        },
+        "kind": {
+          "enum": ["link", "ref", "annotation", "structure"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "struct_node": {
+      "type": "object",
+      "required": ["id", "role", "namespace", "children"],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "role": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "namespace": {
+          "enum": ["SSN_2_0", "SSN_1_7", "MATHML"]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/struct_node"
+              },
+              {
+                "$ref": "#/$defs/box_ref"
+              }
+            ]
+          }
+        },
+        "alt": {
+          "type": "string"
+        },
+        "actual_text": {
+          "type": "string"
+        },
+        "lang": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "box_ref": {
+      "type": "object",
+      "required": ["box"],
+      "properties": {
+        "box": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "placed_annotation": {
+      "type": "object",
+      "required": ["annotation", "kind", "anchor", "lane", "rect"],
+      "properties": {
+        "annotation": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/annotation_kind"
+        },
+        "layer": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "anchor": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "base_range": {
+          "$ref": "common.schema.json#/$defs/index_range"
+        },
+        "lane": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "orientation": {
+          "enum": ["upright", "rotated"]
+        },
+        "continuation": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "run_decoration": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["underline", "overline", "side-line", "emphasis-dot", "wavy"]
+        },
+        "side": {
+          "enum": ["left", "right", "top", "bottom", "under", "over", "start", "end"]
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

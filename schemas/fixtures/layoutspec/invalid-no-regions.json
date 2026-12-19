@@ -1,0 +1,10 @@
+{
+  "schema": "arrolio.layoutspec",
+  "schema_version": "0.1.0",
+  "page_masters": {
+    "body": {
+      "size": "A4",
+      "margins": 72
+    }
+  }
+}

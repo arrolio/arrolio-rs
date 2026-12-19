@@ -1,0 +1,113 @@
+{
+  "schema": "arrolio.psm",
+  "schema_version": "0.1.0",
+  "document": {
+    "id": "doc-minimal",
+    "title": "Minimal document",
+    "lang": "en",
+    "direction": "ltr"
+  },
+  "pages": [
+    {
+      "id": "page-1",
+      "number": 1,
+      "page_master": "body",
+      "media_box": { "x": 0, "y": 0, "width": 595.28, "height": 841.89 },
+      "crop_box": { "x": 0, "y": 0, "width": 595.28, "height": 841.89 },
+      "bleed_box": { "x": 0, "y": 0, "width": 595.28, "height": 841.89 },
+      "rotation": 0,
+      "regions": [
+        {
+          "name": "body",
+          "rect": { "x": 72, "y": 72, "width": 451.28, "height": 697.89 },
+          "items": [
+            {
+              "type": "text_block",
+              "id": "block-1",
+              "role": "paragraph",
+              "rect": { "x": 72, "y": 72, "width": 451.28, "height": 14 },
+              "lines": [
+                {
+                  "type": "line",
+                  "id": "line-1",
+                  "baseline": { "x": 72, "y": 84 },
+                  "size": { "width": 100, "height": 14 },
+                  "align": "left",
+                  "items": [
+                    {
+                      "type": "text_run",
+                      "id": "run-1",
+                      "font": "Times-Roman",
+                      "size": 11,
+                      "text": "Hello, World!",
+                      "advances": [3.5, 3.5],
+                      "offsets": [{ "x": 0, "y": 0 }],
+                      "direction": "ltr",
+                      "orientation": "upright",
+                      "decorations": [{ "kind": "wavy", "side": "under" }]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "character_grid": { "char_pitch": 11, "line_pitch": 18, "chars_per_line": 40, "lines_per_page": 30 }
+    }
+  ],
+  "streams": [
+    {
+      "id": "stream-body",
+      "flow": "body",
+      "source": { "node": "doc-minimal", "offset_range": [0, 13] },
+      "fragments": [
+        { "id": "frag-1", "page": 1, "region": "body", "item_range": [0, 1], "break": "none" }
+      ]
+    }
+  ],
+  "anchors": [
+    {
+      "id": "anchor-1",
+      "source": { "node": "block-1", "offset_range": [0, 13] },
+      "page": 1,
+      "box": "block-1",
+      "glyph_range": [0, 13],
+      "kind": "structure"
+    }
+  ],
+  "structure": {
+    "id": "struct-root",
+    "role": "Document",
+    "namespace": "SSN_2_0",
+    "children": [
+      {
+        "id": "struct-p",
+        "role": "P",
+        "namespace": "SSN_2_0",
+        "children": [{ "box": "block-1" }]
+      }
+    ]
+  },
+  "annotations": [
+    {
+      "annotation": "ann-1",
+      "kind": "pron",
+      "layer": "layer-main",
+      "anchor": "anchor-1",
+      "base_range": [0, 2],
+      "lane": "over",
+      "rect": { "x": 72, "y": 60, "width": 20, "height": 10 },
+      "orientation": "upright",
+      "continuation": false
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "ARO-ENGINE-003",
+      "severity": "warning",
+      "message": "Keep constraint relaxed to make progress.",
+      "source": { "stage": "engine", "page": 1 }
+    }
+  ]
+}

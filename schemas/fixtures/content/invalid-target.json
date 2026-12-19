@@ -1,0 +1,15 @@
+{
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0",
+  "meta": { "id": "invalid-target", "title": "Invalid annotation target", "lang": "en" },
+  "body": [
+    { "type": "para", "id": "para-1", "inlines": [{ "type": "text", "text": "Some text" }] }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "target": { "type": "marker", "markerId": 1 },
+      "kind": "pron"
+    }
+  ]
+}

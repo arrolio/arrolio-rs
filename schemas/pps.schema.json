@@ -1,0 +1,362 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arrolio.org/schemas/pps.schema.json",
+  "title": "Arrolio Page Presentation Stream (PPS) v0",
+  "description": "The rendering model: the ordered operations that draw one PSM page. A PPS is a pure function of the PSM page — no measurement, no line breaking, no layout decisions. eikogram is the drawing kernel; GlyphText adds glyph-level text; marked content and annotation ops are first-class.",
+  "type": "object",
+  "required": ["schema", "schema_version", "page", "ops", "resources"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "arrolio.pps"
+    },
+    "schema_version": {
+      "const": "0.1.0"
+    },
+    "page": {
+      "$ref": "#/$defs/page_ref"
+    },
+    "ops": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/op"
+      }
+    },
+    "resources": {
+      "$ref": "#/$defs/resources"
+    }
+  },
+  "$defs": {
+    "page_ref": {
+      "type": "object",
+      "required": ["number"],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page_master": {
+          "$ref": "common.schema.json#/$defs/name"
+        }
+      },
+      "additionalProperties": false
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "fonts": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/font_resource"
+          }
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/image_resource"
+          }
+        },
+        "colours": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "font_resource": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "program": {
+          "type": "string",
+          "description": "Reference to the font program (file path, asset id, or embedded resource)."
+        },
+        "cid": {
+          "type": "string"
+        },
+        "widths": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "to_unicode": {
+          "type": "string"
+        },
+        "subset": {
+          "type": "boolean"
+        },
+        "embedded": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "image_resource": {
+      "type": "object",
+      "required": ["format", "ref"],
+      "properties": {
+        "format": {
+          "enum": ["png", "jpeg", "jpeg2000", "svg"]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "op": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/draw_op"
+        },
+        {
+          "$ref": "#/$defs/glyph_text_op"
+        },
+        {
+          "$ref": "#/$defs/begin_marked_content_op"
+        },
+        {
+          "$ref": "#/$defs/end_marked_content_op"
+        },
+        {
+          "$ref": "#/$defs/begin_annotation_op"
+        },
+        {
+          "$ref": "#/$defs/end_annotation_op"
+        }
+      ]
+    },
+    "draw_op": {
+      "type": "object",
+      "required": ["op", "body"],
+      "properties": {
+        "op": {
+          "const": "draw"
+        },
+        "body": {
+          "$ref": "#/$defs/draw_body"
+        }
+      },
+      "additionalProperties": false
+    },
+    "draw_body": {
+      "description": "eikogram DrawBody: Shape | Path | Image (raster).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "shape", "rect"],
+          "properties": {
+            "kind": {
+              "const": "shape"
+            },
+            "shape": {
+              "enum": ["rect", "ellipse", "polygon", "line"]
+            },
+            "rect": {
+              "$ref": "common.schema.json#/$defs/rect"
+            },
+            "style": {
+              "$ref": "common.schema.json#/$defs/style"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "path"],
+          "properties": {
+            "kind": {
+              "const": "path"
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "$ref": "common.schema.json#/$defs/path_command"
+              }
+            },
+            "style": {
+              "$ref": "common.schema.json#/$defs/style"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "image", "rect"],
+          "properties": {
+            "kind": {
+              "const": "image"
+            },
+            "image": {
+              "type": "string",
+              "minLength": 1
+            },
+            "rect": {
+              "$ref": "common.schema.json#/$defs/rect"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "glyph_run": {
+      "type": "object",
+      "description": "Glyph-level text run: font resource ref, glyph ids and/or text, per-glyph advances and offsets, direction, orientation, baseline.",
+      "required": ["font", "advances", "direction", "orientation", "baseline"],
+      "properties": {
+        "font": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "glyphs": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "advances": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "offsets": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/point"
+          }
+        },
+        "direction": {
+          "enum": ["ltr", "rtl", "ttb"]
+        },
+        "orientation": {
+          "enum": ["upright", "rotated"]
+        },
+        "baseline": {
+          "$ref": "common.schema.json#/$defs/point"
+        },
+        "size": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": ["glyphs"]
+        },
+        {
+          "required": ["text"]
+        }
+      ]
+    },
+    "glyph_text_op": {
+      "type": "object",
+      "required": ["op", "run"],
+      "properties": {
+        "op": {
+          "const": "glyph_text"
+        },
+        "run": {
+          "$ref": "#/$defs/glyph_run"
+        }
+      },
+      "additionalProperties": false
+    },
+    "begin_marked_content_op": {
+      "type": "object",
+      "required": ["op", "tag", "mcid", "struct_id"],
+      "properties": {
+        "op": {
+          "const": "begin_marked_content"
+        },
+        "tag": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "mcid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "struct_id": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "end_marked_content_op": {
+      "type": "object",
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "const": "end_marked_content"
+        }
+      },
+      "additionalProperties": false
+    },
+    "begin_annotation_op": {
+      "type": "object",
+      "required": ["op", "kind"],
+      "properties": {
+        "op": {
+          "const": "begin_annotation"
+        },
+        "kind": {
+          "enum": ["link", "field"]
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "struct_parent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "target": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "end_annotation_op": {
+      "type": "object",
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "const": "end_annotation"
+        },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

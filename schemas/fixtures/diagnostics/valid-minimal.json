@@ -1,0 +1,18 @@
+{
+  "schema": "arrolio.diagnostics",
+  "schema_version": "0.1.0",
+  "diagnostics": [
+    {
+      "code": "ARO-ENGINE-003",
+      "severity": "warning",
+      "message": "Keep constraint relaxed to make progress.",
+      "source": { "stage": "engine", "page": 1 }
+    },
+    {
+      "code": "ARO-FO-002",
+      "severity": "warning",
+      "message": "Unsupported XSL-FO property: axf:some-prop",
+      "source": "flavors/oiml/fo/body.xml"
+    }
+  ]
+}

@@ -1,0 +1,307 @@
+//! Shared value types: canonical geometry, lengths, hierarchy, style vocabulary.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub type Id = String;
+
+/// Canonical geometry: points (1/72 in), origin top-left, x right, y down.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Size {
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LengthUnit {
+    Pt,
+    Mm,
+    Cm,
+    In,
+    Pc,
+    Em,
+    Rem,
+    #[serde(rename = "%")]
+    Percent,
+}
+
+/// A layout length: bare numbers are points; an object carries an explicit unit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Length {
+    Integer(i64),
+    Float(f64),
+    WithUnit { value: f64, unit: LengthUnit },
+}
+
+impl Length {
+    /// The length in points when it is directly expressible in points.
+    pub fn as_pt(&self) -> Option<f64> {
+        match self {
+            Length::Integer(v) => Some(*v as f64),
+            Length::Float(v) => Some(*v),
+            Length::WithUnit { value, unit } => match unit {
+                LengthUnit::Pt => Some(*value),
+                _ => None,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct BoxEdges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<Length>,
+}
+
+/// Half-open `[start, end)` index range.
+pub type IndexRange = [u32; 2];
+
+pub type CoordinatePair = [f64; 2];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PathOp {
+    M,
+    L,
+    C,
+    Q,
+    Z,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PathCommand {
+    pub op: PathOp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points: Option<Vec<CoordinatePair>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WritingMode {
+    LrTb,
+    RlTb,
+    TbRl,
+    TbLr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Ltr,
+    Rtl,
+}
+
+/// 字格/行格 — character grid pitch and counts.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CharacterGrid {
+    pub char_pitch: f64,
+    pub line_pitch: f64,
+    pub chars_per_line: u32,
+    pub lines_per_page: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Numbering {
+    Text(String),
+    Structured(serde_json::Map<String, Value>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HierarchyLevel {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbering: Option<Numbering>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suffix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toc: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_template: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+}
+
+/// Configurable text hierarchy. Never hard-code a level list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HierarchySchema {
+    pub levels: Vec<HierarchyLevel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FontWeight {
+    Number(f64),
+    Name(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FontStyle {
+    Normal,
+    Italic,
+    Oblique,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Alignment {
+    Left,
+    Right,
+    Center,
+    Justify,
+    Start,
+    End,
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DecorationKind {
+    Underline,
+    Overline,
+    SideLine,
+    EmphasisDot,
+    Wavy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Indent {
+    Length(Length),
+    Structured(serde_json::Map<String, Value>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Space {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Length>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BreakValue {
+    Auto,
+    Page,
+    Column,
+    Region,
+    Avoid,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Breaks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<BreakValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<BreakValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside: Option<BreakValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Keep {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with_next: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub together: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widows: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orphans: Option<u32>,
+}
+
+/// Typographic/decorative style. The vocabulary is open: construct registries
+/// add properties without a schema edit (`extra` captures them).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Style {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leading: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<FontWeight>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_style: Option<FontStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<Alignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoration: Option<DecorationKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_mode: Option<WritingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indent: Option<Indent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<Space>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breaks: Option<Breaks>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<Keep>,
+    #[serde(flatten, default)]
+    pub extra: serde_json::Map<String, Value>,
+}
+
+/// Reference back to the Content model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ContentRef {
+    Id(String),
+    Node {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset_range: Option<IndexRange>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageRef {
+    pub resource: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+}
