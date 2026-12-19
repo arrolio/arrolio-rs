@@ -51,6 +51,7 @@ pub mod numerals;
 pub mod pps;
 pub mod psm;
 pub mod publication;
+pub mod publication_layout;
 pub mod registry;
 pub mod render_html;
 pub mod render_pdf;
@@ -84,6 +85,7 @@ pub use numerals::chinese_numeral;
 pub use pps::{lower_psm, lower_psm_with_diagnostics, PagePresentation};
 pub use psm::{validate_psm, LayoutDocument};
 pub use publication::{validate_publication, ContentType, ContentTypeRegistry};
+pub use publication_layout::{PageLayout, PageTemplate, PublicationLayout, TocOptions};
 pub use registry::{
     AnnotationKindRegistry, BoxRoleRegistry, HandlerRegistry, LaneKindSpec, LaneRegistry,
     LayoutHandler, LayoutHandlerRegistry,

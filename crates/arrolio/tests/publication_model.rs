@@ -168,6 +168,8 @@ fn configured_taxonomy_accepts_custom_kind_and_rejects_undeclared() {
                 toc: Some(true),
                 aliases: Some(vec!["pod".to_string()]),
                 page_template: Some("column".to_string()),
+                columns: Some(2),
+                spans: Some(vec!["title".to_string(), "abstract".to_string()]),
                 extra: serde_json::Map::new(),
             },
             ContentTypeSpec::Name("newsletter".to_string()),

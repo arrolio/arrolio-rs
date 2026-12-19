@@ -52,7 +52,28 @@
   "publication": {
     "title": "Example Bulletin",
     "languages": ["en", "fr"],
-    "content_types": ["article", { "kind": "column", "page_template": "column" }],
-    "templates": { "article": { "page_master": "body" } }
+    "content_types": [
+      "article",
+      {
+        "kind": "column",
+        "page_template": "column",
+        "columns": 2,
+        "spans": ["title", "abstract"]
+      }
+    ],
+    "templates": {
+      "article": {
+        "layout": "article",
+        "columns": 2,
+        "column_rule": true,
+        "column_gap": "1.5em",
+        "drop_cap": true,
+        "spans": ["title", "abstract"]
+      },
+      "column": { "layout": "article", "columns": 2, "column_rule": true },
+      "cover": { "layout": "cover" },
+      "toc": { "layout": "toc", "leaders": true }
+    },
+    "toc": { "depth": 2, "leaders": true, "title": "Contents" }
   }
 }

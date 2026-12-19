@@ -392,7 +392,24 @@
                     }
                   },
                   "page_template": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Page-template name selected for articles of this content type."
+                  },
+                  "template": {
+                    "type": "string",
+                    "description": "Alias for page_template on input."
+                  },
+                  "columns": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Default body column count for articles of this content type."
+                  },
+                  "spans": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Article elements that span all columns for this content type."
                   }
                 },
                 "additionalProperties": true
@@ -402,11 +419,81 @@
         },
         "templates": {
           "type": "object",
-          "additionalProperties": true
+          "description": "Page-template definitions keyed by template name (or content-type kind); the reserved keys cover, masthead, toc and section-divider are issue furniture when their layout is a furniture layout.",
+          "additionalProperties": {
+            "$ref": "#/$defs/publication_page_template"
+          }
         },
         "toc": {
           "type": "object",
+          "description": "Table-of-contents options (depth, leaders, title, group ordering hints).",
+          "properties": {
+            "depth": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "leaders": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object"
+                  }
+                ]
+              }
+            }
+          },
           "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "publication_page_template": {
+      "type": "object",
+      "description": "A publication page-template definition. Unspecified fields inherit the built-in template for the layout.",
+      "properties": {
+        "layout": {
+          "enum": ["article", "cover", "masthead", "toc", "section-divider"]
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column_rule": {
+          "type": "boolean"
+        },
+        "column_gap": {
+          "type": "string"
+        },
+        "drop_cap": {
+          "type": "boolean"
+        },
+        "affiliations": {
+          "type": "boolean"
+        },
+        "running_head": {
+          "type": "boolean"
+        },
+        "folios": {
+          "type": "boolean"
+        },
+        "leaders": {
+          "type": "boolean"
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": true
