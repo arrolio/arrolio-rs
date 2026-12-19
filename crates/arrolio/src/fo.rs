@@ -447,6 +447,7 @@ impl Context {
                 side_line: style.side_line.clone(),
                 baseline_shift: None,
                 href: None,
+                direction: None,
             };
             self.flowables.push(TextFlowable::new(vec![run], style));
         }

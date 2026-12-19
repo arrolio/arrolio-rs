@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (UAX #14 line breaking, CJK/kinsoku, UAX #9 bidi)
+
+- `textlayout::break_opportunities` now derives soft breaks from
+  UAX #14 (`unicode-linebreak`) over the concatenated run text with
+  char→(run, offset) mapping; CJK ideographs break between each other
+  and kinsoku prohibitions come from UAX #14 classes; Knuth-Plass splits
+  word pieces at UAX #14 cuts (plus overfull forced-break demerit fix).
+- `text_direction`: `base_direction` (P2/P3), `paragraph_levels`,
+  `visual_order`; new `textlayout::bidi` resolving paragraph base
+  direction, splitting placed runs at level boundaries, visual run
+  ordering (L1/L2) and `ParagraphRun.direction`; `greedy_layout_with_direction`
+  / `knuth_plass_layout_with_direction`.
+- Direction flows to PSM `TextRun.direction`; PDF renderer reverses
+  glyph order and advances for Rtl runs.
+- Dependencies: `unicode-linebreak` 0.1, `unicode-bidi` 0.3.
+- 13 tests in `tests/text_engine.rs`; full suite at 609 tests.
+
 ### Added — 2026-12-20 (arrolio CLI, library facade, JSON artifacts)
 
 - `arrolio` binary (`src/bin/arrolio.rs`, std-only arg parsing):

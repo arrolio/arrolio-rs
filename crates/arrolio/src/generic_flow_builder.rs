@@ -616,6 +616,7 @@ impl BuildContext<'_> {
                 BaselineShift::Sup => Some(LayoutBaselineShift::Sup),
             },
             href: run.href.clone(),
+            direction: None,
         }
     }
 
@@ -1216,6 +1217,7 @@ fn paragraph_run_with_definition(text: &str, definition: &Definition) -> Paragra
         side_line: definition.side_line.clone(),
         baseline_shift: None,
         href: None,
+        direction: None,
     }
 }
 

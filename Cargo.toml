@@ -23,6 +23,8 @@ parsanol = "1.8.17"
 ttf-parser = "0.25"
 png = "0.18"
 flate2 = "1"
+unicode-bidi = "0.3.18"
+unicode-linebreak = "0.1.5"
 yeptris = { version = "0.6.113", features = ["vendored"] }
 
 [profile.release]

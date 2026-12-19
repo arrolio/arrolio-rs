@@ -27,6 +27,8 @@ parsanol = { workspace = true }
 ttf-parser = { workspace = true }
 png = { workspace = true }
 flate2 = { workspace = true }
+unicode-bidi = { workspace = true }
+unicode-linebreak = { workspace = true }
 yeptris = { workspace = true }
 
 [dev-dependencies]

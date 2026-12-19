@@ -7,7 +7,7 @@
 //! The breaker minimizes total demerits over an active-node dynamic
 //! program and returns the same `Line` shape as `greedy_layout`.
 
-use super::{measurer_for, BaselineShift, Line, ParagraphRun, PlacedRun};
+use super::{measurer_for, BaselineShift, Line, ParagraphRun, PlacedRun, RunDirection};
 use crate::common::Alignment;
 use crate::fontmetrics::GlyphMeasurer;
 
@@ -115,6 +115,7 @@ impl Signature {
             side_line: self.side_line,
             baseline_shift: self.baseline_shift,
             href: self.href,
+            direction: None,
         }
     }
 }
@@ -150,10 +151,22 @@ pub fn knuth_plass_layout(
     width: f64,
     align: Alignment,
 ) -> Vec<Line> {
+    knuth_plass_layout_with_direction(runs, measurer, width, align, None)
+}
+
+/// Like [`knuth_plass_layout`], with an optional explicit paragraph base
+/// direction overriding UAX #9 first-strong-character detection.
+pub fn knuth_plass_layout_with_direction(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    width: f64,
+    align: Alignment,
+    direction: Option<RunDirection>,
+) -> Vec<Line> {
     let items = build_items(runs, measurer);
     let line_widths = [width];
     let breaker = Breaker::new(&items, &line_widths, runs, align);
-    breaker.layout()
+    super::bidi::reorder_lines(breaker.layout(), runs, measurer, direction)
 }
 
 fn measure(measurer: &GlyphMeasurer, text: &str, run: &ParagraphRun) -> f64 {
@@ -301,14 +314,54 @@ fn build_word_items(
                 items,
             );
         } else if !piece.text.is_empty() {
-            let width = measure(run_measurer, &piece.text, run);
-            items.push(Item::Box {
-                width,
+            push_word_boxes(
+                run,
                 run_index,
-                char_offset: piece.offset,
-                char_length: piece.text.chars().count(),
+                run_measurer,
+                &piece.text,
+                piece.offset,
+                items,
+            );
+        }
+    }
+}
+
+/// Splits a word piece at UAX #14 break opportunities (between CJK
+/// ideographs, after certain punctuation) into boxes separated by
+/// zero-width penalties, so the optimal breaker can break there while
+/// kinsoku prohibitions encoded by UAX #14 stay intact.
+fn push_word_boxes(
+    run: &ParagraphRun,
+    run_index: usize,
+    run_measurer: &GlyphMeasurer,
+    text: &str,
+    offset: usize,
+    items: &mut Vec<Item>,
+) {
+    let chars: Vec<char> = text.chars().collect();
+    let mut start = 0usize;
+    let mut cuts = super::uax14_break_cuts(text);
+    cuts.push(chars.len());
+    for cut in cuts {
+        if cut <= start || cut > chars.len() {
+            continue;
+        }
+        let segment: String = chars[start..cut].iter().collect();
+        let width = measure(run_measurer, &segment, run);
+        items.push(Item::Box {
+            width,
+            run_index,
+            char_offset: offset + start,
+            char_length: cut - start,
+        });
+        if cut < chars.len() {
+            items.push(Item::Penalty {
+                width: 0.0,
+                penalty: 0.0,
+                flagged: false,
             });
         }
+        start = cut;
     }
 }
 
@@ -569,11 +622,16 @@ impl<'a> Breaker<'a> {
         if !is_forced && (ratio > stretch_limit || ratio < -1.0) {
             return None;
         }
+        // A forced break on an overfull line keeps its overfull penalty even
+        // when the adjustment ratio is negative infinity (no shrinkable
+        // glue, e.g. an unbroken CJK run); otherwise it would be mistaken
+        // for a perfectly fitting line.
+        let overfull = is_forced && ratio < -1.0;
         if ratio.is_infinite() {
             ratio = 0.0;
         }
         let mut demerits = self.demerits_for(ratio, break_pos);
-        if is_forced && ratio < -1.0 {
+        if overfull {
             demerits += OVERFULL_FORCED_PENALTY;
         }
         let total = node.total_demerits + demerits;

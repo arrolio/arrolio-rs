@@ -4,7 +4,10 @@
 use crate::common::Alignment;
 use crate::fontmetrics::GlyphMeasurer;
 
+mod bidi;
 pub mod knuth_plass;
+
+pub use bidi::RunDirection;
 
 /// Vertical baseline shift of a laid-out run (Ruby layout
 /// `InlineRun#baseline_shift`: `:sub`, `:sup`, or `nil`).
@@ -35,6 +38,12 @@ pub struct ParagraphRun {
     pub side_line: Option<String>,
     pub baseline_shift: Option<BaselineShift>,
     pub href: Option<String>,
+    /// Resolved inline direction of the run. `None` on input means the
+    /// direction is resolved by the UAX #9 bidi pass; layout sets
+    /// `Some(Ltr)`/`Some(Rtl)` on every placed run. A run carrying `Some`
+    /// on input also supplies the paragraph base direction when no
+    /// explicit direction argument is given.
+    pub direction: Option<RunDirection>,
 }
 
 impl ParagraphRun {
@@ -54,6 +63,7 @@ impl ParagraphRun {
             side_line: None,
             baseline_shift: None,
             href: None,
+            direction: None,
         }
     }
 }
@@ -142,59 +152,112 @@ fn char_width(
     measurer.width_of_run(&character.to_string(), font_size, character_spacing, 0.0)
 }
 
-/// All candidate break positions in the run sequence.
+/// UAX #14 line-break opportunities in `text` as character offsets of the
+/// first character after each allowed break. Mandatory breaks (newline)
+/// and the end-of-text break are excluded: callers represent those
+/// explicitly.
+pub(crate) fn uax14_break_cuts(text: &str) -> Vec<usize> {
+    let char_starts: Vec<usize> = text.char_indices().map(|(index, _)| index).collect();
+    let char_count = char_starts.len();
+    let mut cuts: Vec<usize> = Vec::new();
+    for (byte_index, opportunity) in unicode_linebreak::linebreaks(text) {
+        if opportunity != unicode_linebreak::BreakOpportunity::Allowed
+            || byte_index == 0
+            || byte_index >= text.len()
+        {
+            continue;
+        }
+        let cut = char_starts.partition_point(|&start| start < byte_index);
+        if cut == 0 || cut >= char_count {
+            continue;
+        }
+        if cuts.last().copied() != Some(cut) {
+            cuts.push(cut);
+        }
+    }
+    cuts
+}
+
+/// All candidate break positions in the run sequence, following Unicode
+/// UAX #14 (CJK ideographs break between each other; kinsoku opening and
+/// closing punctuation stays attached) plus explicit forced breaks at
+/// newlines. Hyphenation is limited to the explicit break opportunities
+/// encoded in the text (U+00AD soft hyphen, hyphen/em-dash breaks from
+/// UAX #14); dictionary-driven hyphenation is not enabled by default.
 pub fn break_opportunities(
     runs: &[ParagraphRun],
     measurer: &GlyphMeasurer,
 ) -> Vec<BreakOpportunity> {
     let font_size = runs.first().map(|run| run.font_size).unwrap_or(12.0);
-    let mut opportunities = vec![BreakOpportunity {
+    let mut text = String::new();
+    let mut chars: Vec<char> = Vec::new();
+    let mut owners: Vec<(usize, usize)> = Vec::new();
+    for (run_index, run) in runs.iter().enumerate() {
+        for (char_offset, character) in run.text.chars().enumerate() {
+            text.push(character);
+            chars.push(character);
+            owners.push((run_index, char_offset));
+        }
+    }
+    // `width_before[i]` is the cumulative width of characters with global
+    // index `< i`. Newlines and zero width spaces contribute no width,
+    // matching the legacy breaker.
+    let mut width_before = Vec::with_capacity(chars.len() + 1);
+    width_before.push(0.0);
+    let mut cumulative = 0.0;
+    for (global_index, &character) in chars.iter().enumerate() {
+        let spacing = owners
+            .get(global_index)
+            .and_then(|(run_index, _)| runs.get(*run_index))
+            .map(|run| run.character_spacing)
+            .unwrap_or(0.0);
+        if character != '\n' && character != '\u{200b}' {
+            cumulative += char_width(measurer, character, font_size, spacing);
+        }
+        width_before.push(cumulative);
+    }
+
+    let mut pending: Vec<(usize, u8, BreakOpportunity)> = Vec::new();
+    for cut in uax14_break_cuts(&text) {
+        if let Some(&(run_index, char_offset)) = owners.get(cut) {
+            pending.push((
+                cut,
+                0,
+                BreakOpportunity {
+                    run_index,
+                    char_offset,
+                    width_before: width_before[cut],
+                    kind: BreakKind::Soft,
+                },
+            ));
+        }
+    }
+    for (global_index, &character) in chars.iter().enumerate() {
+        if character == '\n' {
+            if let Some(&(run_index, char_offset)) = owners.get(global_index) {
+                pending.push((
+                    global_index,
+                    1,
+                    BreakOpportunity {
+                        run_index,
+                        char_offset,
+                        width_before: width_before[global_index],
+                        kind: BreakKind::Forced,
+                    },
+                ));
+            }
+        }
+    }
+    pending.sort_by_key(|(position, priority, _)| (*position, *priority));
+
+    let mut opportunities = Vec::with_capacity(pending.len() + 2);
+    opportunities.push(BreakOpportunity {
         run_index: 0,
         char_offset: 0,
         width_before: 0.0,
         kind: BreakKind::Start,
-    }];
-    let mut cumulative = 0.0;
-    for (run_index, run) in runs.iter().enumerate() {
-        let chars: Vec<char> = run.text.chars().collect();
-        let mut index = 0;
-        while index < chars.len() {
-            let character = chars[index];
-            if character == '\n' {
-                opportunities.push(BreakOpportunity {
-                    run_index,
-                    char_offset: index,
-                    width_before: cumulative,
-                    kind: BreakKind::Forced,
-                });
-                index += 1;
-                continue;
-            }
-            if character == ' ' || matches!(character, '-' | '\u{2014}' | '\u{00ad}') {
-                cumulative += char_width(measurer, character, font_size, run.character_spacing);
-                opportunities.push(BreakOpportunity {
-                    run_index,
-                    char_offset: index + 1,
-                    width_before: cumulative,
-                    kind: BreakKind::Soft,
-                });
-                index += 1;
-                continue;
-            }
-            if character == '\u{200b}' {
-                opportunities.push(BreakOpportunity {
-                    run_index,
-                    char_offset: index,
-                    width_before: cumulative,
-                    kind: BreakKind::Soft,
-                });
-                index += 1;
-                continue;
-            }
-            cumulative += char_width(measurer, character, font_size, run.character_spacing);
-            index += 1;
-        }
-    }
+    });
+    opportunities.extend(pending.into_iter().map(|(_, _, opportunity)| opportunity));
     opportunities.push(BreakOpportunity {
         run_index: runs.len(),
         char_offset: 0,
@@ -210,6 +273,18 @@ pub fn greedy_layout(
     measurer: &GlyphMeasurer,
     width: f64,
     align: Alignment,
+) -> Vec<Line> {
+    greedy_layout_with_direction(runs, measurer, width, align, None)
+}
+
+/// Like [`greedy_layout`], with an optional explicit paragraph base
+/// direction overriding UAX #9 first-strong-character detection.
+pub fn greedy_layout_with_direction(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    width: f64,
+    align: Alignment,
+    direction: Option<RunDirection>,
 ) -> Vec<Line> {
     let mut opportunities = break_opportunities(runs, measurer);
     if opportunities.len() <= 1 {
@@ -284,7 +359,7 @@ pub fn greedy_layout(
             );
         }
     }
-    lines
+    bidi::reorder_lines(lines, runs, measurer, direction)
 }
 
 #[allow(clippy::too_many_arguments)]
