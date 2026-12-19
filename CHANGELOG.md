@@ -4,6 +4,17 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (SVG vertical/rotated text rendering, design #17/#24)
+
+- `render_svg`: non-horizontal glyph runs (`ttb` upright, `Rotated`)
+  emit one `<text>` per run with `transform="translate(x y) rotate(±90)"`
+  derived from the PDF text-matrix frame converted to y-down SVG; glyph
+  advances via `x`/`y` position lists, per-glyph offsets inverse-rotated
+  into the run frame, uniform offsets folded into the translation;
+  horizontal output unchanged.
+- 7 tests in `tests/svg_vertical_text.rs`; full suite at 798 passed,
+  1 ignored.
+
 ### Added — 2026-12-20 (CJK inter-character justification, design #15/#21/#13)
 
 - Engine PSM emission (`to_psm_block`, `to_psm_vertical_block`):
