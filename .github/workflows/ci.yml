@@ -131,7 +131,7 @@ jobs:
         rust: [stable]
         include:
           - os: ubuntu-22.04
-            rust: "1.86"
+            rust: "1.88"
           - os: ubuntu-22.04
             rust: beta
             continue-on-error: true
