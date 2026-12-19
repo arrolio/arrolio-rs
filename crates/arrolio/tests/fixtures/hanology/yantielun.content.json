@@ -1,0 +1,341 @@
+{
+  "annotation_layers": [
+    {
+      "contributor": "C300",
+      "id": "yantielun-notes",
+      "nature": "annotation",
+      "role": "annotator",
+      "title": "注釋"
+    },
+    {
+      "contributor": "W010",
+      "dynasty": "西漢",
+      "id": "wenxue",
+      "nature": "commentary",
+      "role": "annotator",
+      "title": "文學"
+    },
+    {
+      "contributor": "D010",
+      "dynasty": "西漢",
+      "id": "dafu",
+      "nature": "commentary",
+      "role": "annotator",
+      "title": "大夫"
+    }
+  ],
+  "annotations": [
+    {
+      "contributor": "C300",
+      "display_order": 1,
+      "headword": "鹽鐵",
+      "id": "ann-1",
+      "kind": "pron",
+      "layer": "yantielun-notes",
+      "order": 1,
+      "params": {
+        "lang": "cmn",
+        "type": "pinyin"
+      },
+      "target": {
+        "end": 6,
+        "marker_id": 2,
+        "node": "tb-0",
+        "start": 4,
+        "type": "char_range"
+      },
+      "value": "yán tiě"
+    },
+    {
+      "contributor": "C300",
+      "display_order": 5,
+      "headword": "先王",
+      "id": "ann-2",
+      "kind": "meaning",
+      "layer": "yantielun-notes",
+      "order": 2,
+      "target": {
+        "end": 12,
+        "marker_id": 4,
+        "node": "tb-1",
+        "start": 10,
+        "type": "char_range"
+      },
+      "value": "古聖先王之道"
+    },
+    {
+      "contributor": "C300",
+      "display_order": 5,
+      "headword": "邊用",
+      "id": "ann-3",
+      "kind": "meaning",
+      "layer": "yantielun-notes",
+      "order": 3,
+      "target": {
+        "end": 6,
+        "marker_id": 6,
+        "node": "tb-2",
+        "start": 4,
+        "type": "char_range"
+      },
+      "value": "邊境用度"
+    },
+    {
+      "contributor": "C300",
+      "display_order": 8,
+      "headword": "本議",
+      "id": "ann-4",
+      "kind": "commentary",
+      "layer": "yantielun-notes",
+      "order": 4,
+      "target": {
+        "target": "title",
+        "type": "node_ref"
+      },
+      "value": "《鹽鐵論》第一篇，記昭帝始元六年鹽鐵會議。"
+    },
+    {
+      "contributor": "W010",
+      "display_order": 12,
+      "id": "ann-5",
+      "kind": "speaker",
+      "layer": "wenxue",
+      "order": 1,
+      "target": {
+        "end": 3,
+        "marker_id": 3,
+        "node": "tb-1",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "賢良文學"
+    },
+    {
+      "contributor": "W010",
+      "display_order": 8,
+      "id": "ann-6",
+      "kind": "commentary",
+      "layer": "wenxue",
+      "order": 2,
+      "target": {
+        "end": 12,
+        "marker_id": 4,
+        "node": "tb-1",
+        "start": 10,
+        "type": "char_range"
+      },
+      "value": "文學以鹽鐵非先王之道。"
+    },
+    {
+      "contributor": "W010",
+      "display_order": 8,
+      "id": "ann-7",
+      "kind": "commentary",
+      "layer": "wenxue",
+      "order": 3,
+      "target": {
+        "end": 14,
+        "marker_id": 8,
+        "node": "tb-3",
+        "start": 13,
+        "type": "char_range"
+      },
+      "value": "義利之辨。"
+    },
+    {
+      "contributor": "D010",
+      "display_order": 12,
+      "id": "ann-8",
+      "kind": "speaker",
+      "layer": "dafu",
+      "order": 1,
+      "target": {
+        "end": 3,
+        "marker_id": 1,
+        "node": "tb-0",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "御史大夫"
+    },
+    {
+      "contributor": "D010",
+      "display_order": 8,
+      "id": "ann-9",
+      "kind": "commentary",
+      "layer": "dafu",
+      "order": 2,
+      "target": {
+        "end": 6,
+        "marker_id": 2,
+        "node": "tb-0",
+        "start": 4,
+        "type": "char_range"
+      },
+      "value": "大夫以鹽鐵之利佐百姓之急。"
+    },
+    {
+      "contributor": "D010",
+      "display_order": 8,
+      "id": "ann-10",
+      "kind": "commentary",
+      "layer": "dafu",
+      "order": 3,
+      "target": {
+        "end": 13,
+        "marker_id": 5,
+        "node": "tb-2",
+        "start": 11,
+        "type": "char_range"
+      },
+      "value": "邊用不足，故興鹽鐵。"
+    }
+  ],
+  "body": [
+    {
+      "blocks": [
+        {
+          "id": "tb-0",
+          "inlines": [
+            {
+              "text": "大夫曰：鹽鐵之利，所以佐百姓之急。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-1",
+          "inlines": [
+            {
+              "text": "文學曰：鹽鐵之法，非先王之道也。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-2",
+          "inlines": [
+            {
+              "text": "大夫曰：邊用不足，故興鹽鐵。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-3",
+          "inlines": [
+            {
+              "text": "文學曰：寧使邊民貧，不可以利亂義。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        }
+      ],
+      "id": "sec-1",
+      "index": 1,
+      "label": "本議",
+      "level": 1,
+      "level_name": "篇",
+      "title": [
+        {
+          "text": "本議",
+          "type": "text"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "hierarchy": {
+    "levels": [
+      {
+        "name": "篇"
+      }
+    ]
+  },
+  "meta": {
+    "contributors": [
+      {
+        "ref": "HuanKuan",
+        "role": "author",
+        "title": "桓寬"
+      },
+      {
+        "ref": "C300",
+        "role": "annotator",
+        "title": "注釋者"
+      }
+    ],
+    "date": {
+      "dynasty": "西漢",
+      "era": "始元"
+    },
+    "genre": "prose",
+    "hierarchy": [
+      {
+        "index": 1,
+        "label": "本議",
+        "level": "篇"
+      }
+    ],
+    "id": "yantielun",
+    "lang": "zh-Hant",
+    "title": "鹽鐵論本議"
+  },
+  "resources": {
+    "registry": {
+      "contributors": {
+        "C300": {
+          "ref": "C300",
+          "role": "annotator",
+          "title": "注釋者"
+        },
+        "D010": {
+          "dynasty": "西漢",
+          "nature": "commentary",
+          "role": "annotator"
+        },
+        "HuanKuan": {
+          "ref": "HuanKuan",
+          "role": "author",
+          "title": "桓寬"
+        },
+        "W010": {
+          "dynasty": "西漢",
+          "nature": "commentary",
+          "role": "annotator"
+        }
+      },
+      "layers": {
+        "dafu": {
+          "contributor": "D010",
+          "dynasty": "西漢",
+          "nature": "commentary",
+          "role": "annotator",
+          "section": "注釋",
+          "title": "大夫"
+        },
+        "wenxue": {
+          "contributor": "W010",
+          "dynasty": "西漢",
+          "nature": "commentary",
+          "role": "annotator",
+          "section": "注釋",
+          "title": "文學"
+        },
+        "yantielun-notes": {
+          "contributor": "C300",
+          "nature": "annotation",
+          "role": "annotator",
+          "section": "注釋",
+          "title": "注釋"
+        }
+      }
+    }
+  },
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0"
+}

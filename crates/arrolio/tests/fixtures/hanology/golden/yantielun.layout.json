@@ -1,0 +1,1195 @@
+{
+  "anchors": [
+    {
+      "box": "pg1-body-b0",
+      "glyph_range": [
+        0,
+        2
+      ],
+      "id": "anchor-pg1-body-b0",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "sec-1",
+        "offset_range": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b1",
+      "glyph_range": [
+        0,
+        17
+      ],
+      "id": "anchor-pg1-body-b1",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "tb-0",
+        "offset_range": [
+          0,
+          17
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b2",
+      "glyph_range": [
+        0,
+        16
+      ],
+      "id": "anchor-pg1-body-b2",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "tb-1",
+        "offset_range": [
+          0,
+          16
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b3",
+      "glyph_range": [
+        0,
+        14
+      ],
+      "id": "anchor-pg1-body-b3",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "tb-2",
+        "offset_range": [
+          0,
+          14
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b4",
+      "glyph_range": [
+        0,
+        17
+      ],
+      "id": "anchor-pg1-body-b4",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "tb-3",
+        "offset_range": [
+          0,
+          17
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b0",
+      "glyph_range": [
+        0,
+        1
+      ],
+      "id": "anchor-full-yantielun",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "yantielun",
+        "offset_range": [
+          0,
+          2
+        ]
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "anchor": "anchor-pg1-body-b1",
+      "annotation": "ann-1",
+      "base_range": [
+        4,
+        6
+      ],
+      "continuation": false,
+      "kind": "pron",
+      "lane": "over",
+      "layer": "yantielun-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 32.0,
+        "width": 8.0,
+        "x": 466.23662989999997,
+        "y": 143.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b2",
+      "annotation": "ann-2",
+      "base_range": [
+        10,
+        12
+      ],
+      "continuation": false,
+      "kind": "meaning",
+      "lane": "annotation",
+      "layer": "yantielun-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 36.0,
+        "x": 402.23662989999997,
+        "y": 766.51992124
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b3",
+      "annotation": "ann-3",
+      "base_range": [
+        4,
+        6
+      ],
+      "continuation": false,
+      "kind": "meaning",
+      "lane": "annotation",
+      "layer": "yantielun-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 36.0,
+        "x": 366.23662989999997,
+        "y": 766.51992124
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b0",
+      "annotation": "ann-4",
+      "base_range": [
+        0,
+        2
+      ],
+      "continuation": false,
+      "kind": "commentary",
+      "lane": "margin",
+      "layer": "yantielun-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 12.0,
+        "width": 81.0393701,
+        "x": 4.0,
+        "y": 79.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b2",
+      "annotation": "ann-5",
+      "base_range": [
+        0,
+        3
+      ],
+      "continuation": false,
+      "kind": "speaker",
+      "lane": "inline_after",
+      "layer": "wenxue",
+      "orientation": "upright",
+      "rect": {
+        "height": 48.0,
+        "width": 16.0,
+        "x": 412.23662989999997,
+        "y": 130.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b2",
+      "annotation": "ann-6",
+      "base_range": [
+        10,
+        12
+      ],
+      "continuation": false,
+      "kind": "commentary",
+      "lane": "margin",
+      "layer": "wenxue",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 81.0393701,
+        "x": 4.0,
+        "y": 239.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b4",
+      "annotation": "ann-7",
+      "base_range": [
+        13,
+        14
+      ],
+      "continuation": false,
+      "kind": "commentary",
+      "lane": "margin",
+      "layer": "wenxue",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 81.0393701,
+        "x": 4.0,
+        "y": 287.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b1",
+      "annotation": "ann-8",
+      "base_range": [
+        0,
+        3
+      ],
+      "continuation": false,
+      "kind": "speaker",
+      "lane": "inline_after",
+      "layer": "dafu",
+      "orientation": "upright",
+      "rect": {
+        "height": 48.0,
+        "width": 16.0,
+        "x": 448.23662989999997,
+        "y": 130.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b1",
+      "annotation": "ann-9",
+      "base_range": [
+        4,
+        6
+      ],
+      "continuation": false,
+      "kind": "commentary",
+      "lane": "margin",
+      "layer": "dafu",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 81.0393701,
+        "x": 4.0,
+        "y": 143.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b3",
+      "annotation": "ann-10",
+      "base_range": [
+        11,
+        13
+      ],
+      "continuation": false,
+      "kind": "commentary",
+      "lane": "margin",
+      "layer": "dafu",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 81.0393701,
+        "x": 4.0,
+        "y": 255.37007875999996
+      }
+    }
+  ],
+  "diagnostics": [],
+  "document": {
+    "direction": "ltr",
+    "id": "yantielun",
+    "lang": "zh-Hant",
+    "title": "鹽鐵論本議"
+  },
+  "pages": [
+    {
+      "character_grid": {
+        "char_pitch": 16.0,
+        "chars_per_line": 24,
+        "line_pitch": 36.0,
+        "lines_per_page": 19
+      },
+      "id": "pg1",
+      "media_box": {
+        "height": 841.89,
+        "width": 595.276,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "number": 1,
+      "page_master": "body",
+      "regions": [
+        {
+          "items": [
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b0",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 474.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b0-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        20.0,
+                        20.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b0-c0-r0",
+                      "orientation": "upright",
+                      "size": 20.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 20.0
+                      },
+                      "text": "本議",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 474.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 20.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b1",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 438.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b1-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "大夫曰",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 46.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "：",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s2",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 64.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "鹽鐵之利",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s3",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 126.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s4",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 144.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "所以佐百姓之急",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s5",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 254.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 438.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b2",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 402.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b2-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "文學曰",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 46.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "：",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s2",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 64.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "鹽鐵之法",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s3",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 126.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s4",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 144.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "非先王之道也",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s5",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 238.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 402.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b3",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 366.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b3-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "大夫曰",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 46.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "：",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0-s2",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 64.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "邊用不足",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0-s3",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 126.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0-s4",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 144.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "故興鹽鐵",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0-s5",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 206.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 366.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b4",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 330.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b4-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "文學曰",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 46.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "：",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0-s2",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 64.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "寧使邊民貧",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0-s3",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 142.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0-s4",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 160.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "不可以利亂義",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0-s5",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 254.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 330.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            }
+          ],
+          "name": "body",
+          "rect": {
+            "height": 683.1498424800001,
+            "width": 425.1972598,
+            "x": 85.0393701,
+            "y": 79.37007875999996
+          }
+        }
+      ]
+    }
+  ],
+  "schema": "arrolio.psm",
+  "schema_version": "0.1.0",
+  "streams": [
+    {
+      "flow": "body",
+      "fragments": [
+        {
+          "break": "none",
+          "id": "frag-1",
+          "item_range": [
+            0,
+            5
+          ],
+          "page": 1,
+          "region": "body"
+        }
+      ],
+      "id": "stream-body"
+    }
+  ],
+  "structure": {
+    "children": [
+      {
+        "children": [
+          {
+            "box": "pg1-body-b0"
+          }
+        ],
+        "id": "struct-pg1-body-b0",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b1"
+          }
+        ],
+        "id": "struct-pg1-body-b1",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b2"
+          }
+        ],
+        "id": "struct-pg1-body-b2",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b3"
+          }
+        ],
+        "id": "struct-pg1-body-b3",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b4"
+          }
+        ],
+        "id": "struct-pg1-body-b4",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      }
+    ],
+    "id": "struct-root",
+    "namespace": "SSN_2_0",
+    "role": "Document"
+  }
+}

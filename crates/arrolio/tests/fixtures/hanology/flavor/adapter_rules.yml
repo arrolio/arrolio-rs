@@ -1,0 +1,12 @@
+# The hanology corpus is driven from CHAM JSON (arrolio::cham_adapter), not
+# from flavor XML; the adapter rules remain present so the flavor directory
+# loads through ConfigDrivenPipeline.
+metadata:
+  root: bibdata
+
+sections:
+  container: sections
+
+element_mapping:
+  p:
+    content_type: paragraph

@@ -1,0 +1,804 @@
+{
+  "anchors": [
+    {
+      "box": "pg1-body-b0",
+      "glyph_range": [
+        0,
+        3
+      ],
+      "id": "anchor-pg1-body-b0",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "sec-1",
+        "offset_range": [
+          0,
+          3
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b1",
+      "glyph_range": [
+        0,
+        6
+      ],
+      "id": "anchor-pg1-body-b1",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "v-0",
+        "offset_range": [
+          0,
+          6
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b2",
+      "glyph_range": [
+        0,
+        6
+      ],
+      "id": "anchor-pg1-body-b2",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "v-1",
+        "offset_range": [
+          0,
+          6
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b3",
+      "glyph_range": [
+        0,
+        6
+      ],
+      "id": "anchor-pg1-body-b3",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "v-2",
+        "offset_range": [
+          0,
+          6
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b4",
+      "glyph_range": [
+        0,
+        6
+      ],
+      "id": "anchor-pg1-body-b4",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "v-3",
+        "offset_range": [
+          0,
+          6
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b0",
+      "glyph_range": [
+        0,
+        1
+      ],
+      "id": "anchor-full-jingyesi",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "jingyesi",
+        "offset_range": [
+          0,
+          3
+        ]
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "anchor": "anchor-pg1-body-b1",
+      "annotation": "ann-1",
+      "base_range": [
+        2,
+        4
+      ],
+      "continuation": false,
+      "kind": "pinyin",
+      "lane": "over",
+      "layer": "jingyesi-pron",
+      "orientation": "upright",
+      "rect": {
+        "height": 32.0,
+        "width": 8.0,
+        "x": 466.23662989999997,
+        "y": 111.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b2",
+      "annotation": "ann-2",
+      "base_range": [
+        2,
+        3
+      ],
+      "continuation": false,
+      "kind": "bpmf",
+      "lane": "over",
+      "layer": "jingyesi-pron",
+      "orientation": "upright",
+      "rect": {
+        "height": 16.0,
+        "width": 8.0,
+        "x": 430.23662989999997,
+        "y": 111.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b3",
+      "annotation": "ann-3",
+      "base_range": [
+        3,
+        5
+      ],
+      "continuation": false,
+      "kind": "pron",
+      "lane": "over",
+      "layer": "jingyesi-pron",
+      "orientation": "upright",
+      "rect": {
+        "height": 32.0,
+        "width": 8.0,
+        "x": 394.23662989999997,
+        "y": 127.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b4",
+      "annotation": "ann-4",
+      "base_range": [
+        4,
+        5
+      ],
+      "continuation": false,
+      "kind": "pinyin",
+      "lane": "over",
+      "layer": "jingyesi-pron",
+      "orientation": "upright",
+      "rect": {
+        "height": 16.0,
+        "width": 8.0,
+        "x": 358.23662989999997,
+        "y": 143.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b0",
+      "annotation": "ann-5",
+      "base_range": [
+        0,
+        3
+      ],
+      "continuation": false,
+      "kind": "commentary",
+      "lane": "margin",
+      "layer": "jingyesi-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 12.0,
+        "width": 81.0393701,
+        "x": 4.0,
+        "y": 79.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-full-jingyesi",
+      "annotation": "ann-6",
+      "base_range": [
+        0,
+        1
+      ],
+      "continuation": false,
+      "kind": "translation",
+      "lane": "inline_after",
+      "layer": "jingyesi-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 20.0,
+        "width": 20.0,
+        "x": 482.23662989999997,
+        "y": 102.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b4",
+      "annotation": "ann-7",
+      "base_range": [
+        3,
+        5
+      ],
+      "continuation": false,
+      "kind": "allusion",
+      "lane": "annotation",
+      "layer": "jingyesi-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 36.0,
+        "x": 330.23662989999997,
+        "y": 766.51992124
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b1",
+      "annotation": "ann-8",
+      "base_range": [
+        2,
+        4
+      ],
+      "continuation": false,
+      "kind": "meaning",
+      "lane": "annotation",
+      "layer": "jingyesi-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 36.0,
+        "x": 438.23662989999997,
+        "y": 766.51992124
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b3",
+      "annotation": "ann-9",
+      "base_range": [
+        3,
+        5
+      ],
+      "continuation": false,
+      "kind": "meaning",
+      "lane": "annotation",
+      "layer": "jingyesi-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 36.0,
+        "x": 366.23662989999997,
+        "y": 766.51992124
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b1",
+      "annotation": "ann-10",
+      "base_range": [
+        2,
+        4
+      ],
+      "continuation": false,
+      "kind": "allusion",
+      "lane": "annotation",
+      "layer": "jingyesi-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 36.0,
+        "x": 438.23662989999997,
+        "y": 780.11992124
+      }
+    }
+  ],
+  "diagnostics": [],
+  "document": {
+    "direction": "ltr",
+    "id": "jingyesi",
+    "lang": "zh-Hant",
+    "title": "靜夜思"
+  },
+  "pages": [
+    {
+      "character_grid": {
+        "char_pitch": 16.0,
+        "chars_per_line": 24,
+        "line_pitch": 36.0,
+        "lines_per_page": 19
+      },
+      "id": "pg1",
+      "media_box": {
+        "height": 841.89,
+        "width": 595.276,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "number": 1,
+      "page_master": "body",
+      "regions": [
+        {
+          "items": [
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b0",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 474.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b0-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        20.0,
+                        20.0,
+                        20.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b0-c0-r0",
+                      "orientation": "upright",
+                      "size": 20.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 20.0
+                      },
+                      "text": "靜夜思",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 474.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 20.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b1",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 438.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b1-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "床前明月光",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 78.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 438.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b2",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 402.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b2-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "疑是地上霜",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 78.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 402.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b3",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 366.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b3-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "舉頭望明月",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 78.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 366.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b4",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 330.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b4-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "低頭思故鄉",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 78.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 330.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            }
+          ],
+          "name": "body",
+          "rect": {
+            "height": 683.1498424800001,
+            "width": 425.1972598,
+            "x": 85.0393701,
+            "y": 79.37007875999996
+          }
+        }
+      ]
+    }
+  ],
+  "schema": "arrolio.psm",
+  "schema_version": "0.1.0",
+  "streams": [
+    {
+      "flow": "body",
+      "fragments": [
+        {
+          "break": "none",
+          "id": "frag-1",
+          "item_range": [
+            0,
+            5
+          ],
+          "page": 1,
+          "region": "body"
+        }
+      ],
+      "id": "stream-body"
+    }
+  ],
+  "structure": {
+    "children": [
+      {
+        "children": [
+          {
+            "box": "pg1-body-b0"
+          }
+        ],
+        "id": "struct-pg1-body-b0",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b1"
+          }
+        ],
+        "id": "struct-pg1-body-b1",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b2"
+          }
+        ],
+        "id": "struct-pg1-body-b2",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b3"
+          }
+        ],
+        "id": "struct-pg1-body-b3",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b4"
+          }
+        ],
+        "id": "struct-pg1-body-b4",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      }
+    ],
+    "id": "struct-root",
+    "namespace": "SSN_2_0",
+    "role": "Document"
+  }
+}

@@ -1,0 +1,147 @@
+{
+  "lang": "zh-Hant",
+  "hierarchy": ["篇"],
+  "primary": {
+    "meta": {
+      "type": "primary",
+      "id": "yantielun",
+      "title": "鹽鐵論本議",
+      "lang": "zh-Hant",
+      "genre": "prose",
+      "contributors": [
+        { "ref": "HuanKuan", "role": "author", "title": "桓寬" },
+        { "ref": "C300", "role": "annotator", "title": "注釋者" }
+      ],
+      "date": { "dynasty": "西漢", "era": "始元" },
+      "hierarchy": [{ "level": "篇", "index": 1, "label": "本議" }]
+    },
+    "textBlocks": [
+      { "sectionIndex": 0, "text": "大夫曰：鹽鐵之利，所以佐百姓之急。" },
+      { "sectionIndex": 0, "text": "文學曰：鹽鐵之法，非先王之道也。" },
+      { "sectionIndex": 0, "text": "大夫曰：邊用不足，故興鹽鐵。" },
+      { "sectionIndex": 0, "text": "文學曰：寧使邊民貧，不可以利亂義。" }
+    ],
+    "markers": {
+      "1": { "id": 1, "blockIndex": 0, "offset": 0, "length": 3, "text": "大夫曰" },
+      "2": { "id": 2, "blockIndex": 0, "offset": 4, "length": 2, "text": "鹽鐵" },
+      "3": { "id": 3, "blockIndex": 1, "offset": 0, "length": 3, "text": "文學曰" },
+      "4": { "id": 4, "blockIndex": 1, "offset": 10, "length": 2, "text": "先王" },
+      "5": { "id": 5, "blockIndex": 2, "offset": 11, "length": 2, "text": "鹽鐵" },
+      "6": { "id": 6, "blockIndex": 2, "offset": 4, "length": 2, "text": "邊用" },
+      "7": { "id": 7, "blockIndex": 3, "offset": 0, "length": 3, "text": "文學曰" },
+      "8": { "id": 8, "blockIndex": 3, "offset": 13, "length": 1, "text": "利" }
+    },
+    "sections": [
+      {
+        "id": "yantielun-notes",
+        "name": "注釋",
+        "meta": {
+          "contributor": "C300",
+          "role": "annotator",
+          "nature": "annotation"
+        },
+        "entries": [
+          {
+            "target": { "type": "marker", "markerId": 2 },
+            "kind": "pron",
+            "params": { "type": "pinyin", "lang": "cmn" },
+            "headword": "鹽鐵",
+            "value": "yán tiě"
+          },
+          {
+            "target": { "type": "marker", "markerId": 4 },
+            "kind": "meaning",
+            "headword": "先王",
+            "value": "古聖先王之道"
+          },
+          {
+            "target": { "type": "marker", "markerId": 6 },
+            "kind": "meaning",
+            "headword": "邊用",
+            "value": "邊境用度"
+          },
+          {
+            "target": "@title",
+            "kind": "commentary",
+            "headword": "本議",
+            "value": "《鹽鐵論》第一篇，記昭帝始元六年鹽鐵會議。"
+          }
+        ]
+      }
+    ]
+  },
+  "secondary": [
+    {
+      "meta": {
+        "type": "secondary",
+        "base": "yantielun.cham.md",
+        "id": "wenxue",
+        "contributor": "W010",
+        "role": "annotator",
+        "dynasty": "西漢",
+        "nature": "commentary",
+        "label": "文學"
+      },
+      "textBlocks": [],
+      "markers": {},
+      "sections": [
+        {
+          "name": "注釋",
+          "entries": [
+            {
+              "target": { "type": "marker", "markerId": 3 },
+              "kind": "speaker",
+              "value": "賢良文學"
+            },
+            {
+              "target": { "type": "marker", "markerId": 4 },
+              "kind": "commentary",
+              "value": "文學以鹽鐵非先王之道。"
+            },
+            {
+              "target": { "type": "marker", "markerId": 8 },
+              "kind": "commentary",
+              "value": "義利之辨。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "meta": {
+        "type": "secondary",
+        "base": "yantielun.cham.md",
+        "id": "dafu",
+        "contributor": "D010",
+        "role": "annotator",
+        "dynasty": "西漢",
+        "nature": "commentary",
+        "label": "大夫"
+      },
+      "textBlocks": [],
+      "markers": {},
+      "sections": [
+        {
+          "name": "注釋",
+          "entries": [
+            {
+              "target": { "type": "marker", "markerId": 1 },
+              "kind": "speaker",
+              "value": "御史大夫"
+            },
+            {
+              "target": { "type": "marker", "markerId": 2 },
+              "kind": "commentary",
+              "value": "大夫以鹽鐵之利佐百姓之急。"
+            },
+            {
+              "target": { "type": "marker", "markerId": 5 },
+              "kind": "commentary",
+              "value": "邊用不足，故興鹽鐵。"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
