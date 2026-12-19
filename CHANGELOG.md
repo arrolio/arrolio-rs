@@ -4,6 +4,22 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (annotation lane placement pass)
+
+- `arrolio::annotation_lanes::place_annotations` (re-exported as
+  `arrolio::place_annotations`): takes a mutable `LayoutDocument`, a
+  `content::Content` and a `LayoutSpec`; resolves content annotation
+  targets (CharRange/NodeRef/VerseRange/TextQuote/Marker) against PSM
+  anchors and computes lane geometry per `LayoutSpec.annotation_lanes` /
+  `LaneRegistry`: over, under, inline_after, margin, marks,
+  interlinear, marker, side-line, annotation; collision policies
+  (stack/shift/overlap/drop); size_ratio/gap/orientation.
+- Diagnostics for unresolved targets (`ARO-CONTENT-001/003/005`,
+  `ARO-PSM-002`); layer/id passthrough; `continuation: Some(false)`.
+- Pipeline wiring: `ConfigDrivenPipeline::place_annotations`,
+  `facade::layout_flavor_with_content`.
+- 10 tests in `tests/annotation_lanes.rs`; full suite at 630 tests.
+
 ### Added — 2026-12-20 (XSL-FO 1.1 front end coverage)
 
 - `arrolio::fo`: page master properties (size/landscape, margins, bleed,

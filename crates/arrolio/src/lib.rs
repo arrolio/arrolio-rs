@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod annotation_lanes;
 pub mod asset_resolver;
 pub mod canonical;
 pub mod cham;
@@ -58,6 +59,7 @@ pub mod text_direction;
 pub mod textlayout;
 pub mod toc_builder;
 
+pub use annotation_lanes::place_annotations;
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
 pub use content::Content;
 pub use diagnostics::{

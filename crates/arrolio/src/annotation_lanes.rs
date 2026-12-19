@@ -1,0 +1,1356 @@
+//! Annotation lane placement (design 09, issues arrolio/design#9 and #27).
+//!
+//! This pass places content-level [`Annotation`]s into the annotation lanes
+//! of a laid-out PSM [`LayoutDocument`]:
+//!
+//! 1. **Resolve the target** — map the content [`Target`] to a PSM
+//!    [`Anchor`] (char ranges, node refs, verse ranges, text quotes and
+//!    marker references described below).
+//! 2. **Resolve the lane** — `LayoutSpec.annotation_lanes[kind]` wins, then
+//!    the built-in [`LaneRegistry`] suggested lane for the annotation kind,
+//!    then the `annotation` body-stream lane.
+//! 3. **Compute lane geometry** — a deterministic rect per [`LaneKind`]
+//!    derived from the anchor box's rect and the base span (default
+//!    `size_ratio` 0.5, default `gap` 2pt).
+//! 4. **Resolve collisions** — annotations on the same page and lane are
+//!    stacked (default), shifted, overlapped or dropped per the lane's
+//!    `collision` policy.
+//!
+//! Unresolved targets are never silently ignored: they produce typed
+//! diagnostics in the loss ledger:
+//!
+//! * `ARO-CONTENT-001` (warning) — no anchor matches the target;
+//! * `ARO-CONTENT-003` (error) — the target range lies outside the anchor's
+//!   source range;
+//! * `ARO-CONTENT-005` (warning) — a text-quote target matches more than
+//!   once;
+//! * `ARO-PSM-002` (error) — the resolved anchor names a missing box id.
+//!
+//! # Target resolution rules (content → PSM anchor)
+//!
+//! * `CharRange { node, start, end }` — the anchor whose `source.node` is
+//!   `node` (preferring one whose `source.offset_range` covers the range).
+//!   `base_range` is `[start, end]`.
+//! * `NodeRef { target }` — `title` tries the content section ids in
+//!   document order, then the content `meta.id`, then `"title"`; `full`
+//!   tries the content `meta.id`, the PSM document id, `"full"` and
+//!   `"document"`. `base_range` is the anchor's `glyph_range` (or source
+//!   range).
+//! * `VerseRange { line, char, end, whole }` — tries anchor nodes `v-{line}`,
+//!   `verse-{line}` and `line-{line}`. A whole range uses the anchor range;
+//!   otherwise `[char, end]` (defaulting to the anchor range bounds).
+//! * `TextQuote { quote, verse_hint }` — searches the hinted verse anchor
+//!   first, then all anchor box texts; `base_range` is the quote's
+//!   character offsets in the block text.
+//! * `Marker { marker_id }` — tries anchor nodes `marker-{id}`,
+//!   `marker:{id}`, `{id}` and `{marker_id}`; the anchor range is the base
+//!   range.
+//!
+//! # Lane geometry (canonical PSM geometry: points, origin top-left, y down)
+//!
+//! Let `base` be the base span rect, `gap` the lane gap, `h = font_size ×
+//! size_ratio`, and `block` the anchor's text block rect.
+//!
+//! * `over` — above the base: `x = base.x`, `y = base.y - gap - h`, width
+//!   `base.width`, height `h`.
+//! * `under` — below the base: `y = base.y + base.height + gap`, height `h`.
+//! * `inline_after` — immediately after the base: `x = base.x + base.width
+//!   + gap`, same line height and width as the base.
+//! * `margin` — in the page margin (right margin preferred, else left) at
+//!   the base's `y`, width = margin extent minus the gap, height `h`;
+//!   collisions stack vertically.
+//! * `marks` — the base rect itself (per-glyph marks).
+//! * `interlinear` — below the base line: same geometry as `under`.
+//! * `marker` — a small `h × h` marker at the start of the base:
+//!   `x = base.x`, `y = base.y - gap - h`.
+//! * `side-line` — a thin line (`1pt` high) spanning the base below it:
+//!   `y = base.y + base.height + gap`, width `base.width`.
+//! * `annotation` — the page region named `annotation` (or `footnote`) when
+//!   present, at its top edge with the region width; otherwise below the
+//!   anchor's text block (`y = block.y + block.height + gap`).
+//!
+//! `LaneOrientation::Rotated` maps to [`Orientation::Rotated`]; `Auto` and
+//! `Upright` map to [`Orientation::Upright`]. Every placed annotation sets
+//! `continuation: Some(false)`.
+//!
+//! # Collision policy
+//!
+//! Collisions are resolved among annotations placed by this pass on the
+//! same page and lane (the [`PlacedAnnotation`] record carries no page, so
+//! the page is tracked internally). The default policy when a lane omits
+//! `collision` is [`Collision::Stack`].
+//!
+//! * `Stack` — shift the rect down past the lowest colliding rect by `gap`.
+//! * `Shift` — shift the rect right past the rightmost colliding rect by
+//!   `gap`.
+//! * `Overlap` — leave the rect as computed.
+//! * `Drop` — omit the later colliding annotation (an explicit lane policy).
+
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+
+use crate::common::{IndexRange, Rect};
+use crate::content::{Annotation, Block, Content, NodeRefTarget, Target};
+use crate::diagnostics::{
+    Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
+};
+use crate::geometry::length_to_pt;
+use crate::layoutspec::{Collision, LaneKind, LaneOrientation, LaneSpec, LayoutSpec};
+use crate::psm::{
+    Anchor, BoxItem, LayoutDocument, Line, Orientation, Page, PlacedAnnotation, Run, TextBlock,
+};
+use crate::registry::LaneRegistry;
+
+/// Default annotation size as a fraction of the anchor's font size.
+const DEFAULT_SIZE_RATIO: f64 = 0.5;
+/// Default lane gap in points (between the base span and the lane rect, and
+/// between stacked rects).
+const DEFAULT_GAP: f64 = 2.0;
+/// Font size used when the anchor box carries no measurable run/style size.
+const DEFAULT_FONT_SIZE: f64 = 10.0;
+/// Height of the `side-line` line in points.
+const SIDE_LINE_THICKNESS: f64 = 1.0;
+
+/// Places every annotation of `content` into the lanes of `document`.
+///
+/// Existing placed annotations (for example the footnotes emitted by the
+/// engine) are left untouched; new [`PlacedAnnotation`]s are appended in
+/// content annotation order. The emitted diagnostics are returned and also
+/// appended to `document.diagnostics` so the PSM loss ledger records them.
+///
+/// See the module documentation for target resolution, lane geometry and
+/// collision rules.
+pub fn place_annotations(
+    document: &mut LayoutDocument,
+    content: &Content,
+    layout_spec: &LayoutSpec,
+) -> Vec<Diagnostic> {
+    let Some(annotations) = content.annotations.as_deref() else {
+        return Vec::new();
+    };
+    let mut state = PlacementState::default();
+    for annotation in annotations {
+        place_one(document, content, layout_spec, annotation, &mut state);
+    }
+    document.annotations.append(&mut state.placed);
+    document
+        .diagnostics
+        .extend(state.diagnostics.iter().cloned());
+    state.diagnostics
+}
+
+#[derive(Default)]
+struct PlacementState {
+    placed: Vec<PlacedAnnotation>,
+    occupied: Vec<Occupant>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+/// An annotation already placed by this pass, tracked for collision checks.
+struct Occupant {
+    page: u32,
+    lane: &'static str,
+    rect: Rect,
+}
+
+struct ResolvedTarget<'a> {
+    anchor: &'a Anchor,
+    base_range: Option<IndexRange>,
+}
+
+/// The laid-out box an anchor points at, with its page for page-level lanes.
+struct BoxLocation<'a> {
+    page: &'a Page,
+    rect: Rect,
+    text_block: Option<&'a TextBlock>,
+}
+
+fn place_one(
+    document: &LayoutDocument,
+    content: &Content,
+    layout_spec: &LayoutSpec,
+    annotation: &Annotation,
+    state: &mut PlacementState,
+) {
+    let Some(resolved) = resolve_target(document, content, annotation, state) else {
+        return;
+    };
+    let anchor = resolved.anchor;
+    let anchor_id = anchor_id(anchor);
+    let Some(location) = find_box(document, &anchor.box_id) else {
+        state.push_missing_box(annotation, &anchor_id, anchor);
+        return;
+    };
+    let spec = layout_spec
+        .annotation_lanes
+        .as_ref()
+        .and_then(|lanes| lanes.get(&annotation.kind));
+    let lane = resolve_lane(annotation, spec);
+    let lane_name = lane_name(lane);
+    let font_size = location
+        .text_block
+        .map(block_font_size)
+        .unwrap_or(DEFAULT_FONT_SIZE);
+    let size_ratio = spec
+        .and_then(|lane_spec| lane_spec.size_ratio)
+        .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+        .unwrap_or(DEFAULT_SIZE_RATIO);
+    let height = (font_size * size_ratio).max(0.0);
+    let gap = spec
+        .and_then(|lane_spec| lane_spec.gap.as_ref())
+        .and_then(length_to_pt)
+        .filter(|gap| gap.is_finite() && *gap >= 0.0)
+        .unwrap_or(DEFAULT_GAP);
+    let base = base_rect(
+        location.text_block,
+        location.rect,
+        resolved.base_range,
+        anchor.source.offset_range,
+    );
+    let rect = lane_rect(lane, location.page, location.rect, base, gap, height);
+    let collision = spec
+        .and_then(|lane_spec| lane_spec.collision)
+        .unwrap_or(Collision::Stack);
+    let Some(rect) = avoid_collisions(
+        rect,
+        collision,
+        gap,
+        location.page.number,
+        lane_name,
+        &state.occupied,
+    ) else {
+        return;
+    };
+    state.occupied.push(Occupant {
+        page: location.page.number,
+        lane: lane_name,
+        rect,
+    });
+    state.placed.push(PlacedAnnotation {
+        annotation: annotation.id.clone(),
+        kind: annotation.kind.clone(),
+        layer: annotation.layer.clone(),
+        anchor: anchor_id,
+        base_range: resolved.base_range,
+        lane: lane_name.to_string(),
+        rect,
+        orientation: Some(resolve_orientation(spec, lane)),
+        continuation: Some(false),
+    });
+}
+
+fn anchor_id(anchor: &Anchor) -> String {
+    anchor.id.clone().unwrap_or_else(|| {
+        if anchor.source.node.is_empty() {
+            format!("anchor-{}", anchor.box_id)
+        } else {
+            format!("anchor-{}", anchor.source.node)
+        }
+    })
+}
+
+fn resolve_lane(annotation: &Annotation, spec: Option<&LaneSpec>) -> LaneKind {
+    if let Some(lane_spec) = spec {
+        return lane_spec.lane;
+    }
+    LaneRegistry::builtin()
+        .for_annotation_kind(&annotation.kind)
+        .unwrap_or(LaneKind::Annotation)
+}
+
+/// Canonical lane name for a [`LaneKind`] (matches [`LaneRegistry`] names).
+fn lane_name(lane: LaneKind) -> &'static str {
+    match lane {
+        LaneKind::Over => "over",
+        LaneKind::Under => "under",
+        LaneKind::InlineAfter => "inline_after",
+        LaneKind::Margin => "margin",
+        LaneKind::Marks => "marks",
+        LaneKind::Interlinear => "interlinear",
+        LaneKind::Marker => "marker",
+        LaneKind::SideLine => "side-line",
+        LaneKind::Annotation => "annotation",
+    }
+}
+
+fn resolve_orientation(spec: Option<&LaneSpec>, lane: LaneKind) -> Orientation {
+    let requested = spec
+        .and_then(|lane_spec| lane_spec.orientation)
+        .or_else(|| {
+            LaneRegistry::builtin()
+                .spec(lane_name(lane))
+                .map(|lane_spec| lane_spec.default_orientation)
+        })
+        .unwrap_or(LaneOrientation::Auto);
+    match requested {
+        LaneOrientation::Rotated => Orientation::Rotated,
+        LaneOrientation::Upright | LaneOrientation::Auto => Orientation::Upright,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Target resolution
+// ---------------------------------------------------------------------------
+
+fn resolve_target<'a>(
+    document: &'a LayoutDocument,
+    content: &Content,
+    annotation: &Annotation,
+    state: &mut PlacementState,
+) -> Option<ResolvedTarget<'a>> {
+    match &annotation.target {
+        Target::CharRange {
+            node, start, end, ..
+        } => {
+            let Some(anchor) = find_anchor_covering(document, node, *start, *end) else {
+                state.push_unresolved(
+                    annotation,
+                    format!(
+                        "annotation `{}`: no anchor for node `{node}`",
+                        annotation.id
+                    ),
+                );
+                return None;
+            };
+            let source = anchor.source.offset_range;
+            if start > end || *start < source[0] || *end > source[1] {
+                state.push_range_out_of_bounds(annotation, node, *start, *end, source);
+                return None;
+            }
+            Some(ResolvedTarget {
+                anchor,
+                base_range: Some([*start, *end]),
+            })
+        }
+        Target::NodeRef { target } => {
+            let candidates = node_ref_candidates(document, content, *target);
+            let anchor = candidates
+                .iter()
+                .find_map(|node| find_anchor_by_node(document, node));
+            match anchor {
+                Some(anchor) => Some(ResolvedTarget {
+                    anchor,
+                    base_range: anchor.glyph_range.or(Some(anchor.source.offset_range)),
+                }),
+                None => {
+                    let label = match target {
+                        NodeRefTarget::Title => "title",
+                        NodeRefTarget::Full => "full",
+                    };
+                    state.push_unresolved(
+                        annotation,
+                        format!(
+                            "annotation `{}`: node reference `@{label}` has no anchor",
+                            annotation.id
+                        ),
+                    );
+                    None
+                }
+            }
+        }
+        Target::VerseRange {
+            line,
+            char,
+            end,
+            whole,
+        } => {
+            let Some(anchor) = verse_node_candidates(*line)
+                .iter()
+                .find_map(|node| find_anchor_by_node(document, node))
+            else {
+                state.push_unresolved(
+                    annotation,
+                    format!(
+                        "annotation `{}`: no anchor for verse line {line}",
+                        annotation.id
+                    ),
+                );
+                return None;
+            };
+            let source = anchor.source.offset_range;
+            let base_range = if *whole == Some(true) || char.is_none() {
+                anchor.glyph_range.or(Some(source))
+            } else {
+                let start = char.unwrap_or(0);
+                let finish = end.unwrap_or(source[1]);
+                if start > finish || start < source[0] || finish > source[1] {
+                    state.push_range_out_of_bounds(
+                        annotation,
+                        &format!("v-{line}"),
+                        start,
+                        finish,
+                        source,
+                    );
+                    return None;
+                }
+                Some([start, finish])
+            };
+            Some(ResolvedTarget { anchor, base_range })
+        }
+        Target::TextQuote { quote, verse_hint } => {
+            resolve_text_quote(document, annotation, quote, *verse_hint, state)
+        }
+        Target::Marker { marker_id } => {
+            let candidates = [
+                format!("marker-{marker_id}"),
+                format!("marker:{marker_id}"),
+                format!("{{{marker_id}}}"),
+                marker_id.to_string(),
+            ];
+            let anchor = candidates
+                .iter()
+                .find_map(|node| find_anchor_by_node(document, node));
+            match anchor {
+                Some(anchor) => Some(ResolvedTarget {
+                    anchor,
+                    base_range: anchor.glyph_range.or(Some(anchor.source.offset_range)),
+                }),
+                None => {
+                    state.push_unresolved(
+                        annotation,
+                        format!(
+                            "annotation `{}`: marker {{{marker_id}}} has no anchor",
+                            annotation.id
+                        ),
+                    );
+                    None
+                }
+            }
+        }
+    }
+}
+
+fn resolve_text_quote<'a>(
+    document: &'a LayoutDocument,
+    annotation: &Annotation,
+    quote: &str,
+    verse_hint: Option<u32>,
+    state: &mut PlacementState,
+) -> Option<ResolvedTarget<'a>> {
+    let quote_len = char_len(quote);
+    if let Some(line) = verse_hint {
+        for node in verse_node_candidates(line) {
+            let Some(anchor) = find_anchor_by_node(document, &node) else {
+                continue;
+            };
+            let Some(block) = find_text_block(document, &anchor.box_id) else {
+                continue;
+            };
+            if let Some(start) = find_quote_offset(&block_text(block), quote) {
+                return Some(ResolvedTarget {
+                    anchor,
+                    base_range: Some([start, start + quote_len]),
+                });
+            }
+        }
+    }
+    let mut seen_boxes: BTreeSet<&str> = BTreeSet::new();
+    let mut first: Option<(&'a Anchor, u32)> = None;
+    let mut matches = 0usize;
+    for anchor in &document.anchors {
+        if !seen_boxes.insert(anchor.box_id.as_str()) {
+            continue;
+        }
+        let Some(block) = find_text_block(document, &anchor.box_id) else {
+            continue;
+        };
+        let text = block_text(block);
+        let count = count_quote_matches(&text, quote);
+        if count == 0 {
+            continue;
+        }
+        matches += count;
+        if first.is_none() {
+            if let Some(start) = find_quote_offset(&text, quote) {
+                first = Some((anchor, start));
+            }
+        }
+    }
+    match first {
+        Some((anchor, start)) => {
+            if matches > 1 {
+                state.push_ambiguous_quote(annotation, quote, matches);
+            }
+            Some(ResolvedTarget {
+                anchor,
+                base_range: Some([start, start + quote_len]),
+            })
+        }
+        None => {
+            state.push_unresolved(
+                annotation,
+                format!(
+                    "annotation `{}`: text quote `{quote}` was not found in any anchor box",
+                    annotation.id
+                ),
+            );
+            None
+        }
+    }
+}
+
+fn find_anchor_by_node<'a>(document: &'a LayoutDocument, node: &str) -> Option<&'a Anchor> {
+    document
+        .anchors
+        .iter()
+        .find(|anchor| anchor.source.node == node)
+}
+
+fn find_anchor_covering<'a>(
+    document: &'a LayoutDocument,
+    node: &str,
+    start: u32,
+    end: u32,
+) -> Option<&'a Anchor> {
+    let mut fallback = None;
+    for anchor in &document.anchors {
+        if anchor.source.node != node {
+            continue;
+        }
+        let range = anchor.source.offset_range;
+        if start >= range[0] && end <= range[1] {
+            return Some(anchor);
+        }
+        if fallback.is_none() {
+            fallback = Some(anchor);
+        }
+    }
+    fallback
+}
+
+fn verse_node_candidates(line: u32) -> [String; 3] {
+    [
+        format!("v-{line}"),
+        format!("verse-{line}"),
+        format!("line-{line}"),
+    ]
+}
+
+fn node_ref_candidates(
+    document: &LayoutDocument,
+    content: &Content,
+    target: NodeRefTarget,
+) -> Vec<String> {
+    let mut candidates = Vec::new();
+    match target {
+        NodeRefTarget::Title => {
+            candidates.extend(section_ids(content));
+            if let Some(id) = &content.meta.id {
+                candidates.push(id.clone());
+            }
+            candidates.push("title".to_string());
+        }
+        NodeRefTarget::Full => {
+            if let Some(id) = &content.meta.id {
+                candidates.push(id.clone());
+            }
+            if let Some(id) = &document.document.id {
+                candidates.push(id.clone());
+            }
+            candidates.push("full".to_string());
+            candidates.push("document".to_string());
+        }
+    }
+    candidates
+}
+
+/// Section ids of the content body in document order (the `@title` anchor
+/// candidates).
+fn section_ids(content: &Content) -> Vec<String> {
+    let mut ids = Vec::new();
+    collect_section_ids(&content.body, &mut ids);
+    ids
+}
+
+fn collect_section_ids(blocks: &[Block], ids: &mut Vec<String>) {
+    for block in blocks {
+        match block {
+            Block::Section(section) => {
+                ids.push(section.id.clone());
+                collect_section_ids(&section.blocks, ids);
+            }
+            Block::List(list) => {
+                for item in &list.items {
+                    if let Some(blocks) = &item.blocks {
+                        collect_section_ids(blocks, ids);
+                    }
+                }
+            }
+            Block::Table(table) => {
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        if let Some(blocks) = &cell.blocks {
+                            collect_section_ids(blocks, ids);
+                        }
+                    }
+                }
+            }
+            Block::Note(note) => collect_section_ids(&note.blocks, ids),
+            Block::Example(example) => collect_section_ids(&example.blocks, ids),
+            Block::Definition(definition) => collect_section_ids(&definition.blocks, ids),
+            Block::Stanza(stanza) => collect_section_ids(&stanza.blocks, ids),
+            Block::Part(part) => {
+                if let Some(blocks) = &part.blocks {
+                    collect_section_ids(blocks, ids);
+                }
+            }
+            Block::Para(_)
+            | Block::Figure(_)
+            | Block::Formula(_)
+            | Block::VerseLine(_)
+            | Block::TextBlock(_)
+            | Block::Construct(_) => {}
+        }
+    }
+}
+
+fn char_len(text: &str) -> u32 {
+    u32::try_from(text.chars().count()).unwrap_or(u32::MAX)
+}
+
+fn find_quote_offset(text: &str, quote: &str) -> Option<u32> {
+    if quote.is_empty() {
+        return None;
+    }
+    let byte_index = text.find(quote)?;
+    Some(char_len(&text[..byte_index]))
+}
+
+fn count_quote_matches(text: &str, quote: &str) -> usize {
+    if quote.is_empty() {
+        return 0;
+    }
+    text.match_indices(quote).count()
+}
+
+// ---------------------------------------------------------------------------
+// Box lookup and base span geometry
+// ---------------------------------------------------------------------------
+
+fn find_box<'a>(document: &'a LayoutDocument, box_id: &str) -> Option<BoxLocation<'a>> {
+    for page in &document.pages {
+        for region in &page.regions {
+            for item in &region.items {
+                if let Some(location) = find_box_in_item(item, page, box_id) {
+                    return Some(location);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn find_text_block<'a>(document: &'a LayoutDocument, box_id: &str) -> Option<&'a TextBlock> {
+    find_box(document, box_id).and_then(|location| location.text_block)
+}
+
+fn find_box_in_item<'a>(
+    item: &'a BoxItem,
+    page: &'a Page,
+    box_id: &str,
+) -> Option<BoxLocation<'a>> {
+    match item {
+        BoxItem::TextBlock(block) => {
+            if block.id == box_id {
+                return Some(BoxLocation {
+                    page,
+                    rect: block.rect,
+                    text_block: Some(block),
+                });
+            }
+            block.lines.iter().find_map(|line| {
+                line.items
+                    .iter()
+                    .find_map(|run| find_box_in_run(run, page, box_id))
+            })
+        }
+        BoxItem::Line(line) => {
+            if line.id == box_id {
+                return Some(BoxLocation {
+                    page,
+                    rect: line_rect(line),
+                    text_block: None,
+                });
+            }
+            line.items
+                .iter()
+                .find_map(|run| find_box_in_run(run, page, box_id))
+        }
+        BoxItem::TextRun(_) => None,
+        BoxItem::InlineBox(inline) => {
+            if inline.id == box_id {
+                return Some(BoxLocation {
+                    page,
+                    rect: inline.rect,
+                    text_block: None,
+                });
+            }
+            inline
+                .children
+                .iter()
+                .flatten()
+                .find_map(|child| find_box_in_item(child, page, box_id))
+        }
+        BoxItem::PathRun(run) => {
+            if run.id == box_id {
+                run.rect.map(|rect| BoxLocation {
+                    page,
+                    rect,
+                    text_block: None,
+                })
+            } else {
+                None
+            }
+        }
+        BoxItem::ImageRun(run) => (run.id == box_id).then_some(BoxLocation {
+            page,
+            rect: run.rect,
+            text_block: None,
+        }),
+        BoxItem::Image(image) => (image.id == box_id).then_some(BoxLocation {
+            page,
+            rect: image.rect,
+            text_block: None,
+        }),
+        BoxItem::Path(path) => {
+            if path.id == box_id {
+                path.rect.map(|rect| BoxLocation {
+                    page,
+                    rect,
+                    text_block: None,
+                })
+            } else {
+                None
+            }
+        }
+        BoxItem::Table(table) => {
+            if table.id == box_id {
+                return Some(BoxLocation {
+                    page,
+                    rect: table.rect,
+                    text_block: None,
+                });
+            }
+            for row in &table.rows {
+                for cell in &row.cells {
+                    if cell.id == box_id {
+                        return Some(BoxLocation {
+                            page,
+                            rect: cell.rect,
+                            text_block: None,
+                        });
+                    }
+                    if let Some(items) = &cell.items {
+                        for child in items {
+                            if let Some(found) = find_box_in_item(child, page, box_id) {
+                                return Some(found);
+                            }
+                        }
+                    }
+                }
+            }
+            None
+        }
+        BoxItem::Group(group) => {
+            if group.id == box_id {
+                return Some(BoxLocation {
+                    page,
+                    rect: group.rect,
+                    text_block: None,
+                });
+            }
+            group
+                .children
+                .iter()
+                .find_map(|child| find_box_in_item(child, page, box_id))
+        }
+    }
+}
+
+fn find_box_in_run<'a>(run: &'a Run, page: &'a Page, box_id: &str) -> Option<BoxLocation<'a>> {
+    match run {
+        Run::InlineBox(inline) => {
+            if inline.id == box_id {
+                return Some(BoxLocation {
+                    page,
+                    rect: inline.rect,
+                    text_block: None,
+                });
+            }
+            inline
+                .children
+                .iter()
+                .flatten()
+                .find_map(|child| find_box_in_item(child, page, box_id))
+        }
+        Run::PathRun(run) => {
+            if run.id == box_id {
+                run.rect.map(|rect| BoxLocation {
+                    page,
+                    rect,
+                    text_block: None,
+                })
+            } else {
+                None
+            }
+        }
+        Run::ImageRun(run) => (run.id == box_id).then_some(BoxLocation {
+            page,
+            rect: run.rect,
+            text_block: None,
+        }),
+        Run::TextRun(_) => None,
+    }
+}
+
+fn line_rect(line: &Line) -> Rect {
+    Rect {
+        x: line.baseline.x,
+        y: line.baseline.y - line.size.height,
+        width: line.size.width,
+        height: line.size.height,
+    }
+}
+
+fn block_font_size(block: &TextBlock) -> f64 {
+    let from_run = block.lines.iter().find_map(|line| {
+        line.items.iter().find_map(|run| match run {
+            Run::TextRun(run) if run.size.is_finite() && run.size > 0.0 => Some(run.size),
+            _ => None,
+        })
+    });
+    if let Some(size) = from_run {
+        return size;
+    }
+    let from_style = block
+        .style
+        .as_ref()
+        .and_then(|style| style.size.as_ref())
+        .and_then(length_to_pt)
+        .filter(|size| size.is_finite() && *size > 0.0);
+    from_style.unwrap_or(DEFAULT_FONT_SIZE)
+}
+
+fn run_char_count(run: &Run) -> u32 {
+    match run {
+        Run::TextRun(run) => run
+            .text
+            .as_ref()
+            .map(|text| char_len(text))
+            .or_else(|| {
+                run.glyphs
+                    .as_ref()
+                    .map(|glyphs| u32::try_from(glyphs.len()).unwrap_or(u32::MAX))
+            })
+            .unwrap_or(0),
+        Run::InlineBox(_) | Run::PathRun(_) | Run::ImageRun(_) => 0,
+    }
+}
+
+fn line_char_count(line: &Line) -> u32 {
+    line.items
+        .iter()
+        .map(run_char_count)
+        .fold(0u32, u32::saturating_add)
+}
+
+fn block_text(block: &TextBlock) -> String {
+    let mut text = String::new();
+    for line in &block.lines {
+        for run in &line.items {
+            if let Run::TextRun(run) = run {
+                if let Some(content) = &run.text {
+                    text.push_str(content);
+                }
+            }
+        }
+    }
+    text
+}
+
+/// Rect of the base span `base_range` inside the anchor's text block.
+///
+/// The span is mapped proportionally across the characters of the laid-out
+/// lines; a full-block span (or a block without line text metrics) yields
+/// the whole block rect.
+fn base_rect(
+    text_block: Option<&TextBlock>,
+    block_rect: Rect,
+    base_range: Option<IndexRange>,
+    anchor_offset_range: IndexRange,
+) -> Rect {
+    let Some(range) = base_range else {
+        return block_rect;
+    };
+    let Some(block) = text_block else {
+        return block_rect;
+    };
+    let total: u32 = block
+        .lines
+        .iter()
+        .map(line_char_count)
+        .fold(0u32, u32::saturating_add);
+    let start = range[0];
+    let end = range[1];
+    if total == 0 || end <= start || (start == 0 && end >= total) {
+        return block_rect;
+    }
+    let fallback_height = if block.lines.is_empty() {
+        block_rect.height
+    } else {
+        block_rect.height / block.lines.len() as f64
+    };
+    let mut rects = Vec::new();
+    let mut offset = 0u32;
+    let mut cursor_y = block_rect.y;
+    for line in &block.lines {
+        let count = line_char_count(line);
+        let line_height = if line.size.height.is_finite() && line.size.height > 0.0 {
+            line.size.height
+        } else {
+            fallback_height
+        };
+        let line_width = if line.size.width.is_finite() && line.size.width > 0.0 {
+            line.size.width
+        } else {
+            block_rect.width
+        };
+        if count > 0 && end > offset && start < offset.saturating_add(count) {
+            let line_end = offset.saturating_add(count);
+            let local_start = start.max(offset) - offset;
+            let local_end = end.min(line_end).saturating_sub(offset);
+            let denominator = f64::from(count);
+            let x0 = line.baseline.x + line_width * (f64::from(local_start) / denominator);
+            let x1 = line.baseline.x + line_width * (f64::from(local_end) / denominator);
+            rects.push(Rect {
+                x: x0,
+                y: cursor_y,
+                width: (x1 - x0).max(0.0),
+                height: line_height,
+            });
+        }
+        offset = offset.saturating_add(count);
+        cursor_y += line_height;
+    }
+    if rects.is_empty() {
+        // The range falls outside the measured line text; fall back to a
+        // proportional slice of the block width.
+        let span = anchor_offset_range[1].max(end).max(1);
+        let x0 = block_rect.x + block_rect.width * f64::from(start) / f64::from(span);
+        let x1 = block_rect.x + block_rect.width * f64::from(end.min(span)) / f64::from(span);
+        return Rect {
+            x: x0,
+            y: block_rect.y,
+            width: (x1 - x0).max(0.0),
+            height: block_rect.height,
+        };
+    }
+    union_rects(&rects)
+}
+
+fn union_rects(rects: &[Rect]) -> Rect {
+    let x0 = rects
+        .iter()
+        .map(|rect| rect.x)
+        .fold(f64::INFINITY, f64::min);
+    let y0 = rects
+        .iter()
+        .map(|rect| rect.y)
+        .fold(f64::INFINITY, f64::min);
+    let x1 = rects
+        .iter()
+        .map(|rect| rect.x + rect.width)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let y1 = rects
+        .iter()
+        .map(|rect| rect.y + rect.height)
+        .fold(f64::NEG_INFINITY, f64::max);
+    Rect {
+        x: x0,
+        y: y0,
+        width: (x1 - x0).max(0.0),
+        height: (y1 - y0).max(0.0),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lane geometry
+// ---------------------------------------------------------------------------
+
+fn region_rect(page: &Page, name: &str) -> Option<Rect> {
+    page.regions
+        .iter()
+        .find(|region| region.name == name)
+        .map(|region| region.rect)
+}
+
+fn lane_rect(
+    lane: LaneKind,
+    page: &Page,
+    block_rect: Rect,
+    base: Rect,
+    gap: f64,
+    height: f64,
+) -> Rect {
+    match lane {
+        LaneKind::Over => Rect {
+            x: base.x,
+            y: base.y - gap - height,
+            width: base.width,
+            height,
+        },
+        LaneKind::Under => Rect {
+            x: base.x,
+            y: base.y + base.height + gap,
+            width: base.width,
+            height,
+        },
+        LaneKind::InlineAfter => Rect {
+            x: base.x + base.width + gap,
+            y: base.y,
+            width: base.width,
+            height: base.height,
+        },
+        LaneKind::Margin => margin_rect(page, base, gap, height),
+        LaneKind::Marks => base,
+        LaneKind::Interlinear => Rect {
+            x: base.x,
+            y: base.y + base.height + gap,
+            width: base.width,
+            height,
+        },
+        LaneKind::Marker => Rect {
+            x: base.x,
+            y: base.y - gap - height,
+            width: height,
+            height,
+        },
+        LaneKind::SideLine => Rect {
+            x: base.x,
+            y: base.y + base.height + gap,
+            width: base.width,
+            height: SIDE_LINE_THICKNESS,
+        },
+        LaneKind::Annotation => annotation_rect(page, block_rect, gap, height),
+    }
+}
+
+/// Places the annotation in the page margin, preferring the right margin
+/// (the wider margin wins ties) and falling back to the left margin.
+fn margin_rect(page: &Page, base: Rect, gap: f64, height: f64) -> Rect {
+    let media = page.media_box;
+    let (x, width) = match region_rect(page, "body") {
+        Some(body) => {
+            let right_margin = media.x + media.width - (body.x + body.width);
+            let left_margin = body.x - media.x;
+            if right_margin >= left_margin && right_margin > 0.0 {
+                let x = body.x + body.width + gap;
+                (x, (right_margin - gap).max(height))
+            } else if left_margin > 0.0 {
+                let x = media.x + gap;
+                (x, (left_margin - gap).max(height))
+            } else {
+                (media.x + media.width - height - gap, height)
+            }
+        }
+        None => (media.x + media.width - height - gap, height),
+    };
+    Rect {
+        x,
+        y: base.y,
+        width,
+        height,
+    }
+}
+
+/// Places the annotation body in the page's `annotation` (or `footnote`)
+/// region when one exists, otherwise below the anchor's text block.
+fn annotation_rect(page: &Page, block_rect: Rect, gap: f64, height: f64) -> Rect {
+    if let Some(region) = region_rect(page, "annotation").or_else(|| region_rect(page, "footnote"))
+    {
+        return Rect {
+            x: region.x,
+            y: region.y,
+            width: region.width,
+            height,
+        };
+    }
+    Rect {
+        x: block_rect.x,
+        y: block_rect.y + block_rect.height + gap,
+        width: block_rect.width,
+        height,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Collision policy
+// ---------------------------------------------------------------------------
+
+fn overlaps(a: &Rect, b: &Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+fn avoid_collisions(
+    mut rect: Rect,
+    policy: Collision,
+    gap: f64,
+    page: u32,
+    lane: &'static str,
+    occupied: &[Occupant],
+) -> Option<Rect> {
+    let blockers = |rect: &Rect| -> Vec<&Occupant> {
+        occupied
+            .iter()
+            .filter(|occupant| {
+                occupant.page == page && occupant.lane == lane && overlaps(&occupant.rect, rect)
+            })
+            .collect()
+    };
+    match policy {
+        Collision::Overlap => Some(rect),
+        Collision::Drop => blockers(&rect).is_empty().then_some(rect),
+        Collision::Stack => {
+            for _ in 0..=occupied.len() {
+                let colliding = blockers(&rect);
+                if colliding.is_empty() {
+                    return Some(rect);
+                }
+                let bottom = colliding
+                    .iter()
+                    .map(|occupant| occupant.rect.y + occupant.rect.height)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let next_y = bottom + gap;
+                if !next_y.is_finite() || next_y <= rect.y {
+                    break;
+                }
+                rect.y = next_y;
+            }
+            Some(rect)
+        }
+        Collision::Shift => {
+            for _ in 0..=occupied.len() {
+                let colliding = blockers(&rect);
+                if colliding.is_empty() {
+                    return Some(rect);
+                }
+                let right = colliding
+                    .iter()
+                    .map(|occupant| occupant.rect.x + occupant.rect.width)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let next_x = right + gap;
+                if !next_x.is_finite() || next_x <= rect.x {
+                    break;
+                }
+                rect.x = next_x;
+            }
+            Some(rect)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics
+// ---------------------------------------------------------------------------
+
+impl PlacementState {
+    fn push_structured(
+        &mut self,
+        code: &str,
+        severity: Severity,
+        message: String,
+        stage: DiagnosticStage,
+        page: Option<u32>,
+        extra: serde_json::Map<String, Value>,
+    ) {
+        let source = DiagnosticSource::Structured(DiagnosticSourceObject {
+            stage: Some(stage),
+            page,
+            extra,
+            ..DiagnosticSourceObject::default()
+        });
+        if let Ok(diagnostic) = Diagnostic::new(code, severity, message) {
+            self.diagnostics.push(diagnostic.with_source(source));
+        }
+    }
+
+    fn annotation_extra(annotation: &Annotation) -> serde_json::Map<String, Value> {
+        let mut extra = serde_json::Map::new();
+        extra.insert(
+            "annotation".to_string(),
+            Value::String(annotation.id.clone()),
+        );
+        extra.insert("kind".to_string(), Value::String(annotation.kind.clone()));
+        extra
+    }
+
+    fn push_unresolved(&mut self, annotation: &Annotation, message: String) {
+        self.push_structured(
+            "ARO-CONTENT-001",
+            Severity::Warning,
+            message,
+            DiagnosticStage::Content,
+            None,
+            Self::annotation_extra(annotation),
+        );
+    }
+
+    fn push_range_out_of_bounds(
+        &mut self,
+        annotation: &Annotation,
+        node: &str,
+        start: u32,
+        end: u32,
+        source: IndexRange,
+    ) {
+        let mut extra = Self::annotation_extra(annotation);
+        extra.insert("node".to_string(), Value::String(node.to_string()));
+        extra.insert(
+            "range".to_string(),
+            Value::String(format!("[{start}, {end})")),
+        );
+        extra.insert(
+            "source_range".to_string(),
+            Value::String(format!("[{}, {})", source[0], source[1])),
+        );
+        self.push_structured(
+            "ARO-CONTENT-003",
+            Severity::Error,
+            format!(
+                "annotation `{}`: range [{start}, {end}) lies outside `{node}` source range [{}, {})",
+                annotation.id, source[0], source[1]
+            ),
+            DiagnosticStage::Content,
+            None,
+            extra,
+        );
+    }
+
+    fn push_ambiguous_quote(&mut self, annotation: &Annotation, quote: &str, matches: usize) {
+        let mut extra = Self::annotation_extra(annotation);
+        extra.insert("quote".to_string(), Value::String(quote.to_string()));
+        extra.insert("matches".to_string(), Value::from(matches));
+        self.push_structured(
+            "ARO-CONTENT-005",
+            Severity::Warning,
+            format!(
+                "annotation `{}`: text quote `{quote}` matches {matches} locations; using the first",
+                annotation.id
+            ),
+            DiagnosticStage::Content,
+            None,
+            extra,
+        );
+    }
+
+    fn push_missing_box(&mut self, annotation: &Annotation, anchor_id: &str, anchor: &Anchor) {
+        let mut extra = Self::annotation_extra(annotation);
+        extra.insert("anchor".to_string(), Value::String(anchor_id.to_string()));
+        extra.insert("box".to_string(), Value::String(anchor.box_id.clone()));
+        self.push_structured(
+            "ARO-PSM-002",
+            Severity::Error,
+            format!(
+                "annotation `{}`: anchor `{anchor_id}` references missing box id `{}`",
+                annotation.id, anchor.box_id
+            ),
+            DiagnosticStage::Psm,
+            Some(anchor.page),
+            extra,
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn lane_names_match_the_lane_registry() {
+        for (name, spec) in LaneRegistry::builtin().lanes() {
+            let Some(kind) = spec.kind else {
+                continue;
+            };
+            assert_eq!(lane_name(kind), name);
+        }
+    }
+
+    #[test]
+    fn overlaps_detects_intersections_but_not_touching_edges() {
+        let a = rect(0.0, 0.0, 10.0, 10.0);
+        assert!(overlaps(&a, &rect(5.0, 5.0, 10.0, 10.0)));
+        assert!(!overlaps(&a, &rect(10.0, 0.0, 10.0, 10.0)));
+        assert!(!overlaps(&a, &rect(0.0, 20.0, 10.0, 10.0)));
+    }
+
+    #[test]
+    fn stack_policy_moves_rects_below_blockers() {
+        let occupied = vec![Occupant {
+            page: 1,
+            lane: "margin",
+            rect: rect(10.0, 20.0, 30.0, 5.0),
+        }];
+        let placed = avoid_collisions(
+            rect(10.0, 20.0, 30.0, 5.0),
+            Collision::Stack,
+            2.0,
+            1,
+            "margin",
+            &occupied,
+        )
+        .expect("stacked rect");
+        assert_eq!(placed, rect(10.0, 27.0, 30.0, 5.0));
+    }
+
+    #[test]
+    fn drop_policy_skips_colliding_rects_and_shift_moves_right() {
+        let occupied = vec![Occupant {
+            page: 1,
+            lane: "over",
+            rect: rect(0.0, 0.0, 10.0, 5.0),
+        }];
+        assert!(avoid_collisions(
+            rect(0.0, 0.0, 10.0, 5.0),
+            Collision::Drop,
+            2.0,
+            1,
+            "over",
+            &occupied
+        )
+        .is_none());
+        let shifted = avoid_collisions(
+            rect(0.0, 0.0, 10.0, 5.0),
+            Collision::Shift,
+            2.0,
+            1,
+            "over",
+            &occupied,
+        )
+        .expect("shifted rect");
+        assert_eq!(shifted, rect(12.0, 0.0, 10.0, 5.0));
+        let kept = avoid_collisions(
+            rect(0.0, 0.0, 10.0, 5.0),
+            Collision::Overlap,
+            2.0,
+            1,
+            "over",
+            &occupied,
+        )
+        .expect("overlapping rect");
+        assert_eq!(kept, rect(0.0, 0.0, 10.0, 5.0));
+    }
+}

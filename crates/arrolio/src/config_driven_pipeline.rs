@@ -13,7 +13,9 @@ use serde_json::{Map, Value};
 
 use crate::asset_resolver::AssetResolver;
 use crate::common::{Alignment, BoxEdges, Direction, Length, Size, Style};
+use crate::content::Content;
 use crate::content_model::Metadata;
+use crate::diagnostics::Diagnostic;
 use crate::engine::layout_flowables_with_context;
 use crate::error::{ModelError, Result};
 use crate::flavor::Manifest;
@@ -134,6 +136,23 @@ impl ConfigDrivenPipeline {
         metadata: &Metadata,
     ) -> Result<(ResolutionOutcome, Metadata)> {
         self.layout_pages_resolved(xml, metadata)
+    }
+
+    /// Places the annotations of a content document into the annotation
+    /// lanes of a laid-out PSM document, using this flavor's
+    /// `annotation_lanes` configuration.
+    ///
+    /// Wraps [`crate::annotation_lanes::place_annotations`]: existing placed
+    /// annotations (for example footnotes) are untouched, new placements are
+    /// appended to `document.annotations` and unresolved targets are
+    /// appended to `document.diagnostics` and returned.
+    pub fn place_annotations(
+        &self,
+        document: &mut LayoutDocument,
+        content: &Content,
+    ) -> Vec<Diagnostic> {
+        let spec = engine_layout_spec(&self.layout_spec);
+        crate::annotation_lanes::place_annotations(document, content, &spec)
     }
 
     /// Runs the full pipeline and returns multi-page PDF bytes.
