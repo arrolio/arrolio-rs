@@ -373,6 +373,24 @@
                   "kind": {
                     "type": "string"
                   },
+                  "label": {
+                    "type": "string"
+                  },
+                  "requires_title": {
+                    "type": "boolean"
+                  },
+                  "requires_byline": {
+                    "type": "boolean"
+                  },
+                  "toc": {
+                    "type": "boolean"
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "page_template": {
                     "type": "string"
                   }

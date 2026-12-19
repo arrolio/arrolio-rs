@@ -461,6 +461,11 @@ fn magazine_spec() -> LayoutSpec {
             ContentTypeSpec::Name("article".to_string()),
             ContentTypeSpec::Detailed {
                 kind: "column".to_string(),
+                label: None,
+                requires_title: None,
+                requires_byline: None,
+                toc: None,
+                aliases: None,
                 page_template: Some("column".to_string()),
                 extra: json_map(serde_json::json!({"color": "accent"})),
             },

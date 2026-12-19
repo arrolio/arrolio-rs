@@ -4,6 +4,25 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (publication model + configurable content-type taxonomy, design #30)
+
+- `publication` module: `ContentType`, `ContentTypeRegistry` (builtin
+  taxonomy article/editorial/column/news/interview/report/booknotice/
+  errata/foreword/introduction plus aliases; `from_publication_spec`,
+  `register`, `apply_spec`, `resolve`, `classify`),
+  `validate_publication` (structure, unknown kinds, required fields,
+  duplicate ids, languages, page-range gaps/overlaps/inversions,
+  issue-range bounds), `apply_publication_hierarchy`; new diagnostic
+  codes ARO-CONTENT-006…022.
+- `layoutspec::ContentTypeSpec` extended with optional `label`,
+  `requires_title`, `requires_byline`, `toc`, `aliases`.
+- `render_html::render_publication_html`/`render_publication_body`
+  (masthead, sections, article kicker/title/subtitle/byline/abstract/
+  keywords/DOI, bodies) and publication rendering in the reflowable/
+  EPUB path; `style::parse_yaml`/`serialize_yaml`.
+- Bulletin issue fixture and 11 tests in `tests/publication_model.rs`;
+  full suite at 701 tests.
+
 ### Added — 2026-12-20 (configurable HierarchySchema consumption, design #32)
 
 - `hierarchy` module: `apply_to_content`, `apply_to_blocks`,

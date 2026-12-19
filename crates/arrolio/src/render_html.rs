@@ -13,8 +13,8 @@
 
 use crate::common::{Direction, HierarchySchema, PathOp};
 use crate::content::{
-    Block, Content, FigureContent, Inline, List, Section, Table, TableCell, TableRow, Xref,
-    XrefTarget,
+    Article, Block, Content, FigureContent, Inline, Issue, List, Publication, Section, Table,
+    TableCell, TableRow, Xref, XrefTarget,
 };
 use crate::hierarchy;
 use crate::pps::{
@@ -465,9 +465,359 @@ fn heading_contents(section: &Section, show_label: bool) -> String {
 
 /// Render the Content body as a reflowable semantic HTML fragment (no
 /// document wrapper, no layout geometry).
+///
+/// When the Content carries a [`Publication`], its issue tree (masthead,
+/// sections, article headers and article bodies) is rendered after the body
+/// blocks so EPUB and reflowable HTML consumers see the publication content.
 pub fn render_reflowable_body(content: &Content) -> String {
     let hierarchy = hierarchy::effective_hierarchy(content);
-    render_blocks(&content.body, hierarchy)
+    let mut out = render_blocks(&content.body, hierarchy);
+    if let Some(publication) = &content.publication {
+        out.push_str(&render_publication_body_with_hierarchy(
+            publication,
+            hierarchy,
+        ));
+    }
+    out
+}
+
+/// Render a publication (series → volumes → issues → sections → articles)
+/// as a semantic HTML fragment: masthead with title/ISSN, issue headers,
+/// section groups, and article headers (kicker, title, subtitle, byline,
+/// abstract, keywords, DOI, license) above each rendered article body.
+///
+/// Article bodies use the publication's own `hierarchy` schema when present.
+/// Output is deterministic for a given publication.
+pub fn render_publication_body(publication: &Publication) -> String {
+    render_publication_body_with_hierarchy(publication, publication.hierarchy.as_ref())
+}
+
+fn render_publication_body_with_hierarchy(
+    publication: &Publication,
+    hierarchy: Option<&HierarchySchema>,
+) -> String {
+    let mut out = String::new();
+    out.push_str("<article class=\"publication\">\n");
+    out.push_str("<header class=\"masthead\">\n");
+    out.push_str(&format!(
+        "<h1 class=\"publication-title\">{}</h1>\n",
+        escape(&publication.title)
+    ));
+    if let Some(issn) = non_empty(publication.issn.as_deref()) {
+        out.push_str(&format!(
+            "<p class=\"publication-issn\">ISSN {}</p>\n",
+            escape(issn)
+        ));
+    }
+    if let Some(languages) = &publication.languages {
+        let languages: Vec<&str> = languages
+            .iter()
+            .map(String::as_str)
+            .filter(|language| !language.trim().is_empty())
+            .collect();
+        if !languages.is_empty() {
+            out.push_str(&format!(
+                "<p class=\"publication-languages\">{}</p>\n",
+                escape(&languages.join(", "))
+            ));
+        }
+    }
+    out.push_str("</header>\n");
+    if let Some(volumes) = &publication.volumes {
+        for volume in volumes {
+            out.push_str(&format!(
+                "<section class=\"volume\" data-number=\"{}\">\n",
+                volume.number
+            ));
+            out.push_str(&format!(
+                "<h2 class=\"volume-title\">Volume {}</h2>\n",
+                volume.number
+            ));
+            if let Some(issues) = &volume.issues {
+                for issue in issues {
+                    out.push_str(&render_publication_issue(issue, volume.number, hierarchy));
+                }
+            }
+            out.push_str("</section>\n");
+        }
+    }
+    out.push_str("</article>\n");
+    out
+}
+
+fn render_publication_issue(
+    issue: &Issue,
+    volume_number: i64,
+    hierarchy: Option<&HierarchySchema>,
+) -> String {
+    let mut attrs = String::from("<section class=\"issue\"");
+    if let Some(pubid) = non_empty(issue.pubid.as_deref()) {
+        attrs.push_str(&format!(" data-pubid=\"{}\"", escape(pubid)));
+    }
+    if let Some(date) = non_empty(issue.date.as_deref()) {
+        attrs.push_str(&format!(" data-date=\"{}\"", escape(date)));
+    }
+    if let Some(number) = non_empty(issue.number.as_deref()) {
+        attrs.push_str(&format!(" data-number=\"{}\"", escape(number)));
+    }
+    if let Some([start, end]) = issue.page_range {
+        attrs.push_str(&format!(
+            " data-page-start=\"{start}\" data-page-end=\"{end}\""
+        ));
+    }
+    attrs.push_str(">\n");
+
+    let mut out = attrs;
+    out.push_str("<header class=\"issue-header\">\n");
+    if let Some(masthead) = &issue.masthead {
+        if let Some(title) = non_empty(masthead.get("title").and_then(|value| value.as_str())) {
+            out.push_str(&format!(
+                "<h2 class=\"issue-masthead-title\">{}</h2>\n",
+                escape(title)
+            ));
+        }
+    }
+    let mut issue_line = vec![format!("Volume {volume_number}")];
+    if let Some(number) = non_empty(issue.number.as_deref()) {
+        issue_line.push(format!("No. {number}"));
+    }
+    if let Some(date) = non_empty(issue.date.as_deref()) {
+        issue_line.push(date.to_string());
+    }
+    out.push_str(&format!(
+        "<p class=\"issue-line\">{}</p>\n",
+        escape(&issue_line.join(" · "))
+    ));
+    if let Some([start, end]) = issue.page_range {
+        out.push_str(&format!(
+            "<p class=\"issue-page-range\">Pages {start}-{end}</p>\n"
+        ));
+    }
+    out.push_str("</header>\n");
+
+    if let Some(sections) = &issue.sections {
+        for section in sections {
+            out.push_str(&format!(
+                "<section class=\"publication-section\" data-kind=\"{}\">\n",
+                escape(&section.kind)
+            ));
+            out.push_str(&format!(
+                "<h2 class=\"section-title\">{}</h2>\n",
+                escape(&section.title)
+            ));
+            if let Some(articles) = &section.articles {
+                for article in articles {
+                    out.push_str(&render_publication_article(article, hierarchy));
+                }
+            }
+            out.push_str("</section>\n");
+        }
+    }
+    out.push_str("</section>\n");
+    out
+}
+
+fn render_publication_article(article: &Article, hierarchy: Option<&HierarchySchema>) -> String {
+    let mut attrs = format!("<article class=\"article\" id=\"{}\"", escape(&article.id));
+    if let Some(kind) = non_empty(article.kind.as_deref()) {
+        attrs.push_str(&format!(" data-kind=\"{}\"", escape(kind)));
+    }
+    if let Some(lang) = non_empty(article.lang.as_deref()) {
+        attrs.push_str(&format!(" lang=\"{}\"", escape(lang)));
+    }
+    if let Some([start, end]) = article.page_range {
+        attrs.push_str(&format!(
+            " data-page-start=\"{start}\" data-page-end=\"{end}\""
+        ));
+    }
+    attrs.push_str(">\n");
+
+    let mut out = attrs;
+    out.push_str("<header class=\"article-header\">\n");
+    if let Some(kicker) = non_empty(article.kicker.as_deref()) {
+        out.push_str(&format!(
+            "<p class=\"article-kicker\">{}</p>\n",
+            escape(kicker)
+        ));
+    }
+    if let Some(title) = non_empty(article.title.as_deref()) {
+        out.push_str(&format!(
+            "<h3 class=\"article-title\">{}</h3>\n",
+            escape(title)
+        ));
+    }
+    if let Some(subtitle) = non_empty(article.subtitle.as_deref()) {
+        out.push_str(&format!(
+            "<p class=\"article-subtitle\">{}</p>\n",
+            escape(subtitle)
+        ));
+    }
+    if let Some(byline) = &article.byline {
+        out.push_str(&render_byline(byline));
+    }
+    if let Some(abstract_text) = non_empty(article.abstract_text.as_deref()) {
+        out.push_str(&format!(
+            "<div class=\"article-abstract\"><p>{}</p></div>\n",
+            escape(abstract_text)
+        ));
+    }
+    if let Some(keywords) = &article.keywords {
+        let keywords: Vec<&str> = keywords
+            .iter()
+            .map(String::as_str)
+            .filter(|keyword| !keyword.trim().is_empty())
+            .collect();
+        if !keywords.is_empty() {
+            out.push_str("<ul class=\"article-keywords\">\n");
+            for keyword in keywords {
+                out.push_str(&format!("<li>{}</li>\n", escape(keyword)));
+            }
+            out.push_str("</ul>\n");
+        }
+    }
+    if let Some(doi) = non_empty(article.doi.as_deref()) {
+        out.push_str(&format!(
+            "<p class=\"article-doi\">DOI: <span class=\"doi\">{}</span></p>\n",
+            escape(doi)
+        ));
+    }
+    if let Some(license) = non_empty(article.license.as_deref()) {
+        out.push_str(&format!(
+            "<p class=\"article-license\">{}</p>\n",
+            escape(license)
+        ));
+    }
+    out.push_str("</header>\n");
+    if let Some(body) = &article.body {
+        if !body.is_empty() {
+            out.push_str("<div class=\"article-body\">\n");
+            out.push_str(&render_blocks(body, hierarchy));
+            out.push_str("</div>\n");
+        }
+    }
+    out.push_str("</article>\n");
+    out
+}
+
+fn render_byline(byline: &serde_json::Map<String, serde_json::Value>) -> String {
+    let author_values: &[serde_json::Value] = byline
+        .get("authors")
+        .and_then(|value| value.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut authors = Vec::new();
+    for author in author_values {
+        let Some(map) = author.as_object() else {
+            continue;
+        };
+        let name = non_empty(map.get("name").and_then(|value| value.as_str()));
+        let affiliation = map.get("affiliation").and_then(affiliation_text);
+        let orcid = non_empty(map.get("orcid").and_then(|value| value.as_str()));
+        let ror = non_empty(map.get("ror").and_then(|value| value.as_str()));
+        if name.is_none() && affiliation.is_none() && orcid.is_none() && ror.is_none() {
+            continue;
+        }
+        let mut attrs = String::new();
+        if let Some(orcid) = orcid {
+            attrs.push_str(&format!(" data-orcid=\"{}\"", escape(orcid)));
+        }
+        if let Some(ror) = ror {
+            attrs.push_str(&format!(" data-ror=\"{}\"", escape(ror)));
+        }
+        let mut inner = String::new();
+        if let Some(name) = name {
+            inner.push_str(&format!(
+                "<span class=\"author-name\">{}</span>",
+                escape(name)
+            ));
+        }
+        if let Some(affiliation) = affiliation {
+            inner.push_str(&format!(
+                "<span class=\"author-affiliation\">{}</span>",
+                escape(&affiliation)
+            ));
+        }
+        if let Some(orcid) = orcid {
+            inner.push_str(&format!(
+                "<span class=\"author-orcid\">{}</span>",
+                escape(orcid)
+            ));
+        }
+        if let Some(ror) = ror {
+            inner.push_str(&format!(
+                "<span class=\"author-ror\">{}</span>",
+                escape(ror)
+            ));
+        }
+        authors.push(format!("<span class=\"author\"{attrs}>{inner}</span>"));
+    }
+    if authors.is_empty() {
+        if let Some(name) = non_empty(byline.get("name").and_then(|value| value.as_str())) {
+            return format!(
+                "<p class=\"byline\"><span class=\"author\"><span class=\"author-name\">{}</span></span></p>\n",
+                escape(name)
+            );
+        }
+        return String::new();
+    }
+    let mut out = String::from("<p class=\"byline\">\n");
+    for (index, author) in authors.iter().enumerate() {
+        if index > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(author);
+    }
+    out.push_str("\n</p>\n");
+    out
+}
+
+fn affiliation_text(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => non_empty(Some(text.as_str())).map(str::to_string),
+        serde_json::Value::Array(items) => {
+            let parts: Vec<String> = items.iter().filter_map(affiliation_text).collect();
+            if parts.is_empty() {
+                None
+            } else {
+                Some(parts.join(", "))
+            }
+        }
+        serde_json::Value::Object(map) => map
+            .get("name")
+            .and_then(|value| value.as_str())
+            .and_then(|text| non_empty(Some(text)))
+            .map(str::to_string),
+        _ => None,
+    }
+}
+
+fn non_empty(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|text| !text.is_empty())
+}
+
+/// Render a publication as a full deterministic reflowable HTML5 document
+/// (masthead, issues, sections, article headers and article bodies).
+pub fn render_publication_html(publication: &Publication) -> String {
+    let lang = publication
+        .languages
+        .as_ref()
+        .and_then(|languages| {
+            languages
+                .iter()
+                .map(String::as_str)
+                .find(|language| !language.trim().is_empty())
+        })
+        .unwrap_or("und");
+    let mut out = String::new();
+    out.push_str("<!DOCTYPE html>\n");
+    out.push_str(&format!(
+        "<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n</head>\n<body>\n<main class=\"arrolio-publication\">\n",
+        escape(lang),
+        escape(&publication.title)
+    ));
+    out.push_str(&render_publication_body(publication));
+    out.push_str("</main>\n</body>\n</html>\n");
+    out
 }
 
 /// Render a Content document as a full reflowable HTML5 document with
@@ -524,8 +874,7 @@ pub fn render_reflowable_html_with(content: &Content, options: &ReflowableHtmlOp
         }
     }
     out.push_str("<main class=\"arrolio-content\">\n");
-    let hierarchy = hierarchy::effective_hierarchy(content);
-    out.push_str(&render_blocks(&content.body, hierarchy));
+    out.push_str(&render_reflowable_body(content));
     out.push_str("</main>\n</body>\n</html>\n");
     out
 }

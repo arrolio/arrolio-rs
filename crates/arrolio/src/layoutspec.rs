@@ -479,12 +479,27 @@ pub struct Layer {
     pub conditions: Option<Vec<String>>,
 }
 
+/// One configured content-type taxonomy entry. A bare name declares a type
+/// with default metadata; the detailed form adds label, required-field, TOC,
+/// alias and page-template metadata.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ContentTypeSpec {
+    /// A bare content-type kind name.
     Name(String),
+    /// A content-type kind with optional metadata overrides.
     Detailed {
         kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        requires_title: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        requires_byline: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toc: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        aliases: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page_template: Option<String>,
         #[serde(flatten, default)]

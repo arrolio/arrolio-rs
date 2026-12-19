@@ -50,6 +50,7 @@ pub mod math_ml;
 pub mod numerals;
 pub mod pps;
 pub mod psm;
+pub mod publication;
 pub mod registry;
 pub mod render_html;
 pub mod render_pdf;
@@ -82,6 +83,7 @@ pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
 pub use numerals::chinese_numeral;
 pub use pps::{lower_psm, lower_psm_with_diagnostics, PagePresentation};
 pub use psm::{validate_psm, LayoutDocument};
+pub use publication::{validate_publication, ContentType, ContentTypeRegistry};
 pub use registry::{
     AnnotationKindRegistry, BoxRoleRegistry, HandlerRegistry, LaneKindSpec, LaneRegistry,
     LayoutHandler, LayoutHandlerRegistry,

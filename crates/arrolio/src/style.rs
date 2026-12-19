@@ -765,12 +765,23 @@ impl Loader {
     }
 }
 
-pub(crate) fn parse_yaml(source: &str) -> Result<Value> {
+/// Parses a YAML document into a [`Value`]. Empty/comment-only documents
+/// produce `Value::Null`.
+pub fn parse_yaml(source: &str) -> Result<Value> {
     if yaml_is_empty(source) {
         return Ok(Value::Null);
     }
     yeptris::from_str::<Value>(source)
         .map_err(|error| ModelError::Validation(format!("could not parse YAML: {error}")))
+}
+
+/// Serializes any serde value to YAML text using the shared YAML emitter.
+pub fn serialize_yaml<T: serde::Serialize + ?Sized>(value: &T) -> Result<String> {
+    let yaml_value = yeptris::to_value(value).map_err(|error| {
+        ModelError::Validation(format!("could not convert value to YAML: {error}"))
+    })?;
+    yeptris::to_string(&yaml_value)
+        .map_err(|error| ModelError::Validation(format!("could not serialize YAML: {error}")))
 }
 
 fn yaml_is_empty(source: &str) -> bool {
