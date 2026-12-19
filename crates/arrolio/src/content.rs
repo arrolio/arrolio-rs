@@ -319,7 +319,8 @@ pub enum ValueOrInlines {
 }
 
 /// Annotation target union covering the 8 CHAM target syntaxes:
-/// `{N}` marker range (char_range), `@title`/`@full` (node_ref),
+/// `{N}` unresolved marker reference (marker) or resolved marker range
+/// (char_range), `@title`/`@full` (node_ref),
 /// `@verse:N:C-E` / `@position:N:C-E` / `@v:N` (verse_range),
 /// `@[text]` / `@N[text]` (text_quote).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -348,6 +349,11 @@ pub enum Target {
         quote: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         verse_hint: Option<u32>,
+    },
+    /// `{N}` marker reference from a CHAM annotation entry, before the
+    /// marker range is resolved to a concrete `char_range` (node + offsets).
+    Marker {
+        marker_id: u32,
     },
 }
 

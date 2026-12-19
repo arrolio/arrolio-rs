@@ -4,6 +4,28 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (style registry, layout-spec loader, asset resolver, embedded blocks, CHAM annotation entries)
+
+- `arrolio::style`: `StyleValue`, `Definition`, `Registry` and
+  `Loader` mirroring Ruby `Arrolio::Style` (defaults, truthy/numeric
+  coercion, parent-chain resolution with cycle protection).
+- `arrolio::layout_spec`: Ruby-compatible `LayoutSpec` + `Loader`
+  (YAML via `yeptris`), `PageTemplate`/`Region`/`RegionExtents`,
+  `PageTemplateSelector`, `ScaleLength`, `LaneSpec`, `Layer`, `Flow`,
+  `parse_length` and `resolve_style`.
+- `arrolio::asset_resolver`: `AssetResolver` (`resolve`,
+  `from_input_path`, relative/absolute/http handling).
+- `arrolio::embedded_block_extractor`: leptris-based element tree
+  extraction of embedded note/example blocks, skipping section
+  ancestors.
+- `arrolio::cham::parse_annotations`: CHAM annotation-entry parser
+  with typed `ARO-CONTENT-001`/`002` diagnostics; `Target::Marker`
+  added to the Content schema for unresolved `{N}` entries.
+- Workspace dependency `yeptris` 0.6.113 (`vendored`).
+- 48 tests across `tests/style.rs`, `tests/layoutspec_loader.rs`,
+  `tests/asset_resolver.rs`, `tests/embedded_block_extractor.rs`,
+  `tests/cham_entries.rs`.
+
 ### Added — 2026-12-19 (font manifest, resolver, and shared helper modules)
 
 - `arrolio::font`: `Manifest` (per-family variant map + fallback chain,

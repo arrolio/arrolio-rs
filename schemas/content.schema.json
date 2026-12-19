@@ -761,7 +761,7 @@
       "additionalProperties": false
     },
     "target": {
-      "description": "Annotation target union covering the 8 CHAM target syntaxes: {N} marker range (char_range), @title/@full (node_ref), @verse:N:C-E / @position:N:C-E / @v:N (verse_range), @[text] / @N[text] (text_quote). Overlapping and nested ranges are allowed.",
+      "description": "Annotation target union covering the 8 CHAM target syntaxes: {N} marker reference (marker) or resolved marker range (char_range), @title/@full (node_ref), @verse:N:C-E / @position:N:C-E / @v:N (verse_range), @[text] / @N[text] (text_quote). Overlapping and nested ranges are allowed.",
       "oneOf": [
         {
           "type": "object",
@@ -844,6 +844,21 @@
             "verse_hint": {
               "type": "integer",
               "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "{N} marker reference from a CHAM annotation entry, before the marker range is resolved to a char_range.",
+          "required": ["type", "marker_id"],
+          "properties": {
+            "type": {
+              "const": "marker"
+            },
+            "marker_id": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           "additionalProperties": false
