@@ -8,8 +8,8 @@ use arrolio::pps::{
     ShapeDraw, ShapeKind,
 };
 use arrolio::psm::{
-    BoxItem, Group, Image, ImageRun, InlineBox, Line, Path, PathRun, Run, StructChild, Table,
-    TableCell, TableRow, TextBlock, TextRun,
+    BoxItem, Group, Image, ImageRun, InlineBox, Line, LineKind, Path, PathRun, Run, StructChild,
+    Table, TableCell, TableRow, TextBlock, TextRun,
 };
 use arrolio::ModelError;
 
@@ -113,6 +113,7 @@ fn psm_language_covers_every_box_kind() {
         }),
     };
     let line_with_runs = Line {
+        kind: LineKind::Line,
         id: "line-runs".to_string(),
         baseline: Point { x: 10.0, y: 20.0 },
         size: Size {

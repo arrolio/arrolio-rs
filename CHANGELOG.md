@@ -4,6 +4,22 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (Rust layout.json golden suite + schema parity)
+
+- `crates/arrolio/tests/layout_golden.rs`: Rust port of the Ruby
+  layout.json golden suite — deterministic scenario (heading, inline
+  runs, footnote, second text page, manual page with rect/line/image),
+  engine → PSM → canonical JSON golden (`tests/fixtures/golden/
+  layout.json`) and first lowered PPS page (`page-1.pps.json`);
+  `ARROLIO_UPDATE_GOLDEN=1` regeneration; schema validation against
+  `psm.schema.json`/`pps.schema.json`; canonical byte-equality;
+  determinism.
+- Shared `tests/common/schema.rs` JSON-Schema helper and a
+  schema-envelope parity test (schema ids, versions, `$id`, `$schema`).
+- PSM `Line` gains the schema-required `"type": "line"` tag
+  (`LineKind`); golden fixture line endings pinned with `.gitattributes`.
+- 6 new tests; full suite at 519 tests.
+
 ### Added — 2026-12-20 (PSM streams/fragments: annotation & float streams, break kinds, continuation)
 
 - Engine emits `stream-annotation` (`Flow::Annotation`) whenever

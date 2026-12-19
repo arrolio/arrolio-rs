@@ -2,3 +2,7 @@
 # keep their line endings exactly as committed (no CRLF conversion on
 # Windows checkouts) or parsanol's checksum verification fails.
 crates/arrolio/grammars/** -text
+
+# Golden layout fixtures are compared byte-exactly after canonicalization:
+# keep LF line endings on every checkout.
+crates/arrolio/tests/fixtures/golden/** text eol=lf
