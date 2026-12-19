@@ -4,6 +4,15 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (page geometry)
+
+- `arrolio::geometry`: page masters compile to concrete geometry mirroring
+  Ruby `Arrolio::LayoutSpec::PageTemplate` — named page sizes (A3..Tabloid),
+  absolute length conversion (pt/mm/cm/in/pc), margins (single or edges,
+  start/end fallbacks), region extents and computed body/before/after/
+  start/end rects; `LayoutSpec::page_geometry(name)` with a typed error for
+  unknown masters.
+
 ### Added — 2026-12-19 (PSM to PPS lowering)
 
 - `arrolio::pps::lower_psm`: pure lowering of a `LayoutDocument` into
