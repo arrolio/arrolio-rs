@@ -51,6 +51,9 @@ pub fn margin_overlap(previous_space_after: f64, current_space_before: f64) -> f
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextStyle {
     pub font_name: String,
+    /// Font fallback chain tried per character when `font_name` has no
+    /// glyph for it. Empty means no fallback chain (original behaviour).
+    pub font_fallbacks: Vec<String>,
     pub font_size: f64,
     pub fill_color: Option<String>,
     pub underline: bool,
@@ -98,6 +101,7 @@ impl Default for TextStyle {
     fn default() -> Self {
         Self {
             font_name: "Helvetica".to_string(),
+            font_fallbacks: Vec::new(),
             font_size: 12.0,
             fill_color: None,
             underline: false,
@@ -130,6 +134,7 @@ impl TextStyle {
     /// decoration flags (Ruby `InlineRun.new(text, style: style)`).
     pub fn run(&self, text: impl Into<String>) -> ParagraphRun {
         let mut run = ParagraphRun::plain(text, self.font_size);
+        run.font_fallbacks = self.font_fallbacks.clone();
         run.fill_color = self.fill_color.clone();
         run.underline = self.underline;
         run.overline = self.overline;
@@ -137,6 +142,15 @@ impl TextStyle {
         run.wavy = self.wavy;
         run.side_line = self.side_line.clone();
         run
+    }
+
+    /// A [`GlyphMeasurer`] for this style's font and fallback chain.
+    pub fn measurer(&self) -> GlyphMeasurer {
+        if self.font_fallbacks.is_empty() {
+            GlyphMeasurer::new(&self.font_name)
+        } else {
+            GlyphMeasurer::new_with_fallbacks(&self.font_name, &self.font_fallbacks)
+        }
     }
 
     /// Effective line height: the character-grid `line_pitch` when set to
@@ -157,6 +171,7 @@ impl From<&crate::style::Definition> for TextStyle {
     fn from(definition: &crate::style::Definition) -> Self {
         Self {
             font_name: definition.font_name.clone(),
+            font_fallbacks: definition.font_fallbacks.clone(),
             font_size: definition.font_size,
             fill_color: definition.fill_color_string(),
             underline: definition.underline,
@@ -211,7 +226,7 @@ pub struct TextFlowable {
 
 impl TextFlowable {
     pub fn new(runs: Vec<ParagraphRun>, style: TextStyle) -> Self {
-        let measurer = GlyphMeasurer::new(&style.font_name);
+        let measurer = style.measurer();
         Self {
             runs,
             style,
@@ -770,7 +785,7 @@ impl TocLineFlowable {
     }
 
     pub fn line_height(&self) -> f64 {
-        let measurer = GlyphMeasurer::new(&self.style.font_name);
+        let measurer = self.style.measurer();
         self.style.line_height(&measurer)
     }
 
@@ -795,7 +810,7 @@ impl TocLineFlowable {
     /// Emits the title box, the right-aligned page-number box, and the
     /// optional dot-leader box. Consumes the line height.
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
-        let measurer = GlyphMeasurer::new(&self.style.font_name);
+        let measurer = self.style.measurer();
         let line_h = self.line_height();
         let indent = self.style.margin_left;
         let x = x + indent;
@@ -1034,6 +1049,9 @@ impl FootnoteMarkerFlowable {
         };
         if let Some(font) = &definition.font {
             style.font_name = font.clone();
+        }
+        if let Some(fallbacks) = &definition.font_fallbacks {
+            style.font_fallbacks = fallbacks.clone();
         }
         if let Some(size) = definition
             .size
@@ -1950,7 +1968,7 @@ impl RotatedText {
     }
 
     pub fn line_height(&self) -> f64 {
-        let measurer = GlyphMeasurer::new(&self.style.font_name);
+        let measurer = self.style.measurer();
         self.style.line_height(&measurer)
     }
 
@@ -1960,7 +1978,7 @@ impl RotatedText {
 
     pub fn emit(&self, x: f64, y: f64, _width: f64) -> (Vec<PlacedBox>, f64) {
         let line_h = self.line_height();
-        let measurer = GlyphMeasurer::new(&self.style.font_name);
+        let measurer = self.style.measurer();
         let text_w = measurer.width_of_string(&self.text, self.style.font_size);
         let placed = PlacedRotatedText {
             x,

@@ -326,8 +326,10 @@ impl ConfigDrivenPipeline {
         let mut names = Vec::new();
         for style_name in self.layout_spec.styles.names() {
             let definition = self.layout_spec.resolve_style(&style_name);
-            if !definition.font_name.is_empty() && !names.contains(&definition.font_name) {
-                names.push(definition.font_name);
+            for name in std::iter::once(&definition.font_name).chain(&definition.font_fallbacks) {
+                if !name.is_empty() && !names.contains(name) {
+                    names.push(name.clone());
+                }
             }
         }
         names
@@ -527,6 +529,8 @@ fn engine_layout_spec(flavor: &LayoutSpec) -> crate::layoutspec::LayoutSpec {
         "footnote".to_string(),
         Style {
             font: Some(footnote.font_name.clone()),
+            font_fallbacks: (!footnote.font_fallbacks.is_empty())
+                .then(|| footnote.font_fallbacks.clone()),
             size: Some(Length::Float(footnote.font_size)),
             align: Alignment::from_name(&footnote.align),
             ..Style::default()
@@ -538,6 +542,8 @@ fn engine_layout_spec(flavor: &LayoutSpec) -> crate::layoutspec::LayoutSpec {
             "annotation".to_string(),
             Style {
                 font: Some(annotation.font_name.clone()),
+                font_fallbacks: (!annotation.font_fallbacks.is_empty())
+                    .then(|| annotation.font_fallbacks.clone()),
                 size: Some(Length::Float(annotation.font_size)),
                 align: Alignment::from_name(&annotation.align),
                 ..Style::default()

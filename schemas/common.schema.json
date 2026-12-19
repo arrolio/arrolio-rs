@@ -261,6 +261,13 @@
         "font": {
           "type": "string"
         },
+        "font_fallbacks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Fallback font family names tried per character when `font` has no glyph for it (the tail of a CSS `font-family` list)."
+        },
         "size": {
           "$ref": "#/$defs/length"
         },

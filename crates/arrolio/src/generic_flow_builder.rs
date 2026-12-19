@@ -206,7 +206,11 @@ impl GenericFlowBuilder {
             return 0.0;
         }
         let definition = self.layout_spec.resolve_style("bibitem_marker");
-        let measurer = GlyphMeasurer::new(&definition.font_name);
+        let measurer = if definition.font_fallbacks.is_empty() {
+            GlyphMeasurer::new(&definition.font_name)
+        } else {
+            GlyphMeasurer::new_with_fallbacks(&definition.font_name, &definition.font_fallbacks)
+        };
         measurer.width_of_string(&format!("{tag} "), definition.font_size)
     }
 }
@@ -609,6 +613,7 @@ impl BuildContext<'_> {
         ParagraphRun {
             text: run.text.clone(),
             font: Some(definition.font_name.clone()),
+            font_fallbacks: definition.font_fallbacks.clone(),
             font_size: definition.font_size,
             font_size_scale: run.font_size_scale,
             character_spacing: definition.character_spacing,
@@ -1216,6 +1221,7 @@ fn paragraph_run_with_definition(text: &str, definition: &Definition) -> Paragra
     ParagraphRun {
         text: text.to_string(),
         font: Some(definition.font_name.clone()),
+        font_fallbacks: definition.font_fallbacks.clone(),
         font_size: definition.font_size,
         font_size_scale: 1.0,
         character_spacing: definition.character_spacing,

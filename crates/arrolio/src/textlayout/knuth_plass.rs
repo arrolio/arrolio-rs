@@ -81,6 +81,7 @@ impl Item {
 #[derive(Debug, Clone, PartialEq)]
 struct Signature {
     font: Option<String>,
+    font_fallbacks: Vec<String>,
     font_size: f64,
     font_size_scale: f64,
     character_spacing: f64,
@@ -101,6 +102,7 @@ impl Signature {
     fn of(run: &ParagraphRun) -> Self {
         Self {
             font: run.font.clone(),
+            font_fallbacks: run.font_fallbacks.clone(),
             font_size: run.font_size,
             font_size_scale: run.font_size_scale,
             character_spacing: run.character_spacing,
@@ -122,6 +124,7 @@ impl Signature {
         ParagraphRun {
             text,
             font: self.font,
+            font_fallbacks: self.font_fallbacks,
             font_size: self.font_size,
             font_size_scale: self.font_size_scale,
             character_spacing: self.character_spacing,

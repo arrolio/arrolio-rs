@@ -43,6 +43,11 @@ pub struct FontSpec<'a> {
     /// Optional raw `GSUB` table bytes (e.g. vertical `vert`/`vrt2`
     /// single substitutions).
     pub gsub: Option<&'a [u8]>,
+    /// Extra Unicode-to-glyph mappings merged into the `cmap` format 4
+    /// subtable (BMP code points only), e.g. a CJK ideograph mapped to a
+    /// glyph id added with `extra_glyphs`. Empty by default, leaving the
+    /// generated font bytes unchanged.
+    pub extra_cmap: &'a [(u32, u16)],
 }
 
 impl<'a> Default for FontSpec<'a> {
@@ -59,6 +64,7 @@ impl<'a> Default for FontSpec<'a> {
             vertical: None,
             variations: None,
             gsub: None,
+            extra_cmap: &[],
         }
     }
 }
@@ -241,8 +247,8 @@ fn vorg_table(vertical: &VerticalSpec<'_>) -> Vec<u8> {
     table
 }
 
-fn build_format_4_subtable() -> Vec<u8> {
-    let mappings: [(u16, u16); 7] = [
+fn build_format_4_subtable(spec: &FontSpec<'_>) -> Vec<u8> {
+    let base_mappings: [(u16, u16); 7] = [
         (0x0020, 1), // space
         (0x0041, 2), // A
         (0x0042, 3), // B
@@ -251,7 +257,15 @@ fn build_format_4_subtable() -> Vec<u8> {
         (0x00C1, 6), // Aacute composite
         (0x0301, 5), // combining acute
     ];
-    let mut segments: Vec<(u16, u16)> = mappings.to_vec();
+    let mut mapped: BTreeMap<u16, u16> = base_mappings.into_iter().collect();
+    for &(codepoint, gid) in spec.extra_cmap {
+        if let Ok(codepoint) = u16::try_from(codepoint) {
+            if codepoint != 0xFFFF {
+                mapped.insert(codepoint, gid);
+            }
+        }
+    }
+    let mut segments: Vec<(u16, u16)> = mapped.into_iter().collect();
     segments.push((0xFFFF, 0));
     let seg_count = segments.len();
     let seg_count_x2 = (seg_count * 2) as u16;
@@ -349,7 +363,7 @@ fn build_format_14_subtable(variations: &VariationSpec<'_>) -> Vec<u8> {
 }
 
 fn cmap_table(spec: &FontSpec<'_>) -> Vec<u8> {
-    let mut subtables: Vec<(u16, u16, Vec<u8>)> = vec![(3, 1, build_format_4_subtable())];
+    let mut subtables: Vec<(u16, u16, Vec<u8>)> = vec![(3, 1, build_format_4_subtable(spec))];
     if let Some(variations) = &spec.variations {
         subtables.push((0, 5, build_format_14_subtable(variations)));
     }

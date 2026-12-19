@@ -4,6 +4,22 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (font fallback chain + CJK glyph coverage, design #16)
+
+- `fontmetrics`: `has_glyph` coverage queries; `resolve_font_for_char`;
+  fallback-aware `GlyphMeasurer` (`new_with_fallbacks`,
+  `with_fallbacks`, `fallback_font_names`).
+- `font_fallbacks` on `style::Definition` (YAML list or comma-separated
+  `font_fallbacks`/`font-fallbacks`), `common::Style`, `TextStyle`,
+  `ParagraphRun`; CSS `font-family` lists populate primary + fallbacks;
+  flow builder projection; `TextStyle::measurer`.
+- Per-character fallback measurement in horizontal, Knuth–Plass and
+  vertical layout; engine splits PSM runs by resolved font (horizontal
+  and vertical); config pipeline collects fallback fonts for embedding.
+- 7 tests in `tests/font_fallback.rs` (synthetic disjoint-coverage
+  fonts, measurement, run splitting, PDF embedding of both fonts);
+  full suite at 771 passed, 1 ignored.
+
 ### Added — 2026-12-20 (annotation lane details: marker, 雙行小注, marks, annotation stream, design #27)
 
 - `annotation_lanes::render_annotations`: numbered marker glyphs for the

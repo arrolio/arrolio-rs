@@ -176,6 +176,22 @@ impl InlineMeasure for HorizontalMeasure {
         )
     }
 
+    fn char_break_width(
+        &self,
+        fallback: &GlyphMeasurer,
+        first_font_size: f64,
+        run: &ParagraphRun,
+        character: char,
+    ) -> f64 {
+        if run.font_fallbacks.is_empty() {
+            let mut buffer = [0u8; 4];
+            let text = character.encode_utf8(&mut buffer);
+            return fallback.width_of_run(text, first_font_size, run.character_spacing, 0.0);
+        }
+        let measurer = measurer_for(run, fallback);
+        measurer.advance_width(character, run.font_size * run.font_size_scale)
+    }
+
     fn text_autospace(&self) -> bool {
         self.text_autospace
     }
@@ -193,6 +209,10 @@ pub enum BaselineShift {
 pub struct ParagraphRun {
     pub text: String,
     pub font: Option<String>,
+    /// Font fallback chain for this run: font names tried per character
+    /// when `font` (or the paragraph font) has no glyph for it. Empty
+    /// means no fallback chain.
+    pub font_fallbacks: Vec<String>,
     pub font_size: f64,
     pub font_size_scale: f64,
     pub character_spacing: f64,
@@ -235,6 +255,7 @@ impl ParagraphRun {
         Self {
             text: text.into(),
             font: None,
+            font_fallbacks: Vec::new(),
             font_size,
             font_size_scale: 1.0,
             character_spacing: 0.0,
@@ -323,6 +344,10 @@ impl Line {
 }
 
 fn measurer_for(run: &ParagraphRun, fallback: &GlyphMeasurer) -> GlyphMeasurer {
+    let primary = run.font.as_deref().unwrap_or(fallback.font_name());
+    if !run.font_fallbacks.is_empty() {
+        return GlyphMeasurer::new_with_fallbacks(primary, &run.font_fallbacks);
+    }
     match &run.font {
         Some(name) if name != fallback.font_name() => GlyphMeasurer::new(name),
         _ => fallback.clone(),

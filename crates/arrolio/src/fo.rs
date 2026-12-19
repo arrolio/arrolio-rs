@@ -388,6 +388,7 @@ impl FoStyle {
         let style = self.to_text_style();
         let mut run = ParagraphRun::plain(text, style.font_size);
         run.font = Some(style.font_name.clone());
+        run.font_fallbacks = style.font_fallbacks.clone();
         run.fill_color = style.fill_color.clone();
         run.underline = style.underline;
         run.overline = style.overline;

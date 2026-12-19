@@ -36,6 +36,7 @@ fn base_master() -> PageMaster {
 fn text_style(writing_mode: WritingMode) -> TextStyle {
     TextStyle {
         font_name: "Times-Roman".to_string(),
+        font_fallbacks: Vec::new(),
         font_size: 10.0,
         line_spacing: 1.2,
         align: Alignment::Left,

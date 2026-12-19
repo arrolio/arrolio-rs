@@ -93,6 +93,14 @@ impl AfmMetrics {
         self.widths.get(&(character as u32)).copied().unwrap_or(0.0)
     }
 
+    /// Whether the AFM font covers `character`.
+    ///
+    /// The standard-14 metrics tables carry one `C`/`WX` record per encoded
+    /// glyph, so the width table doubles as the coverage table.
+    pub fn has_glyph(&self, character: char) -> bool {
+        self.widths.contains_key(&(character as u32))
+    }
+
     pub fn width_of_string(&self, text: &str, font_size: f64) -> f64 {
         let scale = font_size / UNITS_PER_EM;
         text.chars()
@@ -252,6 +260,11 @@ impl TrueTypeMetrics {
         f64::from(advances.get(gid as usize).copied().unwrap_or(0))
     }
 
+    /// Whether the font's Unicode `cmap` maps `character` to a glyph.
+    pub fn has_glyph(&self, character: char) -> bool {
+        self.cmap.contains_key(&(character as u32))
+    }
+
     pub fn width_of_string(&self, text: &str, font_size: f64) -> f64 {
         let scale = font_size / self.units_per_em();
         text.chars()
@@ -375,6 +388,15 @@ impl Metrics {
         match self {
             Metrics::Afm(metrics) => metrics.advance_width(character),
             Metrics::TrueType(metrics) => metrics.advance_width(character),
+        }
+    }
+
+    /// Whether the resolved font has a glyph for `character` (AFM width
+    /// table for standard-14 fonts, Unicode `cmap` for TrueType fonts).
+    pub fn has_glyph(&self, character: char) -> bool {
+        match self {
+            Metrics::Afm(metrics) => metrics.has_glyph(character),
+            Metrics::TrueType(metrics) => metrics.has_glyph(character),
         }
     }
 
@@ -549,13 +571,48 @@ impl Registry {
     }
 }
 
+/// Resolves the font that covers `character` in a fallback chain: returns
+/// `primary` when its metrics have a glyph for `character`, otherwise the
+/// first font in `fallbacks` whose metrics cover it, otherwise `primary`.
+///
+/// Fonts are looked up through the process-global [`Registry`], so
+/// registered TrueType fonts take priority over the standard-14 AFM data.
+pub fn resolve_font_for_char(primary: &str, fallbacks: &[String], character: char) -> String {
+    if Registry::get(primary).is_some_and(|metrics| metrics.has_glyph(character)) {
+        return primary.to_string();
+    }
+    for fallback in fallbacks {
+        if Registry::get(fallback).is_some_and(|metrics| metrics.has_glyph(character)) {
+            return fallback.clone();
+        }
+    }
+    primary.to_string()
+}
+
+#[derive(Debug, Clone)]
+struct FallbackFont {
+    font_name: String,
+    metrics: Option<Metrics>,
+}
+
+fn has_glyph(metrics: Option<&Metrics>, character: char) -> bool {
+    metrics.is_some_and(|metrics| metrics.has_glyph(character))
+}
+
 /// Measures text in a registered TrueType font, a standard-14 font, or
 /// falls back to the Ruby estimate (0.5em per character) for unknown
 /// fonts.
+///
+/// A measurer may carry a per-character font fallback chain (see
+/// [`GlyphMeasurer::with_fallbacks`]): characters the primary font does
+/// not cover are measured with the first fallback font that has a glyph
+/// for them. With an empty chain (the default) every measurement is
+/// identical to the single-font behaviour.
 #[derive(Debug, Clone)]
 pub struct GlyphMeasurer {
     font_name: String,
     metrics: Option<Metrics>,
+    fallbacks: Vec<FallbackFont>,
 }
 
 impl GlyphMeasurer {
@@ -563,7 +620,46 @@ impl GlyphMeasurer {
         Self {
             font_name: font_name.to_string(),
             metrics: Registry::get(font_name),
+            fallbacks: Vec::new(),
         }
+    }
+
+    /// Builds a measurer for `font_name` with a per-character fallback
+    /// chain consulted in order when the primary font has no glyph.
+    pub fn new_with_fallbacks(font_name: &str, fallbacks: &[String]) -> Self {
+        let mut measurer = Self::new(font_name);
+        measurer.fallbacks = fallbacks
+            .iter()
+            .map(|name| FallbackFont {
+                font_name: name.clone(),
+                metrics: Registry::get(name),
+            })
+            .collect();
+        measurer
+    }
+
+    /// Returns a copy of this measurer carrying `fallbacks` as its
+    /// per-character fallback chain.
+    pub fn with_fallbacks(&self, fallbacks: &[String]) -> Self {
+        Self {
+            font_name: self.font_name.clone(),
+            metrics: self.metrics.clone(),
+            fallbacks: fallbacks
+                .iter()
+                .map(|name| FallbackFont {
+                    font_name: name.clone(),
+                    metrics: Registry::get(name),
+                })
+                .collect(),
+        }
+    }
+
+    /// The fallback font names configured on this measurer, in order.
+    pub fn fallback_font_names(&self) -> Vec<String> {
+        self.fallbacks
+            .iter()
+            .map(|fallback| fallback.font_name.clone())
+            .collect()
     }
 
     pub fn available(&self) -> bool {
@@ -578,39 +674,105 @@ impl GlyphMeasurer {
         self.metrics.as_ref()
     }
 
+    /// Whether the primary font or any fallback font covers `character`.
+    pub fn has_glyph(&self, character: char) -> bool {
+        if self
+            .metrics
+            .as_ref()
+            .is_some_and(|metrics| metrics.has_glyph(character))
+        {
+            return true;
+        }
+        self.fallbacks
+            .iter()
+            .any(|fallback| has_glyph(fallback.metrics.as_ref(), character))
+    }
+
+    /// The font name that covers `character`: the primary font when it has
+    /// a glyph, otherwise the first fallback covering it, otherwise the
+    /// primary font.
+    pub fn resolve_font_for_char(&self, character: char) -> String {
+        if self
+            .metrics
+            .as_ref()
+            .is_some_and(|metrics| metrics.has_glyph(character))
+        {
+            return self.font_name.clone();
+        }
+        for fallback in &self.fallbacks {
+            if has_glyph(fallback.metrics.as_ref(), character) {
+                return fallback.font_name.clone();
+            }
+        }
+        self.font_name.clone()
+    }
+
+    /// Metrics for `character`: the primary font's when the fallback chain
+    /// is empty or covers the character, otherwise the first fallback
+    /// covering it (falling back to the primary font's metrics). Returns
+    /// `None` for unknown fonts so callers use the 0.5em estimate.
+    fn metrics_for_char(&self, character: char) -> Option<&Metrics> {
+        if self.fallbacks.is_empty() {
+            return self.metrics.as_ref();
+        }
+        if self
+            .metrics
+            .as_ref()
+            .is_some_and(|metrics| metrics.has_glyph(character))
+        {
+            return self.metrics.as_ref();
+        }
+        for fallback in &self.fallbacks {
+            if has_glyph(fallback.metrics.as_ref(), character) {
+                return fallback.metrics.as_ref();
+            }
+        }
+        self.metrics.as_ref()
+    }
+
     pub fn advance_width(&self, character: char, font_size: f64) -> f64 {
-        match &self.metrics {
+        match self.metrics_for_char(character) {
             Some(metrics) => metrics.advance_width(character) * font_size / metrics.units_per_em(),
             None => font_size * 0.5,
         }
     }
 
     pub fn width_of_string(&self, text: &str, font_size: f64) -> f64 {
-        match &self.metrics {
-            Some(metrics) => metrics.width_of_string(text, font_size),
-            None => text.chars().count() as f64 * font_size * 0.5,
+        if self.fallbacks.is_empty() {
+            return match &self.metrics {
+                Some(metrics) => metrics.width_of_string(text, font_size),
+                None => text.chars().count() as f64 * font_size * 0.5,
+            };
         }
+        text.chars()
+            .map(|character| self.advance_width(character, font_size))
+            .sum()
     }
 
     /// Ruby `GlyphMeasurer#width_of_string(font_name:)`: a paragraph-level
-    /// measurer can price a run that carries another font name.
+    /// measurer can price a run that carries another font name. The
+    /// measurer's fallback chain applies to the resolved font as well.
     pub fn width_of_string_with_font(
         &self,
         text: &str,
         font_size: f64,
         font_name: Option<&str>,
     ) -> f64 {
-        match self.metrics_for(font_name) {
-            Some(metrics) => metrics.width_of_string(text, font_size),
-            None => text.chars().count() as f64 * font_size * 0.5,
-        }
-    }
-
-    fn metrics_for(&self, font_name: Option<&str>) -> Option<Metrics> {
         match font_name {
-            None => self.metrics.clone(),
-            Some(name) if name == self.font_name => self.metrics.clone(),
-            Some(name) => Registry::get(name),
+            None => self.width_of_string(text, font_size),
+            Some(name) if name == self.font_name => self.width_of_string(text, font_size),
+            Some(name) => {
+                if self.fallbacks.is_empty() {
+                    match Registry::get(name) {
+                        Some(metrics) => metrics.width_of_string(text, font_size),
+                        None => text.chars().count() as f64 * font_size * 0.5,
+                    }
+                } else {
+                    let fallbacks = self.fallback_font_names();
+                    GlyphMeasurer::new_with_fallbacks(name, &fallbacks)
+                        .width_of_string(text, font_size)
+                }
+            }
         }
     }
 
@@ -691,7 +853,7 @@ impl GlyphMeasurer {
     }
 
     pub fn vertical_advance(&self, character: char, font_size: f64) -> f64 {
-        match &self.metrics {
+        match self.metrics_for_char(character) {
             Some(metrics) => metrics.vertical_advance(character, font_size),
             None => font_size,
         }
@@ -701,8 +863,7 @@ impl GlyphMeasurer {
     /// resolved metrics have no vertical substitution or the character
     /// is unknown.
     pub fn vertical_glyph_id(&self, character: char) -> Option<u16> {
-        self.metrics
-            .as_ref()
+        self.metrics_for_char(character)
             .and_then(|metrics| metrics.vertical_glyph_id(character))
     }
 
