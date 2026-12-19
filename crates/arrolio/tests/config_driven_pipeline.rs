@@ -1,11 +1,14 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use claricle_pdf::model::Value as PdfValue;
 use serde_json::{json, Value};
 
 use arrolio::config_driven_pipeline::ConfigDrivenPipeline;
 use arrolio::content_model::Metadata;
+use arrolio::error::ModelError;
 use arrolio::layout_spec::PageTemplate;
 use arrolio::psm::{BoxItem, LayoutDocument, Run};
 
@@ -225,4 +228,98 @@ fn metadata_overrides_document_metadata_on_the_psm_document_info() {
     assert_eq!(psm.document.title, "Override");
     assert_eq!(psm.document.lang, "fr");
     assert_eq!(psm.document.direction, arrolio::common::Direction::Rtl);
+}
+
+fn temp_flavor_dir(label: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "arrolio-strict-{}-{nanos}-{label}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).expect("create temp flavor dir");
+    dir
+}
+
+fn write_minimal_flavor(dir: &Path, font_paths: &str) {
+    fs::write(
+        dir.join("layout_spec.yml"),
+        format!(
+            "default_page_template: body\n\
+             page_templates:\n  body:\n    page_size: A4\n\
+             font_paths:\n{font_paths}\
+             styles:\n  body:\n    font_name: Helvetica\n\
+             flows:\n  main:\n    region: body\n"
+        ),
+    )
+    .expect("layout spec writes");
+    fs::write(
+        dir.join("adapter_rules.yml"),
+        "metadata:\n  root: bibdata\nsections:\n  container: sections\n",
+    )
+    .expect("adapter rules write");
+    fs::write(dir.join("flow_rules.yml"), "page_sequences: []\n").expect("flow rules write");
+}
+
+fn strict_xml() -> &'static str {
+    "<doc><bibdata><id>X</id></bibdata><sections/></doc>"
+}
+
+#[test]
+fn strict_mode_errors_when_a_font_file_is_missing() {
+    let dir = temp_flavor_dir("missing");
+    write_minimal_flavor(&dir, "  BogoFont: /nonexistent/path/to/bogo.ttf\n");
+    let pipeline = ConfigDrivenPipeline::new(&dir)
+        .expect("pipeline loads")
+        .with_strict(true);
+    let error = pipeline
+        .render(strict_xml(), &Metadata::new())
+        .expect_err("strict mode fails");
+    assert!(matches!(error, ModelError::Render { .. }));
+    assert!(error.to_string().contains("missing required font files"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn missing_fonts_are_exposed_on_the_strict_mode_error() {
+    let dir = temp_flavor_dir("missing-fields");
+    write_minimal_flavor(
+        &dir,
+        "  MissingA: /nope/a.ttf\n  MissingB: /nope/b.ttf\n",
+    );
+    let pipeline = ConfigDrivenPipeline::new(&dir)
+        .expect("pipeline loads")
+        .with_strict(true);
+    let error = pipeline
+        .render(strict_xml(), &Metadata::new())
+        .expect_err("strict mode fails");
+    match error {
+        ModelError::Render { missing_fonts, .. } => {
+            let names: Vec<&str> = missing_fonts.iter().map(|(name, _)| name.as_str()).collect();
+            assert!(names.contains(&"MissingA"));
+            assert!(names.contains(&"MissingB"));
+        }
+        other => panic!("expected a Render error, got {other:?}"),
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn non_strict_mode_does_not_raise_for_the_same_missing_font() {
+    let dir = temp_flavor_dir("non-strict");
+    write_minimal_flavor(&dir, "  BogoFont: /nonexistent/path/to/bogo.ttf\n");
+    let pipeline = ConfigDrivenPipeline::new(&dir).expect("pipeline loads");
+    let rendered = pipeline.render(strict_xml(), &Metadata::new());
+    assert!(rendered.is_ok(), "non-strict render failed: {rendered:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pipeline_exposes_the_strict_flag() {
+    let pipeline = ConfigDrivenPipeline::new(flavor_dir())
+        .expect("pipeline loads")
+        .with_strict(true);
+    assert!(pipeline.strict);
 }
