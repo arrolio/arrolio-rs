@@ -24,6 +24,7 @@ pub mod layoutspec;
 pub mod pps;
 pub mod psm;
 pub mod registry;
+pub mod render_html;
 pub mod render_svg;
 pub mod textlayout;
 
