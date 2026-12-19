@@ -798,6 +798,7 @@ enum LineHeightValue {
 #[derive(Debug, Clone, PartialEq)]
 enum SlotValue {
     Text(String),
+    TextList(Vec<String>),
     LengthPt(f64),
     LineHeight(LineHeightValue),
     FontWeight(FontWeight),
@@ -1735,15 +1736,21 @@ fn parse_style_property(
         };
     match property {
         "font-family" => {
-            let first = split_top_level(trimmed, ',')
+            let families: Vec<String> = split_top_level(trimmed, ',')
                 .into_iter()
-                .next()
-                .unwrap_or_default();
-            let family = unquote(&first);
-            if family.is_empty() {
+                .map(|family| unquote(&family))
+                .filter(|family| !family.is_empty())
+                .collect();
+            if families.is_empty() {
                 Err(PropertyProblem::Invalid)
             } else {
-                single("font", SlotValue::Text(family))
+                Ok(vec![
+                    ("font".to_string(), SlotValue::Text(families[0].clone())),
+                    (
+                        "font_fallbacks".to_string(),
+                        SlotValue::TextList(families[1..].to_vec()),
+                    ),
+                ])
             }
         }
         "font-size" => match length_pt(trimmed) {
@@ -3011,8 +3018,9 @@ impl Compiler {
 // Finalization: cascade, styles, page masters, generated content
 // ---------------------------------------------------------------------------
 
-const INHERITABLE_SLOTS: [&str; 11] = [
+const INHERITABLE_SLOTS: [&str; 12] = [
     "font",
+    "font_fallbacks",
     "size",
     "color",
     "align",
@@ -3169,6 +3177,9 @@ fn columns_from_slots(map: &BTreeMap<String, SlotValue>) -> Option<Columns> {
 fn slot_to_json(value: &SlotValue) -> Option<Value> {
     match value {
         SlotValue::Text(text) => Some(Value::String(text.clone())),
+        SlotValue::TextList(items) => Some(Value::Array(
+            items.iter().cloned().map(Value::String).collect(),
+        )),
         SlotValue::LengthPt(number) => Some(number_value(*number)),
         SlotValue::Uint(number) => Some(Value::from(*number)),
         SlotValue::Bool(flag) => Some(Value::Bool(*flag)),
@@ -3188,6 +3199,11 @@ fn finalize_style(map: &BTreeMap<String, SlotValue>) -> Style {
             "font" => {
                 if let SlotValue::Text(text) = value {
                     style.font = Some(text.clone());
+                }
+            }
+            "font_fallbacks" => {
+                if let SlotValue::TextList(items) = value {
+                    style.font_fallbacks = (!items.is_empty()).then(|| items.clone());
                 }
             }
             "size" => {

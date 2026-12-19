@@ -700,7 +700,7 @@ fn vertical_text(flowable: &Flowable) -> Option<&TextFlowable> {
 /// style's `text-orientation` and `text-combine-upright` settings.
 fn vertical_layout_for(text: &TextFlowable, column_length: f64) -> VerticalLayout {
     let style = &text.style;
-    let measurer = GlyphMeasurer::new(&style.font_name);
+    let measurer = style.measurer();
     layout_vertical_with(
         &text.runs,
         &measurer,
@@ -1313,6 +1313,66 @@ fn emit_rotated(
     consumed
 }
 
+/// A contiguous character range of a laid-out run that resolves to one
+/// font in the run's fallback chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FontSegment {
+    start: usize,
+    end: usize,
+    font: String,
+}
+
+/// Splits `text` into maximal segments whose characters resolve to the
+/// same font through `measurer`'s fallback chain. Empty text yields one
+/// empty segment carrying `base_font`.
+fn font_segments(text: &str, measurer: &GlyphMeasurer, base_font: &str) -> Vec<FontSegment> {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() {
+        return vec![FontSegment {
+            start: 0,
+            end: 0,
+            font: base_font.to_string(),
+        }];
+    }
+    let mut segments: Vec<FontSegment> = Vec::new();
+    for (index, character) in chars.iter().enumerate() {
+        let font = measurer.resolve_font_for_char(*character);
+        match segments.last_mut() {
+            Some(segment) if segment.font == font => segment.end = index + 1,
+            _ => segments.push(FontSegment {
+                start: index,
+                end: index + 1,
+                font,
+            }),
+        }
+    }
+    segments
+}
+
+/// Effective fallback chain for a laid-out run: the run's own fallbacks
+/// when set, otherwise the block style's fallbacks when the run uses the
+/// block's primary font, otherwise none.
+fn effective_run_fallbacks<'a>(run: &'a ParagraphRun, style: &'a TextStyle) -> &'a [String] {
+    if !run.font_fallbacks.is_empty() {
+        return &run.font_fallbacks;
+    }
+    match run.font.as_deref() {
+        None => &style.font_fallbacks,
+        Some(name) if name == style.font_name => &style.font_fallbacks,
+        Some(_) => &[],
+    }
+}
+
+fn run_measurer_for(run: &ParagraphRun, style: &TextStyle) -> GlyphMeasurer {
+    let font = run.font.as_deref().unwrap_or(&style.font_name);
+    let fallbacks = effective_run_fallbacks(run, style);
+    if fallbacks.is_empty() {
+        GlyphMeasurer::new(font)
+    } else {
+        GlyphMeasurer::new_with_fallbacks(font, fallbacks)
+    }
+}
+
 pub(crate) fn to_psm_block(
     block: &PlacedTextBlock,
     style: &TextStyle,
@@ -1322,7 +1382,7 @@ pub(crate) fn to_psm_block(
     character_grid: Option<CharacterGrid>,
 ) -> (TextBlock, Option<Anchor>) {
     let top_y = page_height - (block.y + block.height);
-    let measurer = GlyphMeasurer::new(&style.font_name);
+    let measurer = style.measurer();
     let ascender = measurer.ascender(style.font_size);
     let mut offset = 0.0;
     let mut lines = Vec::new();
@@ -1366,9 +1426,8 @@ pub(crate) fn to_psm_block(
             .enumerate()
             .map(|(run_index, placed)| {
                 let run = &placed.run;
-                let font = run.font.as_deref().unwrap_or(&style.font_name);
                 let size = run.font_size * run.font_size_scale;
-                let run_measurer = GlyphMeasurer::new(font);
+                let run_measurer = run_measurer_for(run, style);
                 let next_char = following_chars.get(run_index).copied().flatten();
                 let line_end = Some(run_index) == last_text_run;
                 formatted_advances(
@@ -1405,12 +1464,11 @@ pub(crate) fn to_psm_block(
         let mut items = Vec::new();
         for (run_index, placed) in line.placed_runs.iter().enumerate() {
             let run = &placed.run;
-            let font = run.font.clone().unwrap_or_else(|| style.font_name.clone());
+            let base_font = run.font.clone().unwrap_or_else(|| style.font_name.clone());
             let size = run.font_size * run.font_size_scale;
-            let run_measurer = GlyphMeasurer::new(&font);
+            let run_measurer = run_measurer_for(run, style);
             let text = run.text.clone();
             text_length += text.chars().count();
-            let spaces = text.chars().filter(|character| *character == ' ').count();
             let next_char = following_chars.get(run_index).copied().flatten();
             let line_end = Some(run_index) == last_text_run;
             let advances = formatted_advances(
@@ -1423,39 +1481,56 @@ pub(crate) fn to_psm_block(
                 style.text_autospace,
                 line_end,
             );
-            let offsets = run_offsets(run, placed.x_offset + extra_offset);
-            extra_offset += spaces as f64 * stretch;
+            let chars: Vec<char> = text.chars().collect();
+            let segments = font_segments(&text, &run_measurer, &base_font);
+            let multiple = segments.len() > 1;
             let decorations = paragraph_run_decorations(run);
-            let mut run_style = Style {
-                font: Some(font.clone()),
-                size: Some(Length::Float(size)),
-                align: Some(style.align),
-                color: run.fill_color.clone(),
-                decoration: single_decoration_kind(&decorations),
-                ..Style::default()
+            let direction = match run.direction.unwrap_or(RunDirection::Ltr) {
+                RunDirection::Ltr => TextDirection::Ltr,
+                RunDirection::Rtl => TextDirection::Rtl,
             };
-            if let Some(href) = run.href.as_deref().filter(|href| !href.is_empty()) {
-                run_style.extra.insert(
-                    "href".to_string(),
-                    serde_json::Value::String(href.to_string()),
-                );
+            for (segment_index, segment) in segments.iter().enumerate() {
+                let segment_text: String = chars[segment.start..segment.end].iter().collect();
+                let segment_advances = advances[segment.start..segment.end].to_vec();
+                let offsets = run_offsets(run, placed.x_offset + extra_offset);
+                extra_offset += segment_text
+                    .chars()
+                    .filter(|character| *character == ' ')
+                    .count() as f64
+                    * stretch;
+                let mut run_style = Style {
+                    font: Some(segment.font.clone()),
+                    size: Some(Length::Float(size)),
+                    align: Some(style.align),
+                    color: run.fill_color.clone(),
+                    decoration: single_decoration_kind(&decorations),
+                    ..Style::default()
+                };
+                if let Some(href) = run.href.as_deref().filter(|href| !href.is_empty()) {
+                    run_style.extra.insert(
+                        "href".to_string(),
+                        serde_json::Value::String(href.to_string()),
+                    );
+                }
+                let id = if multiple {
+                    format!("{box_id}-l{index}-r{run_index}-s{segment_index}")
+                } else {
+                    format!("{box_id}-l{index}-r{run_index}")
+                };
+                items.push(Run::TextRun(TextRun {
+                    id,
+                    font: segment.font.clone(),
+                    size,
+                    text: Some(segment_text),
+                    glyphs: None,
+                    advances: Some(segment_advances),
+                    offsets,
+                    direction,
+                    orientation: Orientation::Upright,
+                    style: Some(run_style),
+                    decorations: (!decorations.is_empty()).then_some(decorations.clone()),
+                }));
             }
-            items.push(Run::TextRun(TextRun {
-                id: format!("{box_id}-l{index}-r{run_index}"),
-                font,
-                size,
-                text: Some(text),
-                glyphs: None,
-                advances: Some(advances),
-                offsets,
-                direction: match run.direction.unwrap_or(RunDirection::Ltr) {
-                    RunDirection::Ltr => TextDirection::Ltr,
-                    RunDirection::Rtl => TextDirection::Rtl,
-                },
-                orientation: Orientation::Upright,
-                style: Some(run_style),
-                decorations: (!decorations.is_empty()).then_some(decorations),
-            }));
         }
         lines.push(Line {
             kind: LineKind::Line,
@@ -1501,26 +1576,60 @@ pub(crate) fn to_psm_block(
     (text_block, anchor)
 }
 
-/// One segment of an upright vertical run: a character range and, for a
-/// punctuation mark shifted inside its em cell, the placement shift.
+/// One segment of a vertical run: a character range, the font resolved
+/// for it through the fallback chain and, for an upright punctuation mark
+/// shifted inside its em cell, the placement shift.
 struct VerticalRunSegment {
     start: usize,
     end: usize,
+    font: String,
     shift: Option<Point>,
 }
 
-/// Splits an upright vertical run into segments so that each punctuation
-/// mark with a vertical placement shift ([`vertical_punctuation_offset`])
-/// becomes its own PSM run carrying a uniform offset (which the PPS
-/// lowering folds into the run baseline, so the shift actually renders).
-fn vertical_punctuation_segments(chars: &[char], font_size: f64) -> Vec<VerticalRunSegment> {
-    let mut segments = Vec::new();
+/// Splits a vertical run into segments so that each resolved font change
+/// and, for upright text, each punctuation mark with a vertical placement
+/// shift ([`vertical_punctuation_offset`]) becomes its own PSM run
+/// carrying a uniform offset (which the PPS lowering folds into the run
+/// baseline, so the shift actually renders).
+fn vertical_pieces(
+    chars: &[char],
+    measurer: &GlyphMeasurer,
+    base_font: &str,
+    orientation: Orientation,
+    font_size: f64,
+) -> Vec<VerticalRunSegment> {
+    if chars.is_empty() {
+        return vec![VerticalRunSegment {
+            start: 0,
+            end: 0,
+            font: base_font.to_string(),
+            shift: None,
+        }];
+    }
+    let mut segments: Vec<VerticalRunSegment> = Vec::new();
+    if orientation == Orientation::Rotated {
+        for (index, character) in chars.iter().enumerate() {
+            let font = measurer.resolve_font_for_char(*character);
+            match segments.last_mut() {
+                Some(segment) if segment.font == font => segment.end = index + 1,
+                _ => segments.push(VerticalRunSegment {
+                    start: index,
+                    end: index + 1,
+                    font,
+                    shift: None,
+                }),
+            }
+        }
+        return segments;
+    }
     let mut index = 0usize;
     while index < chars.len() {
+        let font = measurer.resolve_font_for_char(chars[index]);
         if let Some(shift) = vertical_punctuation_offset(chars[index], font_size) {
             segments.push(VerticalRunSegment {
                 start: index,
                 end: index + 1,
+                font,
                 shift: Some(shift),
             });
             index += 1;
@@ -1529,22 +1638,17 @@ fn vertical_punctuation_segments(chars: &[char], font_size: f64) -> Vec<Vertical
             index += 1;
             while index < chars.len()
                 && vertical_punctuation_offset(chars[index], font_size).is_none()
+                && measurer.resolve_font_for_char(chars[index]) == font
             {
                 index += 1;
             }
             segments.push(VerticalRunSegment {
                 start,
                 end: index,
+                font,
                 shift: None,
             });
         }
-    }
-    if segments.is_empty() {
-        segments.push(VerticalRunSegment {
-            start: 0,
-            end: 0,
-            shift: None,
-        });
     }
     segments
 }
@@ -1573,7 +1677,7 @@ fn to_psm_vertical_block(
     character_grid: Option<CharacterGrid>,
 ) -> (TextBlock, Option<Anchor>) {
     let top_y = page_height - flow_top;
-    let measurer = GlyphMeasurer::new(&style.font_name);
+    let measurer = style.measurer();
     let ascender = measurer.ascender(style.font_size);
     let mut lines = Vec::new();
     let mut text_length = 0usize;
@@ -1589,9 +1693,9 @@ fn to_psm_vertical_block(
         let mut items = Vec::new();
         for (run_index, placed) in column.line.placed_runs.iter().enumerate() {
             let run = &placed.run;
-            let font = run.font.clone().unwrap_or_else(|| style.font_name.clone());
+            let base_font = run.font.clone().unwrap_or_else(|| style.font_name.clone());
             let size = run.font_size * run.font_size_scale;
-            let run_measurer = GlyphMeasurer::new(&font);
+            let run_measurer = run_measurer_for(run, style);
             let text = run.text.clone();
             text_length += text.chars().count();
             let orientation = run.vertical_orientation.unwrap_or_else(|| {
@@ -1612,66 +1716,72 @@ fn to_psm_vertical_block(
                 style.text_autospace,
                 line_end,
             );
-            let run_advance: f64 = advances.iter().sum();
             let decorations = paragraph_run_decorations(run);
-            let mut run_style = Style {
-                font: Some(font.clone()),
-                size: Some(Length::Float(size)),
-                align: Some(style.align),
-                color: run.fill_color.clone(),
-                decoration: single_decoration_kind(&decorations),
-                ..Style::default()
-            };
-            if let Some(href) = run.href.as_deref().filter(|href| !href.is_empty()) {
-                run_style.extra.insert(
-                    "href".to_string(),
-                    serde_json::Value::String(href.to_string()),
-                );
-            }
-            if run.tate_chu_yoko {
-                run_style.extra.insert(
-                    "text_combine_upright".to_string(),
-                    serde_json::Value::String(
-                        style
-                            .combine_upright
-                            .map(|combine| combine.css_value())
-                            .unwrap_or_else(|| "all".to_string()),
-                    ),
-                );
-            }
-            let decoration_list = (!decorations.is_empty()).then_some(decorations);
-            if orientation == Orientation::Rotated {
-                let offset_x = ascender;
-                let offset_y = inline_offset + placed.x_offset + run_advance;
-                let offsets = (offset_x != 0.0 || offset_y != 0.0).then(|| {
-                    vec![Point {
-                        x: offset_x,
-                        y: offset_y,
-                    }]
-                });
-                items.push(Run::TextRun(TextRun {
-                    id: format!("{box_id}-c{column_index}-r{run_index}"),
-                    font,
-                    size,
-                    text: Some(text),
-                    glyphs: None,
-                    advances: Some(advances),
-                    offsets,
-                    direction: TextDirection::Ttb,
-                    orientation,
-                    style: Some(run_style),
-                    decorations: decoration_list,
-                }));
-                continue;
-            }
+            let decoration_list = (!decorations.is_empty()).then_some(decorations.clone());
             let chars: Vec<char> = text.chars().collect();
-            let segments = vertical_punctuation_segments(&chars, size);
+            let segments = vertical_pieces(&chars, &run_measurer, &base_font, orientation, size);
+            let segment_count = segments.len();
             let base_offset = inline_offset + placed.x_offset;
             let mut cumulative = 0.0;
-            let segment_count = segments.len();
             for (segment_index, segment) in segments.into_iter().enumerate() {
                 let segment_text: String = chars[segment.start..segment.end].iter().collect();
                 let segment_advances = advances[segment.start..segment.end].to_vec();
+                let segment_advance: f64 = segment_advances.iter().sum();
+                let mut run_style = Style {
+                    font: Some(segment.font.clone()),
+                    size: Some(Length::Float(size)),
+                    align: Some(style.align),
+                    color: run.fill_color.clone(),
+                    decoration: single_decoration_kind(&decorations),
+                    ..Style::default()
+                };
+                if let Some(href) = run.href.as_deref().filter(|href| !href.is_empty()) {
+                    run_style.extra.insert(
+                        "href".to_string(),
+                        serde_json::Value::String(href.to_string()),
+                    );
+                }
+                if run.tate_chu_yoko {
+                    run_style.extra.insert(
+                        "text_combine_upright".to_string(),
+                        serde_json::Value::String(
+                            style
+                                .combine_upright
+                                .map(|combine| combine.css_value())
+                                .unwrap_or_else(|| "all".to_string()),
+                        ),
+                    );
+                }
+                let id = if segment_count == 1 {
+                    format!("{box_id}-c{column_index}-r{run_index}")
+                } else {
+                    format!("{box_id}-c{column_index}-r{run_index}-s{segment_index}")
+                };
+                if orientation == Orientation::Rotated {
+                    let offset_x = ascender;
+                    let offset_y = base_offset + cumulative + segment_advance;
+                    let offsets = (offset_x != 0.0 || offset_y != 0.0).then(|| {
+                        vec![Point {
+                            x: offset_x,
+                            y: offset_y,
+                        }]
+                    });
+                    items.push(Run::TextRun(TextRun {
+                        id,
+                        font: segment.font.clone(),
+                        size,
+                        text: Some(segment_text),
+                        glyphs: None,
+                        advances: Some(segment_advances),
+                        offsets,
+                        direction: TextDirection::Ttb,
+                        orientation,
+                        style: Some(run_style),
+                        decorations: decoration_list.clone(),
+                    }));
+                    cumulative += segment_advance;
+                    continue;
+                }
                 let shift = segment.shift.unwrap_or(Point { x: 0.0, y: 0.0 });
                 let offset_x = shift.x;
                 let offset_y = base_offset + cumulative + shift.y;
@@ -1681,14 +1791,9 @@ fn to_psm_vertical_block(
                         y: offset_y,
                     }]
                 });
-                let id = if segment_count == 1 {
-                    format!("{box_id}-c{column_index}-r{run_index}")
-                } else {
-                    format!("{box_id}-c{column_index}-r{run_index}-s{segment_index}")
-                };
                 items.push(Run::TextRun(TextRun {
                     id,
-                    font: font.clone(),
+                    font: segment.font.clone(),
                     size,
                     text: Some(segment_text),
                     glyphs: None,
@@ -1696,10 +1801,10 @@ fn to_psm_vertical_block(
                     offsets,
                     direction: TextDirection::Ttb,
                     orientation,
-                    style: Some(run_style.clone()),
+                    style: Some(run_style),
                     decorations: decoration_list.clone(),
                 }));
-                cumulative += advances[segment.start..segment.end].iter().sum::<f64>();
+                cumulative += segment_advance;
             }
         }
         lines.push(Line {
@@ -2022,6 +2127,7 @@ fn decoration_kind(kind: RunDecorationKind) -> DecorationKind {
 fn style_from_text_style(style: &TextStyle) -> Style {
     Style {
         font: Some(style.font_name.clone()),
+        font_fallbacks: (!style.font_fallbacks.is_empty()).then(|| style.font_fallbacks.clone()),
         size: Some(Length::Float(style.font_size)),
         align: Some(style.align),
         color: style.fill_color.clone(),

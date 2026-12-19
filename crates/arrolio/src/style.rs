@@ -237,6 +237,10 @@ fn ruby_float_to_s(value: f64) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Definition {
     pub font_name: String,
+    /// Font fallback chain tried per character when the primary font has
+    /// no glyph for it (`font_fallbacks` / `font-fallbacks`). Empty means
+    /// no fallback chain.
+    pub font_fallbacks: Vec<String>,
     pub font_size: f64,
     pub fill_color: Option<StyleValue>,
     pub stroke_color: Option<StyleValue>,
@@ -292,6 +296,7 @@ impl Default for Definition {
     fn default() -> Self {
         Definition {
             font_name: "Helvetica".to_string(),
+            font_fallbacks: Vec::new(),
             font_size: 12.0,
             fill_color: None,
             stroke_color: None,
@@ -352,6 +357,7 @@ impl Definition {
         };
         Definition {
             font_name: string_value(&get("font_name")),
+            font_fallbacks: font_fallbacks_value(&get("font_fallbacks")),
             font_size: float("font_size"),
             fill_color: optional("fill_color"),
             stroke_color: optional("stroke_color"),
@@ -442,6 +448,10 @@ impl Definition {
         map.insert(
             "font_name".to_string(),
             StyleValue::Str(self.font_name.clone()),
+        );
+        map.insert(
+            "font_fallbacks".to_string(),
+            StyleValue::Str(self.font_fallbacks.join(", ")),
         );
         map.insert("font_size".to_string(), StyleValue::Float(self.font_size));
         map.insert(
@@ -545,12 +555,55 @@ impl Definition {
 /// field spellings.
 fn normalized_style_key(key: &str) -> &str {
     match key {
+        "font-fallbacks" => "font_fallbacks",
         "writing-mode" => "writing_mode",
         "text-orientation" => "text_orientation",
         "text-combine-upright" => "text_combine_upright",
         "text-autospace" => "text_autospace",
         other => other,
     }
+}
+
+/// Normalizes the `font_fallbacks` style attribute (`font_fallbacks` or
+/// `font-fallbacks`): accepts a YAML/JSON list (arriving as the JSON
+/// array text from [`StyleValue::from_json`]) or a comma-separated
+/// string. Blank entries are dropped; blank/unset values yield an empty
+/// chain.
+fn font_fallbacks_value(value: &StyleValue) -> Vec<String> {
+    match value {
+        StyleValue::Null => Vec::new(),
+        StyleValue::Str(text) => parse_font_fallbacks_text(text),
+        other => parse_font_fallbacks_text(&string_value(other)),
+    }
+}
+
+fn parse_font_fallbacks_text(text: &str) -> Vec<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if trimmed.starts_with('[') && trimmed.ends_with(']') {
+        if let Ok(serde_json::Value::Array(items)) =
+            serde_json::from_str::<serde_json::Value>(trimmed)
+        {
+            return items
+                .iter()
+                .filter_map(|item| item.as_str())
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect();
+        }
+    }
+    trimmed
+        .split(',')
+        .map(|item| {
+            item.trim()
+                .trim_matches(|character| character == '"' || character == '\'')
+                .trim()
+                .to_string()
+        })
+        .filter(|item| !item.is_empty())
+        .collect()
 }
 
 /// Normalizes the `text_autospace` style attribute (`text_autospace` or

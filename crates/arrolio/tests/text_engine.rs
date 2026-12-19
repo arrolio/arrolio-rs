@@ -322,6 +322,7 @@ fn document_info() -> DocumentInfo {
 fn base_style() -> TextStyle {
     TextStyle {
         font_name: "Times-Roman".to_string(),
+        font_fallbacks: Vec::new(),
         font_size: 10.0,
         fill_color: None,
         underline: false,

@@ -470,6 +470,10 @@ pub struct Keep {
 pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// Fallback font family names tried per character when `font` has no
+    /// glyph for it (the tail of a CSS `font-family` list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_fallbacks: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Length>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

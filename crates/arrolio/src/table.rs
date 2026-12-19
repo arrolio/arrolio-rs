@@ -1097,6 +1097,7 @@ impl TableFlowable {
 fn styled_run(text: impl Into<String>, style: &TextStyle) -> ParagraphRun {
     let mut run = ParagraphRun::plain(text, style.font_size);
     run.font = Some(style.font_name.clone());
+    run.font_fallbacks = style.font_fallbacks.clone();
     run.fill_color = style.fill_color.clone();
     run.underline = style.underline;
     run.overline = style.overline;
@@ -1111,6 +1112,9 @@ fn normalize_runs(runs: Vec<ParagraphRun>, style: &TextStyle) -> Vec<ParagraphRu
         .map(|mut run| {
             if run.font.is_none() {
                 run.font = Some(style.font_name.clone());
+            }
+            if run.font_fallbacks.is_empty() {
+                run.font_fallbacks = style.font_fallbacks.clone();
             }
             run
         })
