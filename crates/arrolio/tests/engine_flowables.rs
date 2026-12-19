@@ -84,6 +84,11 @@ fn page_break_opens_a_new_page() {
     assert_eq!(document.pages[1].number, 2);
     assert_eq!(document.pages[0].regions[0].items.len(), 1);
     assert_eq!(document.pages[1].regions[0].items.len(), 1);
+    let fragments = &document.streams[0].fragments;
+    assert_eq!(fragments[0].break_kind, BreakKind::Page);
+    assert_eq!(fragments[0].continuation, None);
+    assert_eq!(fragments[1].break_kind, BreakKind::None);
+    assert_eq!(fragments[1].continuation, None);
     match &document.pages[1].regions[0].items[0] {
         BoxItem::TextBlock(block) => {
             assert_eq!(block.id, "pg2-body-b0");
@@ -260,7 +265,7 @@ fn footnote_marker_emits_footnote_region_annotation_anchor_and_note() {
         StructChild::BoxRef(reference) if reference.box_id == "pg1-footnote-b0"
     ));
 
-    assert_eq!(document.streams.len(), 2);
+    assert_eq!(document.streams.len(), 3);
     let footnote_stream = &document.streams[1];
     assert_eq!(footnote_stream.id, "stream-footnote");
     assert_eq!(footnote_stream.flow, arrolio::layoutspec::Flow::Footnote);
@@ -269,6 +274,153 @@ fn footnote_marker_emits_footnote_region_annotation_anchor_and_note() {
     assert_eq!(footnote_stream.fragments[0].region, "footnote");
     assert_eq!(footnote_stream.fragments[0].item_range, [0, 1]);
     assert_eq!(footnote_stream.fragments[0].break_kind, BreakKind::None);
+
+    let annotation_stream = &document.streams[2];
+    assert_eq!(annotation_stream.id, "stream-annotation");
+    assert_eq!(
+        annotation_stream.flow,
+        arrolio::layoutspec::Flow::Annotation
+    );
+    assert_eq!(annotation_stream.fragments.len(), 1);
+    assert_eq!(
+        annotation_stream.fragments[0].id.as_deref(),
+        Some("frag-annotation-1-1")
+    );
+    assert_eq!(annotation_stream.fragments[0].page, 1);
+    assert_eq!(annotation_stream.fragments[0].region, "footnote");
+    assert_eq!(annotation_stream.fragments[0].item_range, [0, 1]);
+    assert_eq!(annotation_stream.fragments[0].break_kind, BreakKind::None);
+    assert_eq!(annotation_stream.fragments[0].continuation, None);
+}
+
+#[test]
+fn annotation_stream_fragments_follow_their_anchor_across_pages() {
+    let flowables = vec![
+        text("Body one"),
+        Flowable::FootnoteMarker(FootnoteMarkerFlowable::new(
+            Footnote::new("1", vec!["First note.".to_string()]).with_id("fn1"),
+        )),
+        Flowable::PageBreak(PageBreak::new()),
+        text("Body two"),
+        Flowable::FootnoteMarker(FootnoteMarkerFlowable::new(
+            Footnote::new("2", vec!["Second note.".to_string()]).with_id("fn2"),
+        )),
+    ];
+    let document = layout_flowables(&master(), "body", &flowables, document_info(), None);
+
+    assert_eq!(document.pages.len(), 2);
+    assert_eq!(document.annotations.len(), 2);
+    for (index, page_number) in [1u32, 2u32].into_iter().enumerate() {
+        let annotation = &document.annotations[index];
+        assert_eq!(annotation.annotation, format!("fn{}", index + 1));
+        let anchor = document
+            .anchors
+            .iter()
+            .find(|anchor| anchor.id.as_deref() == Some(annotation.anchor.as_str()))
+            .expect("annotation anchor");
+        assert_eq!(anchor.page, page_number);
+        assert!(anchor
+            .box_id
+            .starts_with(&format!("pg{page_number}-footnote-b")));
+        let page = document
+            .pages
+            .iter()
+            .find(|page| page.number == page_number)
+            .expect("page");
+        let region = page
+            .regions
+            .iter()
+            .find(|region| region.name == "footnote")
+            .expect("footnote region");
+        assert!(region
+            .items
+            .iter()
+            .any(|item| matches!(item, BoxItem::TextBlock(block) if block.id == anchor.box_id)));
+    }
+
+    let body_stream = &document.streams[0];
+    assert_eq!(body_stream.fragments.len(), 2);
+    assert_eq!(body_stream.fragments[0].break_kind, BreakKind::Page);
+    assert_eq!(body_stream.fragments[1].break_kind, BreakKind::None);
+    assert!(body_stream
+        .fragments
+        .iter()
+        .all(|f| f.continuation.is_none()));
+
+    let footnote_stream = document
+        .streams
+        .iter()
+        .find(|stream| stream.flow == arrolio::layoutspec::Flow::Footnote)
+        .expect("footnote stream");
+    assert_eq!(footnote_stream.fragments.len(), 2);
+    assert_eq!(footnote_stream.fragments[0].page, 1);
+    assert_eq!(footnote_stream.fragments[0].break_kind, BreakKind::Page);
+    assert_eq!(footnote_stream.fragments[1].page, 2);
+    assert_eq!(footnote_stream.fragments[1].break_kind, BreakKind::None);
+
+    let annotation_stream = document
+        .streams
+        .iter()
+        .find(|stream| stream.flow == arrolio::layoutspec::Flow::Annotation)
+        .expect("annotation stream");
+    assert_eq!(annotation_stream.id, "stream-annotation");
+    assert_eq!(annotation_stream.fragments.len(), 2);
+    assert_eq!(
+        annotation_stream.fragments[0].id.as_deref(),
+        Some("frag-annotation-1-1")
+    );
+    assert_eq!(annotation_stream.fragments[0].page, 1);
+    assert_eq!(annotation_stream.fragments[0].region, "footnote");
+    assert_eq!(annotation_stream.fragments[0].item_range, [0, 1]);
+    assert_eq!(annotation_stream.fragments[0].break_kind, BreakKind::Page);
+    assert_eq!(annotation_stream.fragments[0].continuation, None);
+    assert_eq!(
+        annotation_stream.fragments[1].id.as_deref(),
+        Some("frag-annotation-2-1")
+    );
+    assert_eq!(annotation_stream.fragments[1].page, 2);
+    assert_eq!(annotation_stream.fragments[1].region, "footnote");
+    assert_eq!(annotation_stream.fragments[1].item_range, [0, 1]);
+    assert_eq!(annotation_stream.fragments[1].break_kind, BreakKind::None);
+}
+
+#[test]
+fn multiple_annotations_on_one_page_get_distinct_region_fragments() {
+    let flowables = vec![
+        text("Body"),
+        Flowable::FootnoteMarker(FootnoteMarkerFlowable::new(
+            Footnote::new("1", vec!["First note.".to_string()]).with_id("fn1"),
+        )),
+        Flowable::FootnoteMarker(FootnoteMarkerFlowable::new(
+            Footnote::new("2", vec!["Second note.".to_string()]).with_id("fn2"),
+        )),
+    ];
+    let document = layout_flowables(&master(), "body", &flowables, document_info(), None);
+
+    assert_eq!(document.annotations.len(), 2);
+    let annotation_stream = document
+        .streams
+        .iter()
+        .find(|stream| stream.flow == arrolio::layoutspec::Flow::Annotation)
+        .expect("annotation stream");
+    assert_eq!(annotation_stream.fragments.len(), 2);
+    assert_eq!(
+        annotation_stream.fragments[0].id.as_deref(),
+        Some("frag-annotation-1-1")
+    );
+    assert_eq!(annotation_stream.fragments[0].page, 1);
+    assert_eq!(annotation_stream.fragments[0].region, "footnote");
+    assert_eq!(annotation_stream.fragments[0].item_range, [0, 1]);
+    // The next fragment continues in the same page region: no break.
+    assert_eq!(annotation_stream.fragments[0].break_kind, BreakKind::None);
+    assert_eq!(
+        annotation_stream.fragments[1].id.as_deref(),
+        Some("frag-annotation-1-2")
+    );
+    assert_eq!(annotation_stream.fragments[1].page, 1);
+    assert_eq!(annotation_stream.fragments[1].region, "footnote");
+    assert_eq!(annotation_stream.fragments[1].item_range, [1, 2]);
+    assert_eq!(annotation_stream.fragments[1].break_kind, BreakKind::None);
 }
 
 #[test]

@@ -254,6 +254,10 @@ pub struct Stream {
     pub fragments: Vec<Fragment>,
 }
 
+/// How a [`Fragment`] ends: `Page`, `Column` or `Region` when the next
+/// fragment of the same stream starts on a new page, column or region; `None`
+/// when the fragment is the last in its stream or the next fragment continues
+/// in the same region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BreakKind {
@@ -273,6 +277,11 @@ pub struct Fragment {
     pub item_range: IndexRange,
     #[serde(rename = "break")]
     pub break_kind: BreakKind,
+    /// `true` when this fragment resumes a flowable that was split across
+    /// the page boundary (the continuation lands here rather than a fresh
+    /// flow starting). Absent when the fragment starts fresh content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -496,7 +505,7 @@ fn push_psm_diagnostic(
     }
 }
 
-fn collect_box_ids<'a>(item: &'a BoxItem, ids: &mut BTreeSet<&'a str>) {
+pub(crate) fn collect_box_ids<'a>(item: &'a BoxItem, ids: &mut BTreeSet<&'a str>) {
     match item {
         BoxItem::TextBlock(block) => {
             ids.insert(&block.id);

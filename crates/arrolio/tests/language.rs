@@ -228,6 +228,54 @@ fn psm_language_covers_every_box_kind() {
 }
 
 #[test]
+fn psm_language_round_trips_streams_continuation_and_break_keep() {
+    let json = fixture("psm", "valid-minimal.json");
+    let mut document: arrolio::psm::LayoutDocument = serde_json::from_str(&json).unwrap();
+    document.streams.push(arrolio::psm::Stream {
+        id: "stream-annotation".to_string(),
+        flow: arrolio::layoutspec::Flow::Annotation,
+        source: None,
+        fragments: vec![arrolio::psm::Fragment {
+            id: Some("frag-annotation-1-1".to_string()),
+            page: 2,
+            region: "footnote".to_string(),
+            item_range: [0, 2],
+            break_kind: arrolio::psm::BreakKind::Column,
+            continuation: Some(true),
+        }],
+    });
+    if let BoxItem::TextBlock(block) = &mut document.pages[0].regions[0].items[0] {
+        block.style = Some(Style {
+            breaks: Some(arrolio::common::Breaks {
+                before: Some(arrolio::common::BreakValue::Page),
+                after: Some(arrolio::common::BreakValue::Column),
+                inside: Some(arrolio::common::BreakValue::Avoid),
+            }),
+            keep: Some(arrolio::common::Keep {
+                with_next: Some(true),
+                together: Some(true),
+                first: Some(1),
+                last: Some(1),
+                widows: Some(2),
+                orphans: Some(3),
+            }),
+            ..Default::default()
+        });
+    } else {
+        panic!("fixture has a text block");
+    }
+
+    let text = print_psm(&document).expect("prints");
+    assert!(text.contains("flow: annotation"));
+    assert!(text.contains("break: column"));
+    assert!(text.contains("continuation: true"));
+    assert!(text.contains("with_next"));
+    let parsed = parse_psm(&text).expect("parses");
+    assert_eq!(parsed, document);
+    assert_eq!(print_psm(&parsed).unwrap(), text);
+}
+
+#[test]
 fn psm_language_preserves_nested_structure_children_order() {
     let json = fixture("psm", "valid-minimal.json");
     let mut document: arrolio::psm::LayoutDocument = serde_json::from_str(&json).unwrap();

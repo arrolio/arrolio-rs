@@ -576,6 +576,9 @@
         },
         "break": {
           "enum": ["page", "column", "region", "none"]
+        },
+        "continuation": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

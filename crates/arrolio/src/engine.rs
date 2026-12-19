@@ -2,7 +2,7 @@
 //! Paged Stream Model (PSM). Mirrors the Ruby `Engine::Paged` +
 //! `Psm::Emitter` path.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::common::{
     Alignment, CharacterGrid, DecorationKind, ImageRef, Length, PathCommand, PathOp, Point, Rect,
@@ -41,6 +41,12 @@ struct PageBuilder {
     number: u32,
     items: Vec<PageItem>,
     anchors: Vec<Anchor>,
+    /// Out-of-flow, float-like item ranges emitted on this page (see
+    /// [`emit_positioned`]).
+    float_ranges: Vec<(u32, u32)>,
+    /// True when this page opens with the tail of a flowable split on the
+    /// previous page.
+    continues_from_previous: bool,
     footnotes: Vec<Footnote>,
     diagnostics: Vec<Diagnostic>,
     cursor: f64,
@@ -61,6 +67,8 @@ impl PageBuilder {
             number,
             items: Vec::new(),
             anchors: Vec::new(),
+            float_ranges: Vec::new(),
+            continues_from_previous: false,
             footnotes: Vec::new(),
             diagnostics: Vec::new(),
             cursor: top,
@@ -567,6 +575,7 @@ impl PagedState {
             self.emit_checked(&head, "ARO-ENGINE-001");
             if let Some(tail) = tail {
                 self.open_page();
+                self.current.continues_from_previous = true;
                 self.place(&tail, true);
             }
             return;
@@ -945,9 +954,16 @@ fn emit_positioned(
     let block_y = page_top - block.top - block.height_value;
     let block_x = x + block.left;
     let mut cursor = block_y + block.height_value;
+    // Out-of-flow float-like content: record the item range it emitted so the
+    // document can expose a `float` stream fragment for it.
+    let start = page.items.len() as u32;
     for child in &block.children {
         let consumed = emit_at(page, child, block_x, cursor, block.width, page_height);
         cursor -= consumed;
+    }
+    let end = page.items.len() as u32;
+    if end > start {
+        page.float_ranges.push((start, end));
     }
     0.0
 }
@@ -1506,17 +1522,20 @@ fn build_document(
     let mut annotations = Vec::new();
     let mut children = Vec::new();
     let mut psm_pages = Vec::new();
-    let page_count = pages.len();
     let mut fragments = Vec::new();
     let mut footnote_fragments = Vec::new();
+    let mut annotation_fragments = Vec::new();
+    let mut float_fragments = Vec::new();
     let mut header_fragments = Vec::new();
     let mut footer_fragments = Vec::new();
     let mut diagnostics = Vec::new();
-    for (index, (builder, page_furniture)) in pages.into_iter().zip(furniture.iter()).enumerate() {
+    for (builder, page_furniture) in pages.into_iter().zip(furniture.iter()) {
         let PageBuilder {
             number,
             items,
             anchors: page_anchors,
+            float_ranges,
+            continues_from_previous,
             footnotes,
             diagnostics: page_diagnostics,
             character_grid,
@@ -1586,7 +1605,8 @@ fn build_document(
                         page: number,
                         region: "before".to_string(),
                         item_range: [0, 1],
-                        break_kind: BreakKind::Page,
+                        break_kind: BreakKind::None,
+                        continuation: None,
                     });
                 }
             }
@@ -1618,7 +1638,8 @@ fn build_document(
                         page: number,
                         region: "after".to_string(),
                         item_range: [0, 1],
-                        break_kind: BreakKind::Page,
+                        break_kind: BreakKind::None,
+                        continuation: None,
                     });
                 }
             }
@@ -1634,6 +1655,8 @@ fn build_document(
             let mut footnote_items = Vec::new();
             let mut all_boxes = Vec::new();
             let mut counter = 0usize;
+            // (box ids emitted by the annotation block, anchor box id)
+            let mut pending_annotations: Vec<(Vec<String>, String)> = Vec::new();
             for (block_index, block) in blocks.iter().enumerate() {
                 let mut ids = Vec::new();
                 for box_ in &block.boxes {
@@ -1651,7 +1674,7 @@ fn build_document(
                     ids.push(text_block.id.clone());
                     footnote_items.push(BoxItem::TextBlock(text_block));
                 }
-                if let Some(first_id) = ids.first() {
+                if let Some(first_id) = ids.first().cloned() {
                     let text_length = block.footnote.body_text().chars().count() as u32;
                     let annotation_id = block
                         .footnote
@@ -1681,6 +1704,7 @@ fn build_document(
                         orientation: Some(Orientation::Upright),
                         continuation: Some(false),
                     });
+                    pending_annotations.push((ids, first_id));
                 }
             }
             for item in &footnote_items {
@@ -1710,8 +1734,25 @@ fn build_document(
                     page: number,
                     region: "footnote".to_string(),
                     item_range: [0, footnote_count],
-                    break_kind: BreakKind::Page,
+                    break_kind: BreakKind::None,
+                    continuation: None,
                 });
+                // Annotation bodies travel with their anchor: one annotation
+                // stream fragment per placed annotation, mapped to the page
+                // region that holds its anchor box.
+                for (slot, (box_ids, anchor_box)) in pending_annotations.into_iter().enumerate() {
+                    let region_index = region_index_holding_box(&regions, &anchor_box).unwrap_or(0);
+                    let region = &regions[region_index];
+                    let item_range = item_range_for_boxes(region, &box_ids);
+                    annotation_fragments.push(Fragment {
+                        id: Some(format!("frag-annotation-{number}-{}", slot + 1)),
+                        page: number,
+                        region: region.name.clone(),
+                        item_range,
+                        break_kind: BreakKind::None,
+                        continuation: None,
+                    });
+                }
             }
         }
 
@@ -1720,12 +1761,25 @@ fn build_document(
             page: number,
             region: "body".to_string(),
             item_range: [0, item_count],
-            break_kind: if index + 1 == page_count {
-                BreakKind::None
-            } else {
-                BreakKind::Page
-            },
+            break_kind: BreakKind::None,
+            continuation: continues_from_previous.then_some(true),
         });
+        // Float-like content: `Flowable::PositionedBlock` is the only
+        // out-of-flow (zero-flow-height) placement the engine has today, and
+        // its boxes land in the body region. True floats with text wrap and
+        // page-float placement are not implemented yet; recording positioned
+        // ranges here makes the `float` stream appear as soon as such content
+        // is emitted.
+        for (slot, (start, end)) in float_ranges.into_iter().enumerate() {
+            float_fragments.push(Fragment {
+                id: Some(format!("frag-float-{number}-{}", slot + 1)),
+                page: number,
+                region: "body".to_string(),
+                item_range: [start, end],
+                break_kind: BreakKind::None,
+                continuation: None,
+            });
+        }
         psm_pages.push(Page {
             id: Some(format!("pg{number}")),
             number,
@@ -1742,15 +1796,6 @@ fn build_document(
             regions,
             character_grid,
         });
-    }
-    if let Some(last) = footnote_fragments.last_mut() {
-        last.break_kind = BreakKind::None;
-    }
-    if let Some(last) = header_fragments.last_mut() {
-        last.break_kind = BreakKind::None;
-    }
-    if let Some(last) = footer_fragments.last_mut() {
-        last.break_kind = BreakKind::None;
     }
     let structure = StructNode {
         id: "struct-root".to_string(),
@@ -1775,6 +1820,22 @@ fn build_document(
             fragments: footnote_fragments,
         });
     }
+    if !annotation_fragments.is_empty() {
+        streams.push(Stream {
+            id: "stream-annotation".to_string(),
+            flow: Flow::Annotation,
+            source: None,
+            fragments: annotation_fragments,
+        });
+    }
+    if !float_fragments.is_empty() {
+        streams.push(Stream {
+            id: "stream-float".to_string(),
+            flow: Flow::Float,
+            source: None,
+            fragments: float_fragments,
+        });
+    }
     if !header_fragments.is_empty() {
         streams.push(Stream {
             id: "stream-header".to_string(),
@@ -1791,6 +1852,9 @@ fn build_document(
             fragments: footer_fragments,
         });
     }
+    for stream in &mut streams {
+        assign_break_kinds(&mut stream.fragments);
+    }
     let mut document = LayoutDocument {
         schema: "arrolio.psm".to_string(),
         schema_version: "0.1.0".to_string(),
@@ -1805,6 +1869,50 @@ fn build_document(
     let psm_diagnostics = crate::psm::validate_psm(&document);
     document.diagnostics.extend(psm_diagnostics);
     document
+}
+
+/// Assigns each fragment's `break` as the break that ends it: the next
+/// fragment's page/region decides whether the page, column or region ended
+/// (`Page`/`Column`/`Region`), and `None` marks either the last fragment of
+/// the stream or a next fragment that continues in the same region.
+fn assign_break_kinds(fragments: &mut [Fragment]) {
+    for index in 0..fragments.len() {
+        let kind = match fragments.get(index + 1) {
+            None => BreakKind::None,
+            Some(next) if next.page != fragments[index].page => BreakKind::Page,
+            Some(next) if next.region != fragments[index].region => BreakKind::Region,
+            Some(_) => BreakKind::None,
+        };
+        fragments[index].break_kind = kind;
+    }
+}
+
+/// Index of the page region whose box tree contains `box_id`.
+fn region_index_holding_box(regions: &[Region], box_id: &str) -> Option<usize> {
+    regions.iter().position(|region| {
+        region.items.iter().any(|item| {
+            let mut ids = BTreeSet::new();
+            crate::psm::collect_box_ids(item, &mut ids);
+            ids.contains(box_id)
+        })
+    })
+}
+
+/// Range of `region`'s items that contain any of `box_ids`.
+fn item_range_for_boxes(region: &Region, box_ids: &[String]) -> [u32; 2] {
+    let mut range: Option<[u32; 2]> = None;
+    for (index, item) in region.items.iter().enumerate() {
+        let mut item_ids = BTreeSet::new();
+        crate::psm::collect_box_ids(item, &mut item_ids);
+        if box_ids.iter().any(|id| item_ids.contains(id.as_str())) {
+            let index = index as u32;
+            range = Some(match range {
+                None => [index, index + 1],
+                Some([start, _]) => [start, index + 1],
+            });
+        }
+    }
+    range.unwrap_or([0, 0])
 }
 
 const HEADER_FOOTER_FONT_NAME: &str = "Helvetica";

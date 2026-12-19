@@ -208,7 +208,14 @@ fn form_to_json(form: &Form) -> Result<Json> {
         )?)),
         "fragment" => Ok(Json::Object(object_from_fields(
             &form.fields,
-            &["id", "page", "region", "item_range", "break"],
+            &[
+                "id",
+                "page",
+                "region",
+                "item_range",
+                "break",
+                "continuation",
+            ],
             &form_to_json,
         )?)),
         "anchor" => Ok(Json::Object(object_from_fields(
@@ -784,6 +791,9 @@ fn fragment_value(fragment: &Fragment) -> Result<Value> {
         "break".to_string(),
         Value::Word(break_kind_word(fragment.break_kind).to_string()),
     ));
+    if let Some(continuation) = fragment.continuation {
+        fields.push(("continuation".to_string(), Value::Bool(continuation)));
+    }
     Ok(Value::Form(Form {
         name: "fragment".to_string(),
         fields,

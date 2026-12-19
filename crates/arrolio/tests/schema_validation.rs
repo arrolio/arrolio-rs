@@ -146,3 +146,41 @@ fn pps_glyph_run_accepts_run_decorations_and_rejects_unknown_kinds() {
     document["ops"][2]["run"]["decorations"][0]["kind"] = serde_json::json!("double-underline");
     assert!(validate("pps", &document).is_err());
 }
+
+#[test]
+fn psm_fragment_accepts_continuation_and_rejects_non_boolean() {
+    let path = schemas_dir().join("fixtures/psm/valid-minimal.json");
+    let mut document = read_json(&path);
+    document["streams"][0]["fragments"][0]["continuation"] = serde_json::json!(true);
+    let result = validate("psm", &document);
+    assert!(result.is_ok(), "{result:?}");
+    document["streams"][0]["fragments"][0]["continuation"] = serde_json::json!("yes");
+    assert!(validate("psm", &document).is_err());
+}
+
+#[test]
+fn psm_style_accepts_break_and_keep_vocabulary() {
+    let path = schemas_dir().join("fixtures/psm/valid-minimal.json");
+    let mut document = read_json(&path);
+    document["pages"][0]["regions"][0]["items"][0]["style"] = serde_json::json!({
+        "breaks": {"before": "page", "after": "column", "inside": "avoid"},
+        "keep": {
+            "with_next": true,
+            "together": true,
+            "first": 1,
+            "last": 1,
+            "widows": 2,
+            "orphans": 3
+        }
+    });
+    let result = validate("psm", &document);
+    assert!(result.is_ok(), "{result:?}");
+    document["pages"][0]["regions"][0]["items"][0]["style"]["breaks"]["before"] =
+        serde_json::json!("sometimes");
+    assert!(validate("psm", &document).is_err());
+    document["pages"][0]["regions"][0]["items"][0]["style"]["breaks"]["before"] =
+        serde_json::json!("auto");
+    document["pages"][0]["regions"][0]["items"][0]["style"]["keep"]["widows"] =
+        serde_json::json!(-1);
+    assert!(validate("psm", &document).is_err());
+}

@@ -566,6 +566,44 @@ fn positioned_block_emits_children_at_absolute_coordinates_and_consumes_zero_flo
 }
 
 #[test]
+fn positioned_block_records_a_float_stream_fragment() {
+    let block = PositionedBlock::new(
+        vec![text_flowable("Cover"), text_flowable("Second")],
+        100.0,
+        50.0,
+        200.0,
+        50.0,
+    );
+    let document = layout_flowables(
+        &master(),
+        "body",
+        &[Flowable::PositionedBlock(block), text("After")],
+        document_info(),
+        None,
+    );
+
+    let float_stream = document
+        .streams
+        .iter()
+        .find(|stream| stream.flow == arrolio::layoutspec::Flow::Float)
+        .expect("float stream");
+    assert_eq!(float_stream.id, "stream-float");
+    assert_eq!(float_stream.fragments.len(), 1);
+    assert_eq!(
+        float_stream.fragments[0].id.as_deref(),
+        Some("frag-float-1-1")
+    );
+    assert_eq!(float_stream.fragments[0].page, 1);
+    assert_eq!(float_stream.fragments[0].region, "body");
+    assert_eq!(float_stream.fragments[0].item_range, [0, 2]);
+    assert_eq!(
+        float_stream.fragments[0].break_kind,
+        arrolio::psm::BreakKind::None
+    );
+    assert_eq!(float_stream.fragments[0].continuation, None);
+}
+
+#[test]
 fn two_column_block_places_columns_side_by_side() {
     let line_h = line_height();
     let block = TwoColumnBlock::new(

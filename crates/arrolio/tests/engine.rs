@@ -93,8 +93,31 @@ fn paginates_long_text_and_respects_page_breaks() {
         fragments.first().unwrap().break_kind,
         arrolio::psm::BreakKind::Page
     );
+    assert_eq!(fragments.first().unwrap().continuation, None);
     assert_eq!(
         fragments.last().unwrap().break_kind,
         arrolio::psm::BreakKind::None
     );
+    assert!(fragments.len() > 1);
+    assert!(fragments
+        .iter()
+        .skip(1)
+        .all(|f| f.continuation == Some(true)));
+}
+
+#[test]
+fn explicit_page_break_starts_fresh_content_without_continuation() {
+    let first = TextFlowable::new(vec![ParagraphRun::plain("Page one", 10.0)], style());
+    let mut second_style = style();
+    second_style.page_break_before = true;
+    let second = TextFlowable::new(vec![ParagraphRun::plain("Page two", 10.0)], second_style);
+    let document = layout_text(&master(), "body", &[first, second], document_info());
+
+    assert_eq!(document.pages.len(), 2);
+    let fragments = &document.streams[0].fragments;
+    assert_eq!(fragments.len(), 2);
+    assert_eq!(fragments[0].break_kind, arrolio::psm::BreakKind::Page);
+    assert_eq!(fragments[0].continuation, None);
+    assert_eq!(fragments[1].break_kind, arrolio::psm::BreakKind::None);
+    assert_eq!(fragments[1].continuation, None);
 }
