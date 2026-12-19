@@ -4,6 +4,18 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (IDML front end + export first slice, design #20)
+
+- `zip`: minimal deterministic `write_zip` (stored, fixed timestamp,
+  sorted entries) and `read_zip` (EOCD/central directory, stored and
+  deflate entries, CRC/size checks, typed `ModelError::Zip` errors).
+- `idml`: `parse_idml` (designmap, Stories, Spreads, Styles, Fonts,
+  Preferences via leptris DOM) → `IdmlDocument { content, layout_spec,
+  diagnostics }`; `to_idml`/`IdmlDocument::export_idml` deterministic
+  package export; `IDML_MIMETYPE`; new `DiagnosticStage::FrontendIdml`
+  and ARO-IDML-001…005 codes; `epub` delegates to shared `zip::write_zip`.
+- 7 tests in `tests/idml.rs`; full suite at 746 tests.
+
 ### Added — 2026-12-20 (classical page furniture 古籍版式, design #28)
 
 - LayoutSpec: `PageMaster.furniture: Option<ClassicalFurniture>` with

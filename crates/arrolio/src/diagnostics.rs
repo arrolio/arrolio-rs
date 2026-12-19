@@ -30,6 +30,7 @@ pub enum DiagnosticStage {
     Renderer,
     FrontendFo,
     FrontendCss,
+    FrontendIdml,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

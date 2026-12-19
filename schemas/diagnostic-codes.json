@@ -17,7 +17,8 @@
     "pps",
     "renderer",
     "frontend-fo",
-    "frontend-css"
+    "frontend-css",
+    "frontend-idml"
   ],
   "codes": {
     "ARO-CONTENT-001": {
@@ -397,6 +398,46 @@
       "docs": [
         "03-paged-stream-model.md",
         "09-annotation-lanes-han.md"
+      ]
+    },
+    "ARO-IDML-001": {
+      "severity": "warning",
+      "stage": "frontend-idml",
+      "summary": "IDML package is missing an expected part; the part was skipped.",
+      "docs": [
+        "06-indesign-model.md"
+      ]
+    },
+    "ARO-IDML-002": {
+      "severity": "warning",
+      "stage": "frontend-idml",
+      "summary": "Unsupported IDML element; the element was skipped.",
+      "docs": [
+        "06-indesign-model.md"
+      ]
+    },
+    "ARO-IDML-003": {
+      "severity": "warning",
+      "stage": "frontend-idml",
+      "summary": "Unsupported IDML attribute, property or style value; ignored.",
+      "docs": [
+        "06-indesign-model.md"
+      ]
+    },
+    "ARO-IDML-004": {
+      "severity": "warning",
+      "stage": "frontend-idml",
+      "summary": "IDML reference does not resolve to a package object.",
+      "docs": [
+        "06-indesign-model.md"
+      ]
+    },
+    "ARO-IDML-005": {
+      "severity": "warning",
+      "stage": "frontend-idml",
+      "summary": "IDML XML part could not be parsed; the part was skipped.",
+      "docs": [
+        "06-indesign-model.md"
       ]
     }
   }
