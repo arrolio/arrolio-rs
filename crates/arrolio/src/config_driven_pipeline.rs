@@ -17,22 +17,21 @@ use crate::content_model::Metadata;
 use crate::engine::layout_flowables_with_context;
 use crate::error::{ModelError, Result};
 use crate::flavor::Manifest;
-use crate::flow_context::FlowContext;
-use crate::flowables::{PlacedBox, TextStyle};
+use crate::flow_context::{FlowContext, HeadingEntry};
+use crate::flowables::{Flowable, Spacer, TextStyle, TocLineFlowable};
 use crate::font_scanner::FontScanner;
 use crate::fontmetrics;
 use crate::generic_adapter::GenericAdapter;
 use crate::generic_flow_builder::{FlowRules, GenericFlowBuilder};
 use crate::layout_spec::{self, LayoutSpec};
 use crate::layoutspec::{
-    Collision, Flow, LaneKind, LaneOrientation, Margins as SpecMargins, PageMaster, PageSize,
-    RegionSide, RegionSpec,
+    Collision, LaneKind, LaneOrientation, Margins as SpecMargins, PageMaster, PageSize, RegionSide,
+    RegionSpec,
 };
 use crate::pps::lower_psm;
-use crate::psm::{
-    BoxItem, BoxRef, DocumentInfo, LayoutDocument, StructChild, StructNamespace, StructNode,
-};
+use crate::psm::{DocumentInfo, LayoutDocument};
 use crate::render_pdf::{render_document_with_options, DocumentMetadata, PdfPage, RenderOptions};
+use crate::resolver::{self, ResolutionOutcome, ResolutionState, DEFAULT_MAX_PASSES};
 use crate::style;
 use crate::toc_builder;
 
@@ -48,6 +47,9 @@ pub struct ConfigDrivenPipeline {
     pub extra_image_dirs: Vec<String>,
     pub logo_path: Option<String>,
     pub strict: bool,
+    /// Maximum layout passes run by the multi-pass resolver before it
+    /// reports non-convergence (`ARO-ENGINE-004`).
+    pub max_passes: u32,
 }
 
 impl ConfigDrivenPipeline {
@@ -71,6 +73,7 @@ impl ConfigDrivenPipeline {
             extra_image_dirs: Vec::new(),
             logo_path: None,
             strict: false,
+            max_passes: DEFAULT_MAX_PASSES,
         })
     }
 
@@ -98,15 +101,33 @@ impl ConfigDrivenPipeline {
         self
     }
 
-    /// Runs the layout pass and returns the typed Paged Stream Model.
+    pub fn with_max_passes(mut self, max_passes: u32) -> Self {
+        self.max_passes = max_passes;
+        self
+    }
+
+    /// Runs the layout passes and returns the typed Paged Stream Model.
     pub fn layout_psm(&self, xml: &str, metadata: &Metadata) -> Result<LayoutDocument> {
-        let (document, _context, _metadata) = self.layout_pages(xml, metadata)?;
-        Ok(document)
+        let (outcome, _metadata) = self.layout_pages_resolved(xml, metadata)?;
+        Ok(outcome.document)
+    }
+
+    /// Runs the multi-pass resolver and returns the final PSM document,
+    /// its layout context and the convergence record.
+    pub fn layout_with_resolution(
+        &self,
+        xml: &str,
+        metadata: &Metadata,
+    ) -> Result<ResolutionOutcome> {
+        let (outcome, _metadata) = self.layout_pages_resolved(xml, metadata)?;
+        Ok(outcome)
     }
 
     /// Runs the full pipeline and returns multi-page PDF bytes.
     pub fn render(&self, xml: &str, metadata: &Metadata) -> Result<Vec<u8>> {
-        let (psm, context, document_metadata) = self.layout_pages(xml, metadata)?;
+        let (outcome, document_metadata) = self.layout_pages_resolved(xml, metadata)?;
+        let psm = outcome.document;
+        let context = outcome.context;
         let presentations = lower_psm(&psm);
         let pdf_pages: Vec<PdfPage<'_>> = presentations
             .iter()
@@ -219,11 +240,15 @@ impl ConfigDrivenPipeline {
         names
     }
 
-    fn layout_pages(
+    /// Runs the layout passes to a fixed point through the multi-pass
+    /// resolver. Each pass rebuilds the ToC from the previous pass's
+    /// heading page numbers and re-lays out; convergence is the stable
+    /// state. Returns the final document, context, metadata.
+    fn layout_pages_resolved(
         &self,
         xml: &str,
         metadata: &Metadata,
-    ) -> Result<(LayoutDocument, FlowContext, Metadata)> {
+    ) -> Result<(ResolutionOutcome, Metadata)> {
         let adapter =
             GenericAdapter::new(self.adapter_rules.clone(), Some(self.layout_spec.clone()))?;
         let document = adapter.convert(xml)?;
@@ -243,23 +268,70 @@ impl ConfigDrivenPipeline {
             FlowRules::Value(self.flow_rules.clone()),
             Some(resolver),
         )?;
-        let flowables = builder.build(&document);
+        let base_flowables = builder.build(&document);
 
         let page_master_name = self.layout_spec.default_page_template.clone();
         let template = self.layout_spec.page_template(None)?;
         let master = page_master_from_template(template);
-        let mut context = FlowContext::new();
         let engine_layout_spec = engine_layout_spec(&self.layout_spec);
-        let mut psm = layout_flowables_with_context(
-            &master,
-            &page_master_name,
-            &flowables,
-            document_info(&document_metadata),
-            Some(&engine_layout_spec),
-            &mut context,
-        );
-        self.populate_toc(&mut psm, &context);
-        Ok((psm, context, document_metadata))
+        let info = document_info(&document_metadata);
+        let outcome = resolver::resolve_layout(
+            self.max_passes,
+            ResolutionState::default(),
+            |state, _pass| {
+                let flowables = self.flowables_with_resolution(&base_flowables, state);
+                let mut context = FlowContext::new();
+                let psm = layout_flowables_with_context(
+                    &master,
+                    &page_master_name,
+                    &flowables,
+                    info.clone(),
+                    Some(&engine_layout_spec),
+                    &mut context,
+                );
+                Ok((psm, context))
+            },
+        )?;
+        Ok((outcome, document_metadata))
+    }
+
+    /// Builds one pass's flowables: the base flowables with the ToC lines
+    /// (built from the previous pass's heading page numbers) inserted at
+    /// the start of the first `preface` page sequence.
+    fn flowables_with_resolution(
+        &self,
+        base: &[Flowable],
+        state: &ResolutionState,
+    ) -> Vec<Flowable> {
+        let toc_flowables = self.toc_flowables(&state.headings);
+        if toc_flowables.is_empty() {
+            return base.to_vec();
+        }
+        let Some(preface_index) = base.iter().position(|flowable| {
+            matches!(flowable, Flowable::PageSequence(sequence) if sequence.role == "preface")
+        }) else {
+            return base.to_vec();
+        };
+        let mut flowables = Vec::with_capacity(base.len() + toc_flowables.len() + 1);
+        flowables.extend(base[..=preface_index].iter().cloned());
+        let top_offset = self.toc_top_offset();
+        if top_offset > 0.0 {
+            flowables.push(Flowable::Spacer(Spacer::new(top_offset)));
+        }
+        flowables.extend(toc_flowables.into_iter().map(Flowable::TocLine));
+        flowables.extend(base[preface_index + 1..].iter().cloned());
+        flowables
+    }
+
+    fn toc_flowables(&self, entries: &[HeadingEntry]) -> Vec<TocLineFlowable> {
+        if entries.is_empty() {
+            return Vec::new();
+        }
+        let styles = self.toc_styles();
+        let layout_spec = &self.layout_spec;
+        toc_builder::build_flowables(entries, &styles, |id| {
+            TextStyle::from(&layout_spec.resolve_style(id))
+        })
     }
 
     fn toc_styles(&self) -> BTreeMap<String, String> {
@@ -286,85 +358,6 @@ impl ConfigDrivenPipeline {
             .filter(|value| !matches!(value, Value::Null | Value::Bool(false)))
             .map(value_to_f)
             .unwrap_or(40.0)
-    }
-
-    fn populate_toc(&self, psm: &mut LayoutDocument, context: &FlowContext) {
-        if context.heading_entries.is_empty() {
-            return;
-        }
-        let styles = self.toc_styles();
-        let layout_spec = &self.layout_spec;
-        let toc_flowables = toc_builder::build_flowables(&context.heading_entries, &styles, |id| {
-            TextStyle::from(&layout_spec.resolve_style(id))
-        });
-        if toc_flowables.is_empty() {
-            return;
-        }
-        let Some(toc_page_index) = context.pages.iter().position(|page| page.role == "preface")
-        else {
-            return;
-        };
-        let top_offset = self.toc_top_offset();
-        let Some(page) = psm.pages.get_mut(toc_page_index) else {
-            return;
-        };
-        let page_number = page.number;
-        let page_height = page.media_box.height;
-        let Some(body) = page.regions.iter_mut().find(|region| region.name == "body") else {
-            return;
-        };
-        let width = body.rect.width;
-        let x = body.rect.x;
-        let mut cursor_y = page_height - body.rect.y - top_offset;
-        let start_index = body.items.len();
-        let mut new_boxes = Vec::new();
-        for line in &toc_flowables {
-            let (boxes, consumed) = line.emit(x, cursor_y, width);
-            cursor_y -= consumed;
-            for box_ in boxes {
-                if let PlacedBox::Text(block) = box_ {
-                    let box_id = format!("pg{page_number}-body-b{}", start_index + new_boxes.len());
-                    let (text_block, _anchor) = crate::engine::to_psm_block(
-                        &block,
-                        &line.style,
-                        &box_id,
-                        page_number,
-                        page_height,
-                    );
-                    new_boxes.push(text_block);
-                }
-            }
-        }
-        if new_boxes.is_empty() {
-            return;
-        }
-        let total_items = start_index + new_boxes.len();
-        let new_ids: Vec<String> = new_boxes.iter().map(|block| block.id.clone()).collect();
-        body.items
-            .extend(new_boxes.into_iter().map(BoxItem::TextBlock));
-
-        for id in new_ids {
-            psm.structure.children.push(StructChild::Node(StructNode {
-                id: format!("struct-{id}"),
-                role: "P".to_string(),
-                namespace: StructNamespace::Ssn20,
-                children: vec![StructChild::BoxRef(BoxRef { box_id: id })],
-                alt: None,
-                actual_text: None,
-                lang: None,
-            }));
-        }
-        let item_range = [0, u32::try_from(total_items).unwrap_or(u32::MAX)];
-        for stream in &mut psm.streams {
-            if stream.flow != Flow::Body {
-                continue;
-            }
-            for fragment in &mut stream.fragments {
-                if fragment.page == page_number && fragment.region == "body" {
-                    fragment.item_range = item_range;
-                }
-            }
-        }
     }
 }
 
@@ -464,7 +457,7 @@ fn engine_layout_spec(flavor: &LayoutSpec) -> crate::layoutspec::LayoutSpec {
         rules: None,
         streams: None,
         annotation_lanes: Some(annotation_lanes),
-        generated: None,
+        generated: flavor.generated.clone(),
         layers: None,
         hierarchy: None,
         publication: None,

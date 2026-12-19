@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use crate::common::CharacterGrid;
 use crate::error::{ModelError, Result};
 use crate::geometry::page_size_pt;
-use crate::layoutspec::{PageSize, PageSizeName};
+use crate::layoutspec::{Generated, PageSize, PageSizeName};
 use crate::style::{ruby_to_f, ruby_to_i, Definition, Registry};
 
 pub const MM_TO_PT: f64 = 2.83464567;
@@ -464,6 +464,9 @@ pub struct LayoutSpec {
     pub font_manifest_config: BTreeMap<String, Value>,
     pub annotation_lanes: BTreeMap<String, LaneSpec>,
     pub layers: Vec<Layer>,
+    /// Optional generated-content declarations (`generated` in the flavor
+    /// `layout_spec.yml`, or the schema-side [`Generated`] model).
+    pub generated: Option<Generated>,
 }
 
 impl LayoutSpec {
@@ -490,6 +493,7 @@ impl LayoutSpec {
             font_manifest_config: BTreeMap::new(),
             annotation_lanes: BTreeMap::new(),
             layers: Vec::new(),
+            generated: None,
         })
     }
 
@@ -520,6 +524,11 @@ impl LayoutSpec {
 
     pub fn with_layers(mut self, layers: Vec<Layer>) -> Self {
         self.layers = layers;
+        self
+    }
+
+    pub fn with_generated(mut self, generated: Option<Generated>) -> Self {
+        self.generated = generated;
         self
     }
 
@@ -599,6 +608,7 @@ impl Loader {
         let annotation_lanes =
             build_annotation_lanes(hash.get("annotation_lanes").unwrap_or(&Value::Null))?;
         let layers = build_layers(hash.get("layers"));
+        let generated = build_generated(hash.get("generated"))?;
 
         let mut spec = LayoutSpec::new(page_templates, default_page_template, styles, flows)?;
         spec = spec
@@ -607,8 +617,20 @@ impl Loader {
             .with_cover_logo_config(cover_logo)
             .with_font_manifest_config(font_manifest)
             .with_annotation_lanes(annotation_lanes)
-            .with_layers(layers);
+            .with_layers(layers)
+            .with_generated(generated);
         Ok(spec)
+    }
+}
+
+fn build_generated(value: Option<&Value>) -> Result<Option<Generated>> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value::<Generated>(value.clone())
+            .map(Some)
+            .map_err(|error| {
+                ModelError::Validation(format!("invalid layout spec generated section: {error}"))
+            }),
     }
 }
 

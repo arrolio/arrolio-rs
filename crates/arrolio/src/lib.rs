@@ -46,6 +46,7 @@ pub mod registry;
 pub mod render_html;
 pub mod render_pdf;
 pub mod render_svg;
+pub mod resolver;
 pub mod signature_config;
 pub mod style;
 pub mod table;
@@ -72,3 +73,6 @@ pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
 pub use pps::{lower_psm, lower_psm_with_diagnostics, PagePresentation};
 pub use psm::{validate_psm, LayoutDocument};
 pub use registry::AnnotationKindRegistry;
+pub use resolver::{
+    resolve_layout, ConvergenceRecord, ResolutionOutcome, ResolutionState, DEFAULT_MAX_PASSES,
+};
