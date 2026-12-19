@@ -2,6 +2,8 @@
 //! Paged Stream Model (PSM). Mirrors the Ruby `Engine::Paged` +
 //! `Psm::Emitter` path.
 
+use std::collections::BTreeMap;
+
 use crate::common::{
     Alignment, DecorationKind, ImageRef, Length, PathCommand, PathOp, Point, Rect, Size, Style,
 };
@@ -76,17 +78,35 @@ impl PageBuilder {
     }
 
     /// Finalized page furniture for the completed page (header/footer
-    /// templates formatted with the page number, parity-resolved header
-    /// alignment and the active role/title).
-    fn furniture(&self) -> PageFurniture {
+    /// templates formatted with the page number and running strings,
+    /// parity-resolved header alignment and the active role/title).
+    fn furniture(
+        &self,
+        strings: BTreeMap<String, String>,
+        counters: BTreeMap<String, String>,
+    ) -> PageFurniture {
+        let header_text = format_template(
+            self.header_template.as_deref(),
+            self.number,
+            &strings,
+            &counters,
+        );
+        let footer_text = format_template(
+            self.footer_template.as_deref(),
+            self.number,
+            &strings,
+            &counters,
+        );
         PageFurniture {
             number: self.number,
             role: self.role.clone(),
-            header_text: format_template(self.header_template.as_deref(), self.number),
-            footer_text: format_template(self.footer_template.as_deref(), self.number),
+            header_text,
+            footer_text,
             header_align: header_align_for(self.number, self.header_align),
             footer_align: self.footer_align,
             title_text: self.title_template.clone(),
+            strings,
+            counters,
         }
     }
 }
@@ -129,9 +149,44 @@ impl SequenceState {
 }
 
 /// `%d` in a header/footer template is substituted with the page number
-/// (Ruby `format_text` uses `gsub('%d', current.to_s)`).
-fn format_template(template: Option<&str>, page_number: u32) -> Option<String> {
-    template.map(|text| text.replace("%d", &page_number.to_string()))
+/// (Ruby `format_text` uses `gsub('%d', current.to_s)`). `string(<name>)`
+/// and `counter(<name>)` are substituted with the page's resolved
+/// `generated.string_set` / `generated.counters` values.
+fn format_template(
+    template: Option<&str>,
+    page_number: u32,
+    strings: &BTreeMap<String, String>,
+    counters: &BTreeMap<String, String>,
+) -> Option<String> {
+    template.map(|text| {
+        let with_page = text.replace("%d", &page_number.to_string());
+        let with_strings = replace_expressions(&with_page, "string(", strings);
+        replace_expressions(&with_strings, "counter(", counters)
+    })
+}
+
+fn replace_expressions(template: &str, prefix: &str, values: &BTreeMap<String, String>) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find(prefix) {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + prefix.len()..];
+        match after.find(')') {
+            Some(end) => {
+                let name = &after[..end];
+                if let Some(value) = values.get(name) {
+                    out.push_str(value);
+                }
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Explicit header alignment when the sequence supplies one; otherwise
@@ -239,12 +294,25 @@ pub fn layout_flowables_with_context(
 
     let page_number = state.page_number;
     let pages = state.into_pages();
-    let furniture: Vec<PageFurniture> = pages.iter().map(PageBuilder::furniture).collect();
+    let generated = layout_spec.and_then(|spec| spec.generated.as_ref());
+    let page_strings =
+        crate::resolver::resolve_page_strings(generated, &context.heading_entries, pages.len());
+    let page_counters = crate::resolver::resolve_page_counters(generated, pages.len());
+    let furniture: Vec<PageFurniture> = pages
+        .iter()
+        .enumerate()
+        .map(|(index, page)| {
+            page.furniture(
+                page_strings.get(index).cloned().unwrap_or_default(),
+                page_counters.get(index).cloned().unwrap_or_default(),
+            )
+        })
+        .collect();
     context.page_number = page_number;
-    context.page_count = Some(pages.len() as u32);
+    context.page_count = Some(u32::try_from(pages.len()).unwrap_or(u32::MAX));
     context.pages = furniture.clone();
 
-    build_document(
+    let document = build_document(
         pages,
         &furniture,
         page_master_name,
@@ -252,7 +320,35 @@ pub fn layout_flowables_with_context(
         &geometry,
         document,
         layout_spec,
-    )
+    );
+    context.target_pages = resolved_target_pages(&document, &context.heading_entries, generated);
+    document
+}
+
+/// Collects resolved target page numbers from content anchors, heading
+/// ids and named `generated.targets` entries (first page wins).
+fn resolved_target_pages(
+    document: &LayoutDocument,
+    headings: &[HeadingEntry],
+    generated: Option<&crate::layoutspec::Generated>,
+) -> BTreeMap<String, u32> {
+    let mut targets = BTreeMap::new();
+    for anchor in &document.anchors {
+        if !anchor.source.node.is_empty() {
+            targets
+                .entry(anchor.source.node.clone())
+                .or_insert(anchor.page);
+        }
+    }
+    for heading in headings {
+        if let Some(id) = &heading.id {
+            targets.entry(id.clone()).or_insert(heading.page_number);
+        }
+    }
+    for (name, page) in crate::resolver::resolve_named_targets(generated, headings) {
+        targets.entry(name).or_insert(page);
+    }
+    targets
 }
 
 /// Page-flow state for one layout pass: the current page builder, the

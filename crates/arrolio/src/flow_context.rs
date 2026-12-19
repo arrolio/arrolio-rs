@@ -51,11 +51,17 @@ pub struct PageFurniture {
     pub header_align: Alignment,
     pub footer_align: Alignment,
     pub title_text: Option<String>,
+    /// Active `generated.string_set` values on this page (`name -> value`).
+    pub strings: BTreeMap<String, String>,
+    /// Resolved `generated.counters` values on this page (`name ->
+    /// formatted value`).
+    pub counters: BTreeMap<String, String>,
 }
 
 /// Layout-pass state: page number/count, first-seen citation pages,
-/// the recorded heading entries (used to build the ToC) and the
-/// per-page furniture of the completed layout pass.
+/// the recorded heading entries (used to build the ToC), the per-page
+/// furniture of the completed layout pass, and the resolved target page
+/// numbers (content/heading/footnote ids and named generated targets).
 #[derive(Debug, Clone, PartialEq)]
 pub struct FlowContext {
     pub page_number: u32,
@@ -63,6 +69,9 @@ pub struct FlowContext {
     pub citations: BTreeMap<String, u32>,
     pub heading_entries: Vec<HeadingEntry>,
     pub pages: Vec<PageFurniture>,
+    /// Resolved page numbers for targets: content/heading anchor ids,
+    /// footnote ids, and named `generated.targets` entries.
+    pub target_pages: BTreeMap<String, u32>,
 }
 
 impl Default for FlowContext {
@@ -73,6 +82,7 @@ impl Default for FlowContext {
             citations: BTreeMap::new(),
             heading_entries: Vec::new(),
             pages: Vec::new(),
+            target_pages: BTreeMap::new(),
         }
     }
 }
@@ -101,5 +111,19 @@ impl FlowContext {
     /// Total page count once layout has completed.
     pub fn total_pages(&self) -> Option<u32> {
         self.page_count
+    }
+
+    /// Resolved page number for `target_id` (content anchor, heading id,
+    /// footnote id, or named generated target), if any.
+    pub fn target_page(&self, target_id: &str) -> Option<u32> {
+        self.target_pages.get(target_id).copied()
+    }
+
+    /// Records the resolved page of `target_id`; later records keep the
+    /// first recorded page.
+    pub fn record_target(&mut self, target_id: impl Into<String>, page_number: u32) {
+        self.target_pages
+            .entry(target_id.into())
+            .or_insert(page_number);
     }
 }

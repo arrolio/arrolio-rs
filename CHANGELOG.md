@@ -4,6 +4,27 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (multi-pass resolver: fixed-point ToC/targets, string-set, counters)
+
+- `arrolio::resolver`: `resolve_layout` fixed-point loop over
+  `ResolutionState` (headings/ToC, citations, `target_pages`, page
+  count, per-page string-set values) with `DEFAULT_MAX_PASSES = 8`,
+  `ConvergenceRecord` and `ResolutionOutcome`; non-convergence appends
+  a typed `ARO-ENGINE-004` diagnostic with pass/page-count context.
+- `FlowContext.target_pages` (`record_target`), `PageFurniture.strings`
+  and `.counters`; engine resolves `string(name)` and `counter(name)`
+  in header/footer templates and records target page numbers from
+  content anchors, heading ids and generated targets.
+- `ConfigDrivenPipeline` runs layout through `resolve_layout`: ToC
+  lines (with previous-pass page numbers) are placed at the start of
+  the first `preface` sequence so ToC size participates in pagination;
+  new `max_passes` / `with_max_passes`.
+- `layout_spec::LayoutSpec` parses an optional `generated` section
+  (`counters`, `string_set`, `targets`) and hands it to the engine;
+  string-set selector matching covers heading selectors and page
+  pseudos.
+- 7 tests in `tests/resolver.rs`; full suite at 486 tests.
+
 ### Added — 2026-12-20 (typed diagnostics, loss ledger, diagnostics.json, schema envelope validation)
 
 - Engine diagnostics: `ARO-ENGINE-001` (content overflow),
