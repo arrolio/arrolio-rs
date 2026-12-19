@@ -7,5 +7,8 @@ crates/arrolio/grammars/** -text
 # keep LF line endings on every checkout.
 crates/arrolio/tests/fixtures/golden/** text eol=lf
 
+# Hanology corpus fixtures and goldens are compared byte-exactly.
+crates/arrolio/tests/fixtures/hanology/** text eol=lf
+
 # Embedded sRGB ICC profile: binary bytes must round-trip untouched.
 crates/arrolio/data/*.icc -text

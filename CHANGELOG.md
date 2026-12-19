@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (hanology acceptance corpus + golden gate, design #29)
+
+- Corpus fixtures `crates/arrolio/tests/fixtures/hanology/`: 靜夜思
+  (poetry), 老子第一章 (scholar layers 王弼/河上公 + translation),
+  鹽鐵論本議 (文學/大夫 speaker layers) as CHAM JSON, adapted content
+  JSON, vertical `tb_rl` flavor with character grid and annotation
+  lanes, golden `layout.json` and PDF digests.
+- `annotation_lanes`: vertical-writing-aware annotation geometry
+  (`vertical_base_rect`, `vertical_lane_rect`): `over`/`marker`
+  right, `under`/`interlinear`/`side-line` left, `inline_after` below
+  along the column.
+- `tests/hanology_corpus.rs` gate (6 tests): content adapter parity,
+  golden layout + PDF digest comparisons (regenerate with
+  `ARROLIO_UPDATE_GOLDEN=1`), vertical block direction/orientation and
+  right-to-left column progression, lane/layer placement, OCG layers,
+  deterministic PDF/SVG bytes; full suite at 707 tests.
+
 ### Added — 2026-12-20 (publication model + configurable content-type taxonomy, design #30)
 
 - `publication` module: `ContentType`, `ContentTypeRegistry` (builtin

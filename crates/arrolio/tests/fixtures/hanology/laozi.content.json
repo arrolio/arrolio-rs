@@ -1,0 +1,451 @@
+{
+  "annotation_layers": [
+    {
+      "contributor": "C200",
+      "id": "laozi-notes",
+      "nature": "annotation",
+      "role": "annotator",
+      "title": "注釋"
+    },
+    {
+      "contributor": "A010",
+      "dynasty": "三國（魏）",
+      "id": "wangbi",
+      "nature": "commentary",
+      "role": "annotator",
+      "title": "王弼註"
+    },
+    {
+      "contributor": "A020",
+      "dynasty": "漢",
+      "id": "heshanggong",
+      "nature": "commentary",
+      "role": "annotator",
+      "title": "河上公註"
+    },
+    {
+      "contributor": "A050",
+      "dynasty": "今",
+      "id": "laozi-translation",
+      "nature": "translation",
+      "role": "translator",
+      "title": "白話譯文"
+    }
+  ],
+  "annotations": [
+    {
+      "contributor": "C200",
+      "display_order": 1,
+      "headword": "道",
+      "id": "ann-1",
+      "kind": "pron",
+      "layer": "laozi-notes",
+      "order": 1,
+      "params": {
+        "lang": "cmn",
+        "type": "pinyin"
+      },
+      "target": {
+        "end": 1,
+        "marker_id": 1,
+        "node": "tb-0",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "dào"
+    },
+    {
+      "contributor": "C200",
+      "display_order": 1,
+      "headword": "名",
+      "id": "ann-2",
+      "kind": "pinyin",
+      "layer": "laozi-notes",
+      "order": 2,
+      "params": {
+        "lang": "cmn"
+      },
+      "target": {
+        "end": 1,
+        "marker_id": 3,
+        "node": "tb-1",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "míng"
+    },
+    {
+      "contributor": "C200",
+      "display_order": 5,
+      "headword": "非常",
+      "id": "ann-3",
+      "kind": "meaning",
+      "layer": "laozi-notes",
+      "order": 3,
+      "target": {
+        "end": 6,
+        "marker_id": 2,
+        "node": "tb-0",
+        "start": 4,
+        "type": "char_range"
+      },
+      "value": "非恆常"
+    },
+    {
+      "contributor": "C200",
+      "display_order": 7,
+      "id": "ann-4",
+      "kind": "allusion",
+      "layer": "laozi-notes",
+      "order": 4,
+      "target": {
+        "quote": "萬物",
+        "type": "text_quote"
+      },
+      "value": "語出《易·乾卦》。"
+    },
+    {
+      "contributor": "C200",
+      "display_order": 8,
+      "headword": "老子",
+      "id": "ann-5",
+      "kind": "commentary",
+      "layer": "laozi-notes",
+      "order": 5,
+      "target": {
+        "target": "title",
+        "type": "node_ref"
+      },
+      "value": "《老子》又稱《道德經》。"
+    },
+    {
+      "contributor": "A010",
+      "display_order": 8,
+      "id": "ann-6",
+      "kind": "commentary",
+      "layer": "wangbi",
+      "order": 1,
+      "target": {
+        "end": 1,
+        "marker_id": 1,
+        "node": "tb-0",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "可道之道，指事造形，非其常也。"
+    },
+    {
+      "contributor": "A010",
+      "display_order": 8,
+      "id": "ann-7",
+      "kind": "commentary",
+      "layer": "wangbi",
+      "order": 2,
+      "target": {
+        "end": 6,
+        "marker_id": 2,
+        "node": "tb-0",
+        "start": 4,
+        "type": "char_range"
+      },
+      "value": "非常者，非恆常之道。"
+    },
+    {
+      "contributor": "A010",
+      "display_order": 8,
+      "id": "ann-8",
+      "kind": "commentary",
+      "layer": "wangbi",
+      "order": 3,
+      "target": {
+        "end": 2,
+        "marker_id": 4,
+        "node": "tb-2",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "無名者，天地之始也。"
+    },
+    {
+      "contributor": "A010",
+      "display_order": 8,
+      "id": "ann-9",
+      "kind": "commentary",
+      "layer": "wangbi",
+      "order": 4,
+      "target": {
+        "end": 2,
+        "marker_id": 6,
+        "node": "tb-3",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "有名者，萬物之母也。"
+    },
+    {
+      "contributor": "A020",
+      "display_order": 8,
+      "id": "ann-10",
+      "kind": "commentary",
+      "layer": "heshanggong",
+      "order": 1,
+      "target": {
+        "end": 1,
+        "marker_id": 1,
+        "node": "tb-0",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "道可道，謂經術政教之道也。"
+    },
+    {
+      "contributor": "A020",
+      "display_order": 8,
+      "id": "ann-11",
+      "kind": "commentary",
+      "layer": "heshanggong",
+      "order": 2,
+      "target": {
+        "end": 1,
+        "marker_id": 3,
+        "node": "tb-1",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "名可名，謂富貴尊榮之名也。"
+    },
+    {
+      "contributor": "A020",
+      "display_order": 8,
+      "id": "ann-12",
+      "kind": "commentary",
+      "layer": "heshanggong",
+      "order": 3,
+      "target": {
+        "end": 4,
+        "marker_id": 5,
+        "node": "tb-2",
+        "start": 2,
+        "type": "char_range"
+      },
+      "value": "天地者，謂造化之天地也。"
+    },
+    {
+      "contributor": "A050",
+      "display_order": 9,
+      "id": "ann-13",
+      "kind": "translation",
+      "layer": "laozi-translation",
+      "order": 1,
+      "target": {
+        "end": 1,
+        "marker_id": 1,
+        "node": "tb-0",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "可以說出的道，就不是永恆的道。"
+    },
+    {
+      "contributor": "A050",
+      "display_order": 9,
+      "id": "ann-14",
+      "kind": "translation",
+      "layer": "laozi-translation",
+      "order": 2,
+      "target": {
+        "end": 2,
+        "marker_id": 4,
+        "node": "tb-2",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "沒有名稱，是天地的開始。"
+    },
+    {
+      "contributor": "A050",
+      "display_order": 9,
+      "id": "ann-15",
+      "kind": "translation",
+      "layer": "laozi-translation",
+      "order": 3,
+      "target": {
+        "quote": "有名萬物之母",
+        "type": "text_quote"
+      },
+      "value": "有了名稱，是萬物的母親。"
+    },
+    {
+      "contributor": "A050",
+      "display_order": 9,
+      "id": "ann-16",
+      "kind": "translation",
+      "layer": "laozi-translation",
+      "order": 4,
+      "target": {
+        "target": "full",
+        "type": "node_ref"
+      },
+      "value": "道與名，天地萬物之始母。"
+    }
+  ],
+  "body": [
+    {
+      "blocks": [
+        {
+          "id": "tb-0",
+          "inlines": [
+            {
+              "text": "道可道，非常道；",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-1",
+          "inlines": [
+            {
+              "text": "名可名，非常名。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-2",
+          "inlines": [
+            {
+              "text": "無名天地之始；",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-3",
+          "inlines": [
+            {
+              "text": "有名萬物之母。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        }
+      ],
+      "id": "sec-1",
+      "index": 1,
+      "label": "老子第一章",
+      "level": 1,
+      "level_name": "篇",
+      "title": [
+        {
+          "text": "老子第一章",
+          "type": "text"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "hierarchy": {
+    "levels": [
+      {
+        "name": "篇"
+      }
+    ]
+  },
+  "meta": {
+    "contributors": [
+      {
+        "ref": "Laozi",
+        "role": "author",
+        "title": "老子"
+      },
+      {
+        "ref": "C200",
+        "role": "annotator",
+        "title": "注釋者"
+      }
+    ],
+    "date": {
+      "dynasty": "春秋"
+    },
+    "genre": "prose",
+    "hierarchy": [
+      {
+        "index": 1,
+        "label": "老子第一章",
+        "level": "篇"
+      }
+    ],
+    "id": "laozi",
+    "lang": "zh-Hant",
+    "title": "老子第一章"
+  },
+  "resources": {
+    "registry": {
+      "contributors": {
+        "A010": {
+          "dynasty": "三國（魏）",
+          "nature": "commentary",
+          "role": "annotator"
+        },
+        "A020": {
+          "dynasty": "漢",
+          "nature": "commentary",
+          "role": "annotator"
+        },
+        "A050": {
+          "dynasty": "今",
+          "nature": "translation",
+          "role": "translator"
+        },
+        "C200": {
+          "ref": "C200",
+          "role": "annotator",
+          "title": "注釋者"
+        },
+        "Laozi": {
+          "ref": "Laozi",
+          "role": "author",
+          "title": "老子"
+        }
+      },
+      "layers": {
+        "heshanggong": {
+          "contributor": "A020",
+          "dynasty": "漢",
+          "nature": "commentary",
+          "role": "annotator",
+          "section": "注釋",
+          "title": "河上公註"
+        },
+        "laozi-notes": {
+          "contributor": "C200",
+          "nature": "annotation",
+          "role": "annotator",
+          "section": "注釋",
+          "title": "注釋"
+        },
+        "laozi-translation": {
+          "contributor": "A050",
+          "dynasty": "今",
+          "nature": "translation",
+          "role": "translator",
+          "section": "注釋",
+          "title": "白話譯文"
+        },
+        "wangbi": {
+          "contributor": "A010",
+          "dynasty": "三國（魏）",
+          "nature": "commentary",
+          "role": "annotator",
+          "section": "注釋",
+          "title": "王弼註"
+        }
+      }
+    }
+  },
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0"
+}

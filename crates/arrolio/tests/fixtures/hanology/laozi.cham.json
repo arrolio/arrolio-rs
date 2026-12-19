@@ -1,0 +1,197 @@
+{
+  "lang": "zh-Hant",
+  "hierarchy": ["篇"],
+  "primary": {
+    "meta": {
+      "type": "primary",
+      "id": "laozi",
+      "title": "老子第一章",
+      "lang": "zh-Hant",
+      "genre": "prose",
+      "contributors": [
+        { "ref": "Laozi", "role": "author", "title": "老子" },
+        { "ref": "C200", "role": "annotator", "title": "注釋者" }
+      ],
+      "date": { "dynasty": "春秋" },
+      "hierarchy": [{ "level": "篇", "index": 1, "label": "老子第一章" }]
+    },
+    "textBlocks": [
+      { "sectionIndex": 0, "text": "道可道，非常道；" },
+      { "sectionIndex": 0, "text": "名可名，非常名。" },
+      { "sectionIndex": 0, "text": "無名天地之始；" },
+      { "sectionIndex": 0, "text": "有名萬物之母。" }
+    ],
+    "markers": {
+      "1": { "id": 1, "blockIndex": 0, "offset": 0, "length": 1, "text": "道" },
+      "2": { "id": 2, "blockIndex": 0, "offset": 4, "length": 2, "text": "非常" },
+      "3": { "id": 3, "blockIndex": 1, "offset": 0, "length": 1, "text": "名" },
+      "4": { "id": 4, "blockIndex": 2, "offset": 0, "length": 2, "text": "無名" },
+      "5": { "id": 5, "blockIndex": 2, "offset": 2, "length": 2, "text": "天地" },
+      "6": { "id": 6, "blockIndex": 3, "offset": 0, "length": 2, "text": "有名" }
+    },
+    "sections": [
+      {
+        "id": "laozi-notes",
+        "name": "注釋",
+        "meta": {
+          "contributor": "C200",
+          "role": "annotator",
+          "nature": "annotation"
+        },
+        "entries": [
+          {
+            "target": { "type": "marker", "markerId": 1 },
+            "kind": "pron",
+            "params": { "type": "pinyin", "lang": "cmn" },
+            "headword": "道",
+            "value": "dào"
+          },
+          {
+            "target": { "type": "marker", "markerId": 3 },
+            "kind": "pinyin",
+            "params": { "lang": "cmn" },
+            "headword": "名",
+            "value": "míng"
+          },
+          {
+            "target": { "type": "marker", "markerId": 2 },
+            "kind": "meaning",
+            "headword": "非常",
+            "value": "非恆常"
+          },
+          {
+            "target": { "type": "text", "quote": "萬物" },
+            "kind": "allusion",
+            "value": "語出《易·乾卦》。"
+          },
+          {
+            "target": "@title",
+            "kind": "commentary",
+            "headword": "老子",
+            "value": "《老子》又稱《道德經》。"
+          }
+        ]
+      }
+    ]
+  },
+  "secondary": [
+    {
+      "meta": {
+        "type": "secondary",
+        "base": "laozi.cham.md",
+        "id": "wangbi",
+        "contributor": "A010",
+        "role": "annotator",
+        "dynasty": "三國（魏）",
+        "nature": "commentary",
+        "label": "王弼註"
+      },
+      "textBlocks": [],
+      "markers": {},
+      "sections": [
+        {
+          "name": "注釋",
+          "entries": [
+            {
+              "target": { "type": "marker", "markerId": 1 },
+              "kind": "commentary",
+              "value": "可道之道，指事造形，非其常也。"
+            },
+            {
+              "target": { "type": "marker", "markerId": 2 },
+              "kind": "commentary",
+              "value": "非常者，非恆常之道。"
+            },
+            {
+              "target": { "type": "marker", "markerId": 4 },
+              "kind": "commentary",
+              "value": "無名者，天地之始也。"
+            },
+            {
+              "target": { "type": "marker", "markerId": 6 },
+              "kind": "commentary",
+              "value": "有名者，萬物之母也。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "meta": {
+        "type": "secondary",
+        "base": "laozi.cham.md",
+        "id": "heshanggong",
+        "contributor": "A020",
+        "role": "annotator",
+        "dynasty": "漢",
+        "nature": "commentary",
+        "label": "河上公註"
+      },
+      "textBlocks": [],
+      "markers": {},
+      "sections": [
+        {
+          "name": "注釋",
+          "entries": [
+            {
+              "target": { "type": "marker", "markerId": 1 },
+              "kind": "commentary",
+              "value": "道可道，謂經術政教之道也。"
+            },
+            {
+              "target": { "type": "marker", "markerId": 3 },
+              "kind": "commentary",
+              "value": "名可名，謂富貴尊榮之名也。"
+            },
+            {
+              "target": { "type": "marker", "markerId": 5 },
+              "kind": "commentary",
+              "value": "天地者，謂造化之天地也。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "meta": {
+        "type": "secondary",
+        "base": "laozi.cham.md",
+        "id": "laozi-translation",
+        "contributor": "A050",
+        "role": "translator",
+        "dynasty": "今",
+        "nature": "translation",
+        "label": "白話譯文"
+      },
+      "textBlocks": [],
+      "markers": {},
+      "sections": [
+        {
+          "name": "注釋",
+          "entries": [
+            {
+              "target": { "type": "marker", "markerId": 1 },
+              "kind": "translation",
+              "value": "可以說出的道，就不是永恆的道。"
+            },
+            {
+              "target": { "type": "marker", "markerId": 4 },
+              "kind": "translation",
+              "value": "沒有名稱，是天地的開始。"
+            },
+            {
+              "target": { "type": "text", "quote": "有名萬物之母" },
+              "kind": "translation",
+              "value": "有了名稱，是萬物的母親。"
+            },
+            {
+              "target": "@full",
+              "kind": "translation",
+              "value": "道與名，天地萬物之始母。"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

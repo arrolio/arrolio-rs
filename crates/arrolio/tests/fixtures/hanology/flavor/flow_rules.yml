@@ -1,0 +1,6 @@
+# Flow rules for the hanology corpus flavor (layout is built from the
+# Content model directly; no XML page sequences are used).
+page_sequences: []
+
+content_to_flowable:
+  Paragraph: text_paragraph

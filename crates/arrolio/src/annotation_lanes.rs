@@ -73,6 +73,16 @@
 //! `Upright` map to [`Orientation::Upright`]. Every placed annotation sets
 //! `continuation: Some(false)`.
 //!
+//! # Vertical writing
+//!
+//! When the anchor's text block is a vertical writing block (`tb_rl` /
+//! `tb_lr`), PSM lines are columns: the base span maps character offsets
+//! downward along the column (`ttb`) instead of across a line, and the lane
+//! geometry is transposed — `over`/`marker` sit to the right of the column,
+//! `under`/`interlinear`/`side-line` to the left, and `inline_after` below
+//! the base along the column. `margin`, `marks` and the `annotation` body
+//! stream keep their page-level behaviour.
+//!
 //! # Collision policy
 //!
 //! Collisions are resolved among annotations placed by this pass on the
@@ -90,7 +100,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use crate::common::{IndexRange, Rect};
+use crate::common::{IndexRange, Rect, WritingMode};
 use crate::content::{Annotation, Block, Content, NodeRefTarget, Target};
 use crate::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
@@ -202,13 +212,22 @@ fn place_one(
         .and_then(length_to_pt)
         .filter(|gap| gap.is_finite() && *gap >= 0.0)
         .unwrap_or(DEFAULT_GAP);
+    let vertical = location.text_block.is_some_and(block_is_vertical);
     let base = base_rect(
         location.text_block,
         location.rect,
         resolved.base_range,
         anchor.source.offset_range,
     );
-    let rect = lane_rect(lane, location.page, location.rect, base, gap, height);
+    let rect = lane_rect(
+        lane,
+        location.page,
+        location.rect,
+        base,
+        gap,
+        height,
+        vertical,
+    );
     let collision = spec
         .and_then(|lane_spec| lane_spec.collision)
         .unwrap_or(Collision::Stack);
@@ -896,6 +915,11 @@ fn base_rect(
     if total == 0 || end <= start || (start == 0 && end >= total) {
         return block_rect;
     }
+    if block_is_vertical(block) {
+        if let Some(rect) = vertical_base_rect(block, range) {
+            return rect;
+        }
+    }
     let fallback_height = if block.lines.is_empty() {
         block_rect.height
     } else {
@@ -949,6 +973,127 @@ fn base_rect(
     union_rects(&rects)
 }
 
+/// Whether the laid-out text block is set in a vertical writing mode
+/// (`tb_rl` / `tb_lr`); vertical PSM lines are columns.
+fn block_is_vertical(block: &TextBlock) -> bool {
+    block
+        .style
+        .as_ref()
+        .and_then(|style| style.writing_mode)
+        .is_some_and(WritingMode::vertical)
+}
+
+/// Base span rect of `range` inside a vertical-writing text block.
+///
+/// Vertical PSM lines are columns: a column's baseline sits at its top edge
+/// (canonical y-down coordinates), character offsets advance downward
+/// (`ttb`), and a run's uniform offset carries its absolute displacement
+/// from the column baseline (for example a vertical punctuation shift or a
+/// rotated run anchored at the bottom of its inline span). Per-character
+/// rects are unioned in logical reading order.
+fn vertical_base_rect(block: &TextBlock, range: IndexRange) -> Option<Rect> {
+    let start = range[0];
+    let end = range[1];
+    if end <= start {
+        return None;
+    }
+    let mut rects = Vec::new();
+    let mut offset = 0u32;
+    for line in &block.lines {
+        let count = line_char_count(line);
+        if count == 0 {
+            continue;
+        }
+        let line_start = offset;
+        let line_end = offset.saturating_add(count);
+        offset = line_end;
+        let overlaps = end > line_start && start < line_end;
+        let column_width = if line.size.width.is_finite() && line.size.width > 0.0 {
+            line.size.width
+        } else {
+            block.rect.width
+        };
+        let mut cursor_y = line.baseline.y;
+        let mut char_index = 0u32;
+        for run in &line.items {
+            let Run::TextRun(run) = run else {
+                continue;
+            };
+            let char_count = run
+                .text
+                .as_ref()
+                .map(|text| char_len(text))
+                .or_else(|| {
+                    run.glyphs
+                        .as_ref()
+                        .map(|glyphs| u32::try_from(glyphs.len()).unwrap_or(u32::MAX))
+                })
+                .unwrap_or(0);
+            if char_count == 0 {
+                continue;
+            }
+            let advance_fallback = if run.size.is_finite() && run.size > 0.0 {
+                run.size
+            } else {
+                column_width
+            };
+            let advances: Vec<f64> = match run.advances.as_ref() {
+                Some(advances)
+                    if advances.len() == char_count as usize
+                        && advances.iter().all(|advance| advance.is_finite()) =>
+                {
+                    advances.clone()
+                }
+                _ => vec![advance_fallback; char_count as usize],
+            };
+            let uniform_offset = run.offsets.as_ref().and_then(|offsets| {
+                let first = *offsets.first()?;
+                offsets
+                    .iter()
+                    .all(|point| point.x == first.x && point.y == first.y)
+                    .then_some(first)
+            });
+            match (run.orientation, uniform_offset) {
+                (Orientation::Upright, Some(point)) => {
+                    cursor_y = line.baseline.y + point.y;
+                }
+                (Orientation::Rotated, Some(point)) => {
+                    let span: f64 = advances.iter().sum();
+                    cursor_y = line.baseline.y + point.y - span;
+                }
+                _ => {}
+            }
+            // The base span is the glyph's em cell, centred in the column's
+            // line slot (the leading sits on both sides of the column).
+            let cell_width = if run.size.is_finite() && run.size > 0.0 && run.size < column_width {
+                run.size
+            } else {
+                column_width
+            };
+            let cell_x = line.baseline.x + (column_width - cell_width) / 2.0;
+            for (index, advance) in advances.iter().enumerate() {
+                let global = line_start + char_index + index as u32;
+                let advance = if advance.is_finite() {
+                    advance.max(0.0)
+                } else {
+                    advance_fallback
+                };
+                if overlaps && global >= start && global < end {
+                    rects.push(Rect {
+                        x: cell_x,
+                        y: cursor_y,
+                        width: cell_width,
+                        height: advance,
+                    });
+                }
+                cursor_y += advance;
+            }
+            char_index += char_count;
+        }
+    }
+    (!rects.is_empty()).then(|| union_rects(&rects))
+}
+
 fn union_rects(rects: &[Rect]) -> Rect {
     let x0 = rects
         .iter()
@@ -992,7 +1137,11 @@ fn lane_rect(
     base: Rect,
     gap: f64,
     height: f64,
+    vertical: bool,
 ) -> Rect {
+    if vertical {
+        return vertical_lane_rect(lane, page, block_rect, base, gap, height);
+    }
     match lane {
         LaneKind::Over => Rect {
             x: base.x,
@@ -1031,6 +1180,60 @@ fn lane_rect(
             y: base.y + base.height + gap,
             width: base.width,
             height: SIDE_LINE_THICKNESS,
+        },
+        LaneKind::Annotation => annotation_rect(page, block_rect, gap, height),
+    }
+}
+
+/// Lane geometry in vertical writing: the inline axis runs downward inside
+/// a column and the block axis runs right-to-left (`tb_rl`).
+///
+/// `height` is the lane thickness (`font_size × size_ratio`). Ruby
+/// (`over`) sits beside the base on the right of the column; `under` and
+/// `interlinear` sit on the left; `inline_after` continues below the base
+/// along the column; `marker` is a small box at the base start on the
+/// right; `side-line` is a thin rule along the left of the base. `marks`
+/// and the `annotation` body stream are unchanged from horizontal writing.
+fn vertical_lane_rect(
+    lane: LaneKind,
+    page: &Page,
+    block_rect: Rect,
+    base: Rect,
+    gap: f64,
+    height: f64,
+) -> Rect {
+    match lane {
+        LaneKind::Over => Rect {
+            x: base.x + base.width + gap,
+            y: base.y,
+            width: height,
+            height: base.height,
+        },
+        LaneKind::Under | LaneKind::Interlinear => Rect {
+            x: base.x - gap - height,
+            y: base.y,
+            width: height,
+            height: base.height,
+        },
+        LaneKind::InlineAfter => Rect {
+            x: base.x,
+            y: base.y + base.height + gap,
+            width: base.width,
+            height: base.height,
+        },
+        LaneKind::Margin => margin_rect(page, base, gap, height),
+        LaneKind::Marks => base,
+        LaneKind::Marker => Rect {
+            x: base.x + base.width + gap,
+            y: base.y,
+            width: height,
+            height,
+        },
+        LaneKind::SideLine => Rect {
+            x: base.x - gap - SIDE_LINE_THICKNESS,
+            y: base.y,
+            width: SIDE_LINE_THICKNESS,
+            height: base.height,
         },
         LaneKind::Annotation => annotation_rect(page, block_rect, gap, height),
     }

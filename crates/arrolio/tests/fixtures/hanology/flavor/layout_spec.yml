@@ -1,0 +1,180 @@
+# Hanology acceptance corpus flavor (arrolio/design#29, design 13 pass 5.2).
+#
+# Traditional Chinese vertical writing (`tb_rl`) with a character grid,
+# annotation lanes for the CHAM kind families, and scholar layers
+# (visibility sets rendered as PDF optional content groups).
+
+default_page_template: body
+
+page_templates:
+  body:
+    page_size: A4
+    margins:
+      top: 28mm
+      bottom: 28mm
+      left: 30mm
+      right: 30mm
+    region_extents:
+      before: 16mm
+      after: 16mm
+    character_grid:
+      char_pitch: 16
+      line_pitch: 36
+      chars_per_line: 24
+      lines_per_page: 19
+
+styles:
+  body:
+    font_name: Han-Corpus
+    font_size: 16
+    line_spacing: 1.5
+    writing_mode: tb_rl
+    text_orientation: mixed
+    align: left
+    margin_bottom: 0
+  verse:
+    parent: body
+    margin_bottom: 0
+  heading_1:
+    parent: body
+    font_size: 20
+    line_spacing: 1.2
+    writing_mode: tb_rl
+  annotation:
+    font_name: Han-Corpus
+    font_size: 9
+    line_spacing: 1.2
+    writing_mode: lr_tb
+    align: left
+
+annotation_lanes:
+  pron:
+    lane: over
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  pinyin:
+    lane: over
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  bpmf:
+    lane: over
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  jyutping:
+    lane: over
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  fanqie:
+    lane: over
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  zhiyin:
+    lane: over
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  tone:
+    lane: over
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  meaning:
+    lane: annotation
+    size_ratio: 0.6
+    gap: 4
+    orientation: upright
+    collision: stack
+  allusion:
+    lane: annotation
+    size_ratio: 0.6
+    gap: 4
+    orientation: upright
+    collision: stack
+  commentary:
+    lane: margin
+    size_ratio: 0.6
+    gap: 4
+    orientation: upright
+    collision: stack
+  translation:
+    lane: inline_after
+    size_ratio: 0.5
+    gap: 3
+    orientation: upright
+    collision: stack
+  speaker:
+    lane: inline_after
+    size_ratio: 0.5
+    gap: 3
+    orientation: upright
+    collision: stack
+  collation:
+    lane: interlinear
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  variant:
+    lane: interlinear
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+  skqs-variant:
+    lane: margin
+    size_ratio: 0.5
+    gap: 4
+    orientation: upright
+    collision: stack
+  see-also:
+    lane: marker
+    size_ratio: 0.5
+    gap: 2
+    orientation: upright
+    collision: stack
+
+layers:
+  - id: jingyesi-pron
+    name: 靜夜思讀音
+    default: true
+  - id: jingyesi-notes
+    name: 靜夜思注釋
+    default: true
+  - id: laozi-notes
+    name: 老子注
+    default: true
+  - id: wangbi
+    name: 王弼註
+    default: true
+  - id: heshanggong
+    name: 河上公註
+    default: true
+  - id: laozi-translation
+    name: 白話譯文
+    default: true
+  - id: yantielun-notes
+    name: 鹽鐵論注
+    default: true
+  - id: wenxue
+    name: 文學
+    default: true
+  - id: dafu
+    name: 大夫
+    default: true
+
+flows:
+  main:
+    region: body
+    default_style_id: body

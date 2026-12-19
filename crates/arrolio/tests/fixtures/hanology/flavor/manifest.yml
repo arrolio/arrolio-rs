@@ -1,0 +1,14 @@
+name: hanology
+version: 0.1.0
+description: Hanology acceptance corpus flavor (traditional Chinese vertical writing, annotation lanes, scholar layers)
+upstream: {}
+doctypes:
+  - poem
+  - classic
+fonts:
+  required: []
+  optional: []
+config_files:
+  layout_spec: layout_spec.yml
+  adapter_rules: adapter_rules.yml
+  flow_rules: flow_rules.yml

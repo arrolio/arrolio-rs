@@ -1,0 +1,337 @@
+{
+  "annotation_layers": [
+    {
+      "contributor": "C100",
+      "dynasty": "唐",
+      "id": "jingyesi-pron",
+      "nature": "annotation",
+      "role": "annotator",
+      "title": "讀音"
+    },
+    {
+      "contributor": "C101",
+      "dynasty": "唐",
+      "id": "jingyesi-notes",
+      "nature": "commentary",
+      "role": "annotator",
+      "title": "注釋"
+    }
+  ],
+  "annotations": [
+    {
+      "contributor": "C100",
+      "display_order": 1,
+      "headword": "明月",
+      "id": "ann-1",
+      "kind": "pinyin",
+      "layer": "jingyesi-pron",
+      "order": 1,
+      "params": {
+        "lang": "cmn"
+      },
+      "target": {
+        "end": 4,
+        "marker_id": 1,
+        "node": "v-0",
+        "start": 2,
+        "type": "char_range"
+      },
+      "value": "míng yuè"
+    },
+    {
+      "contributor": "C100",
+      "display_order": 1,
+      "headword": "地",
+      "id": "ann-2",
+      "kind": "bpmf",
+      "layer": "jingyesi-pron",
+      "order": 2,
+      "params": {
+        "lang": "cmn"
+      },
+      "target": {
+        "end": 3,
+        "marker_id": 2,
+        "node": "v-1",
+        "start": 2,
+        "type": "char_range"
+      },
+      "value": "ㄉㄧˋ"
+    },
+    {
+      "contributor": "C100",
+      "display_order": 1,
+      "headword": "明月",
+      "id": "ann-3",
+      "kind": "pron",
+      "layer": "jingyesi-pron",
+      "order": 3,
+      "params": {
+        "lang": "cmn",
+        "type": "pinyin"
+      },
+      "target": {
+        "end": 5,
+        "marker_id": 3,
+        "node": "v-2",
+        "start": 3,
+        "type": "char_range"
+      },
+      "value": "míng yuè"
+    },
+    {
+      "contributor": "C100",
+      "display_order": 1,
+      "headword": "鄉",
+      "id": "ann-4",
+      "kind": "pinyin",
+      "layer": "jingyesi-pron",
+      "order": 4,
+      "params": {
+        "lang": "cmn"
+      },
+      "target": {
+        "end": 5,
+        "marker_id": 4,
+        "node": "v-3",
+        "start": 4,
+        "type": "char_range"
+      },
+      "value": "xiāng"
+    },
+    {
+      "contributor": "C101",
+      "display_order": 8,
+      "headword": "靜夜思",
+      "id": "ann-5",
+      "kind": "commentary",
+      "layer": "jingyesi-notes",
+      "order": 1,
+      "target": {
+        "target": "title",
+        "type": "node_ref"
+      },
+      "value": "樂府詩題，寫羈旅思鄉之情。"
+    },
+    {
+      "contributor": "C101",
+      "display_order": 9,
+      "id": "ann-6",
+      "kind": "translation",
+      "layer": "jingyesi-notes",
+      "order": 2,
+      "target": {
+        "target": "full",
+        "type": "node_ref"
+      },
+      "value": "床前灑滿明亮的月光，疑是地上的白霜。抬頭望見明月，低頭思念故鄉。"
+    },
+    {
+      "contributor": "C101",
+      "display_order": 7,
+      "id": "ann-7",
+      "kind": "allusion",
+      "layer": "jingyesi-notes",
+      "order": 3,
+      "target": {
+        "quote": "故鄉",
+        "type": "text_quote"
+      },
+      "value": "化用《古詩十九首》思鄉之意。"
+    },
+    {
+      "contributor": "C101",
+      "display_order": 5,
+      "headword": "明月光",
+      "id": "ann-8",
+      "kind": "meaning",
+      "layer": "jingyesi-notes",
+      "order": 4,
+      "target": {
+        "char": 2,
+        "end": 4,
+        "line": 0,
+        "type": "verse_range"
+      },
+      "value": "明月照於床前。"
+    },
+    {
+      "contributor": "C101",
+      "display_order": 5,
+      "headword": "望明月",
+      "id": "ann-9",
+      "kind": "meaning",
+      "layer": "jingyesi-notes",
+      "order": 5,
+      "target": {
+        "char": 3,
+        "end": 5,
+        "line": 2,
+        "type": "verse_range"
+      },
+      "value": "抬頭望月。"
+    },
+    {
+      "contributor": "C101",
+      "display_order": 7,
+      "id": "ann-10",
+      "kind": "allusion",
+      "layer": "jingyesi-notes",
+      "order": 6,
+      "target": {
+        "end": 4,
+        "marker_id": 1,
+        "node": "v-0",
+        "start": 2,
+        "type": "char_range"
+      },
+      "value": "明月意象，源出《詩經》。"
+    }
+  ],
+  "body": [
+    {
+      "blocks": [
+        {
+          "blocks": [
+            {
+              "id": "v-0",
+              "inlines": [
+                {
+                  "text": "床前明月光，",
+                  "type": "text"
+                }
+              ],
+              "type": "verse_line"
+            },
+            {
+              "id": "v-1",
+              "inlines": [
+                {
+                  "text": "疑是地上霜。",
+                  "type": "text"
+                }
+              ],
+              "type": "verse_line"
+            },
+            {
+              "id": "v-2",
+              "inlines": [
+                {
+                  "text": "舉頭望明月，",
+                  "type": "text"
+                }
+              ],
+              "type": "verse_line"
+            },
+            {
+              "id": "v-3",
+              "inlines": [
+                {
+                  "text": "低頭思故鄉。",
+                  "type": "text"
+                }
+              ],
+              "type": "verse_line"
+            }
+          ],
+          "id": "stanza-1",
+          "type": "stanza"
+        }
+      ],
+      "id": "sec-1",
+      "index": 1,
+      "label": "靜夜思",
+      "level": 1,
+      "level_name": "篇",
+      "title": [
+        {
+          "text": "靜夜思",
+          "type": "text"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "hierarchy": {
+    "levels": [
+      {
+        "name": "篇"
+      }
+    ]
+  },
+  "meta": {
+    "contributors": [
+      {
+        "ref": "LiBai",
+        "role": "author",
+        "title": "李白"
+      },
+      {
+        "ref": "C100",
+        "role": "annotator",
+        "title": "注釋者"
+      }
+    ],
+    "date": {
+      "circa": true,
+      "dynasty": "唐",
+      "era": "開元"
+    },
+    "genre": "poetry",
+    "hierarchy": [
+      {
+        "index": 1,
+        "label": "靜夜思",
+        "level": "篇"
+      }
+    ],
+    "id": "jingyesi",
+    "lang": "zh-Hant",
+    "source": {
+      "relation": "excerpt",
+      "textRef": "quan-tang-shi"
+    },
+    "title": "靜夜思"
+  },
+  "resources": {
+    "registry": {
+      "contributors": {
+        "C100": {
+          "ref": "C100",
+          "role": "annotator",
+          "title": "注釋者"
+        },
+        "C101": {
+          "dynasty": "唐",
+          "nature": "commentary",
+          "role": "annotator"
+        },
+        "LiBai": {
+          "ref": "LiBai",
+          "role": "author",
+          "title": "李白"
+        }
+      },
+      "layers": {
+        "jingyesi-notes": {
+          "contributor": "C101",
+          "dynasty": "唐",
+          "nature": "commentary",
+          "role": "annotator",
+          "section": "注釋",
+          "title": "注釋"
+        },
+        "jingyesi-pron": {
+          "contributor": "C100",
+          "dynasty": "唐",
+          "nature": "annotation",
+          "role": "annotator",
+          "section": "讀音",
+          "title": "讀音"
+        }
+      }
+    }
+  },
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0"
+}

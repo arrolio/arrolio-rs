@@ -1,0 +1,115 @@
+{
+  "meta": {
+    "type": "primary",
+    "id": "jingyesi",
+    "title": "靜夜思",
+    "lang": "zh-Hant",
+    "genre": "poetry",
+    "contributors": [
+      { "ref": "LiBai", "role": "author", "title": "李白" },
+      { "ref": "C100", "role": "annotator", "title": "注釋者" }
+    ],
+    "date": { "dynasty": "唐", "era": "開元", "circa": true },
+    "source": { "textRef": "quan-tang-shi", "relation": "excerpt" },
+    "hierarchy": [{ "level": "篇", "index": 1, "label": "靜夜思" }]
+  },
+  "textBlocks": [
+    { "sectionIndex": 0, "text": "床前明月光，" },
+    { "sectionIndex": 0, "text": "疑是地上霜。" },
+    { "sectionIndex": 0, "text": "舉頭望明月，" },
+    { "sectionIndex": 0, "text": "低頭思故鄉。" }
+  ],
+  "markers": {
+    "1": { "id": 1, "blockIndex": 0, "offset": 2, "length": 2, "text": "明月" },
+    "2": { "id": 2, "blockIndex": 1, "offset": 2, "length": 1, "text": "地" },
+    "3": { "id": 3, "blockIndex": 2, "offset": 3, "length": 2, "text": "明月" },
+    "4": { "id": 4, "blockIndex": 3, "offset": 4, "length": 1, "text": "鄉" }
+  },
+  "sections": [
+    {
+      "id": "jingyesi-pron",
+      "name": "讀音",
+      "meta": {
+        "contributor": "C100",
+        "role": "annotator",
+        "dynasty": "唐",
+        "nature": "annotation"
+      },
+      "entries": [
+        {
+          "target": { "type": "marker", "markerId": 1 },
+          "kind": "pinyin",
+          "params": { "lang": "cmn" },
+          "headword": "明月",
+          "value": "míng yuè"
+        },
+        {
+          "target": { "type": "marker", "markerId": 2 },
+          "kind": "bpmf",
+          "params": { "lang": "cmn" },
+          "headword": "地",
+          "value": "ㄉㄧˋ"
+        },
+        {
+          "target": { "type": "marker", "markerId": 3 },
+          "kind": "pron",
+          "params": { "type": "pinyin", "lang": "cmn" },
+          "headword": "明月",
+          "value": "míng yuè"
+        },
+        {
+          "target": { "type": "marker", "markerId": 4 },
+          "kind": "pinyin",
+          "params": { "lang": "cmn" },
+          "headword": "鄉",
+          "value": "xiāng"
+        }
+      ]
+    },
+    {
+      "id": "jingyesi-notes",
+      "name": "注釋",
+      "meta": {
+        "contributor": "C101",
+        "role": "annotator",
+        "dynasty": "唐",
+        "nature": "commentary"
+      },
+      "entries": [
+        {
+          "target": "@title",
+          "kind": "commentary",
+          "headword": "靜夜思",
+          "value": "樂府詩題，寫羈旅思鄉之情。"
+        },
+        {
+          "target": "@full",
+          "kind": "translation",
+          "value": "床前灑滿明亮的月光，疑是地上的白霜。抬頭望見明月，低頭思念故鄉。"
+        },
+        {
+          "target": "@[故鄉]",
+          "kind": "allusion",
+          "value": "化用《古詩十九首》思鄉之意。"
+        },
+        {
+          "target": "@verse:0:2-4",
+          "kind": "meaning",
+          "headword": "明月光",
+          "value": "明月照於床前。"
+        },
+        {
+          "target": "@position:2:3-5",
+          "kind": "meaning",
+          "headword": "望明月",
+          "value": "抬頭望月。"
+        },
+        {
+          "target": { "type": "marker", "markerId": 1 },
+          "kind": "allusion",
+          "value": "明月意象，源出《詩經》。"
+        }
+      ]
+    }
+  ]
+}
