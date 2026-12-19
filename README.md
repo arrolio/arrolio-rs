@@ -77,12 +77,24 @@ pipeline from content + LayoutSpec through PSM and PPS to canonical JSON
 artifacts.
 
 ```bash
-# Render flavor XML input to PDF
+# Render flavor XML input to PDF, SVG preview pages, fixed-layout HTML or EPUB
 cargo run --bin arrolio -- render --flavor path/to/flavor input.xml -o out.pdf
+cargo run --bin arrolio -- render --flavor path/to/flavor input.xml \
+  --format svg -o preview.svg
+cargo run --bin arrolio -- render --flavor path/to/flavor input.xml \
+  --format html -o out.html
+cargo run --bin arrolio -- render --flavor path/to/flavor input.xml \
+  --format epub -o out.epub
 
 # Dump the Paged Stream Model, diagnostics and PPS artifacts
 cargo run --bin arrolio -- layout --flavor path/to/flavor input.xml \
   -o layout.json --diagnostics diagnostics.json --pps page.pps.json
+
+# Lower a PSM layout.json to the PPS artifact
+cargo run --bin arrolio -- pps layout.json -o pps.json
+
+# Structurally diff two JSON artifacts (exit 0 equal, 1 different, 2 error)
+cargo run --bin arrolio -- diff expected.json actual.json
 
 # Front ends and content adapters
 cargo run --bin arrolio -- css style.css -o layoutspec.json
@@ -93,6 +105,13 @@ cargo run --bin arrolio -- cham cham.json -o content.json
 cargo run --bin arrolio -- fmt document.psm
 cargo run --bin arrolio -- validate layout.json
 ```
+
+With `--format svg`, a single-page document writes one SVG document; a
+multi-page document writes one file per page named `<output>.p<N>.svg` when
+`-o` is given and concatenates the SVG documents on stdout otherwise.
+`--format html` and `--format epub` emit fixed-layout documents from the PSM
+page geometry; `--format pdf` (the default) keeps the `--conformance`
+profiles.
 
 All JSON artifacts are canonical (sorted keys), newline-terminated and
 match the versioned schemas in `schemas/`. Diagnostics are summarized on
@@ -112,6 +131,37 @@ let diagnostics_json = output.diagnostics_json()?;
 let pps_json = output.pps_json()?;
 let pdf = facade::render_pdf(&xml, &pipeline, &Metadata::new())?;
 ```
+
+## Differential harness (Ruby oracle)
+
+`arrolio::harness::differential` compares Rust-emitted JSON artifacts with
+Ruby reference artifacts after JSON canonicalization (key order and
+whitespace never count as differences):
+
+- `differential_report(ours_dir, oracle_dir)` returns a typed
+  `DifferentialReport` with per-artifact `DiffResult`s for `layout.json`
+  (required), optional `pps.json` (or `page-1.pps.json`) and optional
+  `diagnostics/diagnostics.json` (or `diagnostics.json`).
+- `compare_json_text(expected, actual)` and `compare_layout_json` diff two
+  JSON artifact texts directly.
+- The `arrolio diff EXPECTED ACTUAL` CLI prints the same JSON-pointer
+  differences and exits 0 (equal), 1 (different) or 2 (unreadable/invalid
+  JSON).
+
+To compare the Rust golden suite against the Ruby reference:
+
+```bash
+# In the Ruby reference checkout
+bundle exec ruby scripts/layout_golden.rb
+# writes spec/fixtures/golden/layout.json and page-1.pps.json
+
+# In arrolio-rs
+ARROLIO_ORACLE_DIR=/path/to/spec/fixtures/golden \
+  cargo test --test differential_harness -- --ignored
+```
+
+Without `ARROLIO_ORACLE_DIR` the oracle test returns early, so CI never
+needs the Ruby checkout.
 
 ## Standing rules
 

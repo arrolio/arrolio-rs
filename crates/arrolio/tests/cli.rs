@@ -623,3 +623,302 @@ fn fo_compiles_to_layoutspec_json() {
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr_text(&output).starts_with("arrolio: "));
 }
+
+#[test]
+fn render_writes_svg_html_and_epub_formats() {
+    let temp = TempDir::new("render-formats");
+    let xml_path = temp.write("input.xml", minimal_xml());
+    let tiny_path = temp.write(
+        "tiny.xml",
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<doc xmlns="https://example.org/ns" type="presentation">
+  <bibdata type="standard">
+    <title language="en" type="main">Tiny</title>
+    <docidentifier>TEST 2</docidentifier>
+  </bibdata>
+</doc>
+"#,
+    );
+    let flavor = flavor_dir();
+
+    // Single-page SVG goes to one document.
+    let svg_path = temp.join("out.svg");
+    let output = run(&[
+        "render",
+        "--flavor",
+        path_str(&flavor),
+        path_str(&tiny_path),
+        "--format",
+        "svg",
+        "-o",
+        path_str(&svg_path),
+    ]);
+    assert_success(&output);
+    let svg = fs::read_to_string(&svg_path).expect("SVG written");
+    assert!(svg.starts_with("<svg "), "{svg}");
+    assert!(svg.contains("viewBox=\"0 0 595.276 841.89\""), "{svg}");
+    assert!(svg.trim_end().ends_with("</svg>"));
+
+    let output = run(&[
+        "render",
+        "--flavor",
+        path_str(&flavor),
+        path_str(&tiny_path),
+        "--format=svg",
+    ]);
+    assert_success(&output);
+    assert_eq!(stdout_text(&output), svg);
+
+    // Multi-page SVG writes one file per page named <output>.p<N>.svg.
+    let pages_path = temp.join("pages.svg");
+    let output = run(&[
+        "render",
+        "--flavor",
+        path_str(&flavor),
+        path_str(&xml_path),
+        "--format",
+        "svg",
+        "-o",
+        path_str(&pages_path),
+    ]);
+    assert_success(&output);
+    assert!(
+        !pages_path.exists(),
+        "multi-page SVG does not write a combined file"
+    );
+    let page_one = fs::read_to_string(temp.join("pages.svg.p1.svg")).expect("page 1 SVG");
+    let page_two = fs::read_to_string(temp.join("pages.svg.p2.svg")).expect("page 2 SVG");
+    assert!(page_one.starts_with("<svg ") && page_one.trim_end().ends_with("</svg>"));
+    assert!(page_two.starts_with("<svg ") && page_two.trim_end().ends_with("</svg>"));
+
+    let output = run(&[
+        "render",
+        "--flavor",
+        path_str(&flavor),
+        path_str(&xml_path),
+        "--format",
+        "svg",
+    ]);
+    assert_success(&output);
+    assert_eq!(stdout_text(&output), format!("{page_one}{page_two}"));
+
+    let html_path = temp.join("out.html");
+    let output = run(&[
+        "render",
+        "--flavor",
+        path_str(&flavor),
+        path_str(&xml_path),
+        "--format",
+        "html",
+        "-o",
+        path_str(&html_path),
+    ]);
+    assert_success(&output);
+    let html = fs::read_to_string(&html_path).expect("HTML written");
+    assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
+    assert!(html.contains("arrolio-fixed-layout"), "{html}");
+    assert!(html.contains("arrolio-page"), "{html}");
+
+    let epub_path = temp.join("out.epub");
+    let output = run(&[
+        "render",
+        "--flavor",
+        path_str(&flavor),
+        path_str(&xml_path),
+        "--format",
+        "epub",
+        "-o",
+        path_str(&epub_path),
+    ]);
+    assert_success(&output);
+    let epub = fs::read(&epub_path).expect("EPUB written");
+    assert!(epub.starts_with(b"PK"), "EPUB is a ZIP archive");
+    let entries = arrolio::zip::read_zip(&epub).expect("EPUB unzips");
+    let mimetype = entries.get("mimetype").expect("mimetype entry");
+    assert_eq!(mimetype.as_slice(), b"application/epub+zip");
+}
+
+#[test]
+fn render_rejects_unknown_format_and_non_pdf_conformance() {
+    let temp = TempDir::new("render-format-errors");
+    let xml_path = temp.write("input.xml", minimal_xml());
+    let flavor = flavor_dir();
+
+    let output = run(&[
+        "render",
+        "--flavor",
+        path_str(&flavor),
+        path_str(&xml_path),
+        "--format",
+        "docx",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr_text(&output).starts_with("arrolio: "));
+
+    let output = run(&[
+        "render",
+        "--flavor",
+        path_str(&flavor),
+        path_str(&xml_path),
+        "--format",
+        "svg",
+        "--conformance",
+        "pdfa4",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn diff_command_compares_json_artifacts() {
+    let temp = TempDir::new("diff");
+    let expected = temp.write(
+        "expected.json",
+        "{\n  \"schema\": \"arrolio.psm\",\n  \"pages\": [{\"number\": 1, \"id\": \"pg1\"}],\n  \"title\": \"Sample\"\n}\n",
+    );
+    let actual = temp.write(
+        "actual.json",
+        r#"{"title":"Sample","pages":[{"id":"pg1","number":1}],"schema":"arrolio.psm"}"#,
+    );
+
+    let output = run(&["diff", path_str(&expected), path_str(&actual)]);
+    assert_success(&output);
+    assert!(stdout_text(&output).contains("identical"));
+
+    let changed = temp.write(
+        "changed.json",
+        r#"{"schema":"arrolio.psm","pages":[{"number":2,"id":"pg1"}],"title":"Sample"}"#,
+    );
+    let output = run(&["diff", path_str(&expected), path_str(&changed)]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = stdout_text(&output);
+    assert!(
+        text.contains("/pages/0/number changed: expected=1 actual=2"),
+        "{text}"
+    );
+
+    let missing = temp.write(
+        "missing.json",
+        r#"{"schema":"arrolio.psm","pages":[{"number":1,"id":"pg1"}]}"#,
+    );
+    let output = run(&["diff", path_str(&expected), path_str(&missing)]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = stdout_text(&output);
+    assert!(
+        text.contains("/title missing: expected=\"Sample\" actual=nil"),
+        "{text}"
+    );
+
+    let invalid = temp.write("invalid.json", "{ not json");
+    let output = run(&["diff", path_str(&expected), path_str(&invalid)]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr_text(&output).starts_with("arrolio: "));
+
+    let missing_file = temp.join("absent.json");
+    let output = run(&["diff", path_str(&expected), path_str(&missing_file)]);
+    assert_eq!(output.status.code(), Some(2));
+
+    let output = run(&["diff", path_str(&expected)]);
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn pps_lowers_golden_layout_json_to_pps() {
+    let temp = TempDir::new("pps-golden");
+    let golden_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden");
+    let layout_path = golden_dir.join("layout.json");
+    let pps_path = temp.join("pps.json");
+    let diagnostics_path = temp.join("diagnostics.json");
+
+    let output = run(&[
+        "pps",
+        path_str(&layout_path),
+        "-o",
+        path_str(&pps_path),
+        "--diagnostics",
+        path_str(&diagnostics_path),
+    ]);
+    assert_success(&output);
+    let text = fs::read_to_string(&pps_path).expect("pps.json written");
+    assert!(text.ends_with('\n'));
+    let value: Value = serde_json::from_str(&text).expect("pps.json is JSON");
+    let pages = value.as_array().expect("multi-page PPS is an array");
+    assert_eq!(pages.len(), 3);
+    for page in pages {
+        assert_eq!(page["schema"], "arrolio.pps");
+        assert_valid_schema("pps", page);
+    }
+    let first = &pages[0];
+    let expected_first: Value = serde_json::from_str(
+        &fs::read_to_string(golden_dir.join("page-1.pps.json")).expect("golden pps readable"),
+    )
+    .expect("golden pps is JSON");
+    assert_eq!(first, &expected_first);
+    assert_eq!(first["page"]["number"], 1);
+    assert!(first["ops"].as_array().is_some_and(|ops| !ops.is_empty()));
+
+    let diagnostics_text = fs::read_to_string(&diagnostics_path).expect("diagnostics.json written");
+    let diagnostics_value: Value =
+        serde_json::from_str(&diagnostics_text).expect("diagnostics is JSON");
+    assert_eq!(diagnostics_value["schema"], "arrolio.diagnostics");
+    assert_valid_schema("diagnostics", &diagnostics_value);
+
+    let stdout_output = run(&["pps", path_str(&layout_path)]);
+    assert_success(&stdout_output);
+    assert_eq!(stdout_text(&stdout_output), text);
+}
+
+#[test]
+fn pps_single_page_layout_and_input_validation() {
+    let temp = TempDir::new("pps-single");
+    let fixture = schemas_dir().join("fixtures/psm/valid-minimal.json");
+
+    let output = run(&["pps", path_str(&fixture)]);
+    assert_success(&output);
+    let value: Value = serde_json::from_slice(&output.stdout).expect("PPS JSON");
+    assert!(value.is_object(), "single page PPS is one document");
+    assert_eq!(value["schema"], "arrolio.pps");
+    assert_valid_schema("pps", &value);
+    let document: LayoutDocument =
+        serde_json::from_str(&fs::read_to_string(&fixture).expect("fixture readable"))
+            .expect("valid PSM fixture");
+    let expected = facade::pps_json(&lower_psm(&document)).expect("expected PPS");
+    assert_eq!(stdout_text(&output), expected);
+
+    let invalid = temp.write("invalid.json", "{ not json");
+    let output = run(&["pps", path_str(&invalid)]);
+    assert_eq!(output.status.code(), Some(2));
+
+    let wrong_model = schemas_dir().join("fixtures/layoutspec/valid-minimal.json");
+    let output = run(&["pps", path_str(&wrong_model)]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr_text(&output).contains("arrolio.psm"));
+
+    let missing = temp.join("missing.json");
+    let output = run(&["pps", path_str(&missing)]);
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn new_commands_and_formats_appear_in_help() {
+    let output = run(&["--help"]);
+    assert_success(&output);
+    let help = stdout_text(&output);
+    assert!(help.contains("pps"), "{help}");
+    assert!(help.contains("diff"), "{help}");
+
+    let output = run(&["render", "--help"]);
+    assert_success(&output);
+    let help = stdout_text(&output);
+    assert!(help.contains("--format"), "{help}");
+    assert!(help.contains("svg"), "{help}");
+    assert!(help.contains("html"), "{help}");
+    assert!(help.contains("epub"), "{help}");
+
+    let output = run(&["pps", "--help"]);
+    assert_success(&output);
+    assert!(stdout_text(&output).contains("--diagnostics"));
+
+    let output = run(&["diff", "--help"]);
+    assert_success(&output);
+    assert!(stdout_text(&output).contains("expected.json"));
+}

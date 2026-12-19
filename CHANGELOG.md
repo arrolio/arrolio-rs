@@ -4,6 +4,22 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (CLI output formats, diff, PPS command, differential harness, design #24/#44/#46)
+
+- `arrolio render --format pdf|svg|html|epub` (svg page previews,
+  fixed-layout HTML/EPUB from PSM); new `arrolio pps <layout.json>`
+  command (PSM JSON → PPS, optional lowering diagnostics) and
+  `arrolio diff <expected.json> <actual.json>` (canonical JSON
+  structural diff, exit 1 on differences).
+- `facade::render_svg_pages`, `render_fixed_layout_html`,
+  `render_fixed_layout_epub`; `diff::DiffKind::as_str`.
+- `harness::differential`: `compare_json_text`, `compare_layout_json`,
+  `DifferentialReport`, `differential_report` (layout/optional PPS/
+  diagnostics comparison, oracle expected vs ours actual); README
+  usage with the `ARROLIO_ORACLE_DIR`-gated oracle test.
+- 12 new CLI/differential tests (1 oracle-gated ignored); full suite at
+  759 passed, 1 ignored.
+
 ### Added — 2026-12-20 (IDML front end + export first slice, design #20)
 
 - `zip`: minimal deterministic `write_zip` (stored, fixed timestamp,

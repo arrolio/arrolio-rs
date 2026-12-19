@@ -1,6 +1,7 @@
 //! PDF comparison and text-extraction harnesses mirroring Ruby
 //! `Arrolio::Harness`.
 
+pub mod differential;
 pub mod pdf_diff;
 pub mod pixel_diff;
 pub mod text_diff;

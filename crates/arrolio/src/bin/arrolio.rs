@@ -37,14 +37,16 @@ Usage:
   arrolio --version
 
 Commands:
-  render       Render flavor XML input to PDF (layout -> PPS -> PDF)
+  render       Render flavor XML input to PDF, SVG preview, HTML or EPUB
   layout       Dump the canonical Paged Stream Model (layout.json)
+  pps          Lower a PSM layout.json to the PPS artifact
   diagnostics  Dump the diagnostics.json artifact
   content      Dump content.json from flavor XML input
   cham         Convert CHAM JSON to content.json
   css          Compile CSS Paged Media to layoutspec.json
   fo           Compile XSL-FO to layoutspec.json
   fmt          Canonicalize a PSM/PPS/LayoutSpec model-language document
+  diff         Structurally diff two JSON artifacts
   validate     Validate a JSON model document envelope and model
 
 Run `arrolio <command> --help` for command-specific usage.
@@ -52,15 +54,23 @@ Run `arrolio <command> --help` for command-specific usage.
 
 const RENDER_HELP: &str = "\
 Usage: arrolio render --flavor <dir> <input.xml> [-o out.pdf]
+                      [--format pdf|svg|html|epub]
                       [--strict] [--conformance <profile>] [--metadata key=value]...
 
-Render flavor XML input to a multi-page PDF (stdout unless -o is given).
+Render flavor XML input to PDF (default), SVG preview pages, fixed-layout
+HTML or fixed-layout EPUB 3 (stdout unless -o is given).
+
+With --format svg a single-page document writes one SVG document; a
+multi-page document writes one file per page named `<output>.p<N>.svg`
+when -o is given and concatenates the SVG documents on stdout otherwise.
 
 Options:
   --flavor <dir>        Flavor directory (layout_spec, adapter_rules, flow_rules)
-  -o, --output <path>   Write the PDF to <path> instead of stdout
+  --format <fmt>        Output format: pdf (default), svg, html or epub
+  -o, --output <path>   Write the rendered output to <path> instead of stdout
   --strict              Enable strict font registration
   --conformance <p>     PDF conformance profile: pdfa4, pdfa4f, pdfa4e, pdfua2
+                        (--format pdf only)
   --metadata key=value  Document metadata override (repeatable)
   -h, --help            Show this help
 ";
@@ -163,6 +173,36 @@ field naming a known Arrolio model (`arrolio.psm`, `arrolio.pps`,
 `arrolio.content`, `arrolio.layoutspec` or `arrolio.diagnostics`) with a
 supported `schema_version`, and deserialize into the corresponding model.
 Exits 0 when valid, 2 when invalid, and 1 when the file cannot be read.
+";
+
+const PPS_HELP: &str = "\
+Usage: arrolio pps <layout.json> [-o pps.json] [--diagnostics diag.json]
+
+Read a Paged Stream Model document (layout.json), lower it to the Page
+Presentation Stream (one page or an array, as written by `arrolio layout
+--pps`) and write the PPS artifact to stdout unless -o is given.
+`--diagnostics <path>` also writes the PPS lowering diagnostics artifact.
+
+Options:
+  -o, --output <path>   Write the PPS artifact to <path> instead of stdout
+  --diagnostics <path>  Also write the lowering diagnostics.json artifact
+  -h, --help            Show this help
+";
+
+const DIFF_HELP: &str = "\
+Usage: arrolio diff <expected.json> <actual.json>
+
+Structurally diff two JSON artifacts. Object key order and whitespace do
+not count as differences: both files are parsed, canonicalized and compared
+with JSON-pointer paths.
+
+Prints `identical` and exits 0 when the documents are equal; prints one
+line per difference (`<path> <kind>: expected=<value> actual=<value>`) and
+exits 1 when they differ. Exits 2 when a file cannot be read or is not
+valid JSON.
+
+Options:
+  -h, --help  Show this help
 ";
 
 #[derive(Debug)]
@@ -306,6 +346,21 @@ fn single_input(parsed: &Parsed, command: &str) -> Result<String, CliError> {
     }
 }
 
+fn two_inputs(parsed: &Parsed, command: &str) -> Result<(String, String), CliError> {
+    match parsed.positionals.as_slice() {
+        [expected, actual] => Ok((expected.clone(), actual.clone())),
+        [] => Err(CliError::usage(format!(
+            "{command} requires expected and actual JSON files"
+        ))),
+        [_] => Err(CliError::usage(format!(
+            "{command} requires two input files: expected and actual"
+        ))),
+        _ => Err(CliError::usage(format!(
+            "{command} accepts exactly two input files"
+        ))),
+    }
+}
+
 fn metadata_from(parsed: &Parsed) -> Result<Metadata, CliError> {
     let mut metadata = Metadata::new();
     for raw in parsed.values("--metadata") {
@@ -337,6 +392,26 @@ fn conformance_from(parsed: &Parsed) -> Result<PdfConformance, CliError> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RenderFormat {
+    Pdf,
+    Svg,
+    Html,
+    Epub,
+}
+
+fn render_format_from(parsed: &Parsed) -> Result<RenderFormat, CliError> {
+    match parsed.last("--format") {
+        None | Some("pdf") => Ok(RenderFormat::Pdf),
+        Some("svg") => Ok(RenderFormat::Svg),
+        Some("html") => Ok(RenderFormat::Html),
+        Some("epub") => Ok(RenderFormat::Epub),
+        Some(other) => Err(CliError::usage(format!(
+            "unknown render format `{other}` (expected pdf, svg, html or epub)"
+        ))),
+    }
+}
+
 fn load_pipeline(flavor: &str, strict: bool) -> Result<ConfigDrivenPipeline, CliError> {
     ConfigDrivenPipeline::new(flavor)
         .map(|pipeline| pipeline.with_strict(strict))
@@ -346,6 +421,29 @@ fn load_pipeline(flavor: &str, strict: bool) -> Result<ConfigDrivenPipeline, Cli
 fn read_text(path: &str) -> Result<String, CliError> {
     std::fs::read_to_string(path)
         .map_err(|error| CliError::runtime(format!("cannot read {path}: {error}")))
+}
+
+fn read_json_artifact(path: &str) -> Result<Value, CliError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| CliError::validation(format!("cannot read {path}: {error}")))?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|error| CliError::validation(format!("invalid JSON in {path}: {error}")))?;
+    arrolio::canonical::canonical_value(&value)
+        .map_err(|error| CliError::validation(format!("cannot canonicalize {path}: {error}")))
+}
+
+fn format_difference(difference: &arrolio::diff::Difference) -> String {
+    let render_value = |value: &Option<Value>| match value {
+        Some(value) => value.to_string(),
+        None => "nil".to_string(),
+    };
+    format!(
+        "{} {}: expected={} actual={}",
+        difference.path,
+        difference.kind.as_str(),
+        render_value(&difference.expected),
+        render_value(&difference.actual)
+    )
 }
 
 fn write_text(path: Option<&str>, text: &str) -> Result<(), CliError> {
@@ -409,13 +507,17 @@ fn print_diagnostics_summary(diagnostics: &[Diagnostic]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Err(error) = run(&args) {
-        eprintln!("{PROGRAM}: {}", error.message);
-        std::process::exit(error.code);
+    match run(&args) {
+        Ok(0) => {}
+        Ok(code) => std::process::exit(code),
+        Err(error) => {
+            eprintln!("{PROGRAM}: {}", error.message);
+            std::process::exit(error.code);
+        }
     }
 }
 
-fn run(args: &[String]) -> Result<(), CliError> {
+fn run(args: &[String]) -> Result<i32, CliError> {
     let Some(command) = args.first().map(String::as_str) else {
         return Err(CliError::usage(
             "missing command (run `arrolio --help` for usage)",
@@ -426,23 +528,25 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "--help" | "-h" | "help" => {
             if command == "help" {
                 match rest.first().map(String::as_str) {
-                    None => write_stdout(HELP.as_bytes()),
-                    Some(topic) => print_command_help(topic),
+                    None => write_stdout(HELP.as_bytes()).map(|()| 0),
+                    Some(topic) => print_command_help(topic).map(|()| 0),
                 }
             } else {
-                write_stdout(HELP.as_bytes())
+                write_stdout(HELP.as_bytes()).map(|()| 0)
             }
         }
-        "--version" | "-V" => write_stdout(format!("{PROGRAM} {VERSION}\n").as_bytes()),
-        "render" => cmd_render(rest),
-        "layout" => cmd_layout(rest),
-        "diagnostics" => cmd_diagnostics(rest),
-        "content" => cmd_content(rest),
-        "cham" => cmd_cham(rest),
-        "css" => cmd_css(rest),
-        "fo" => cmd_fo(rest),
-        "fmt" => cmd_fmt(rest),
-        "validate" => cmd_validate(rest),
+        "--version" | "-V" => write_stdout(format!("{PROGRAM} {VERSION}\n").as_bytes()).map(|()| 0),
+        "render" => cmd_render(rest).map(|()| 0),
+        "layout" => cmd_layout(rest).map(|()| 0),
+        "pps" => cmd_pps(rest).map(|()| 0),
+        "diagnostics" => cmd_diagnostics(rest).map(|()| 0),
+        "content" => cmd_content(rest).map(|()| 0),
+        "cham" => cmd_cham(rest).map(|()| 0),
+        "css" => cmd_css(rest).map(|()| 0),
+        "fo" => cmd_fo(rest).map(|()| 0),
+        "fmt" => cmd_fmt(rest).map(|()| 0),
+        "diff" => cmd_diff(rest),
+        "validate" => cmd_validate(rest).map(|()| 0),
         other => Err(CliError::usage(format!(
             "unknown command `{other}` (run `arrolio --help` for usage)"
         ))),
@@ -453,12 +557,14 @@ fn command_help(topic: &str) -> Option<&'static str> {
     match topic {
         "render" => Some(RENDER_HELP),
         "layout" => Some(LAYOUT_HELP),
+        "pps" => Some(PPS_HELP),
         "diagnostics" => Some(DIAGNOSTICS_HELP),
         "content" => Some(CONTENT_HELP),
         "cham" => Some(CHAM_HELP),
         "css" => Some(CSS_HELP),
         "fo" => Some(FO_HELP),
         "fmt" => Some(FMT_HELP),
+        "diff" => Some(DIFF_HELP),
         "validate" => Some(VALIDATE_HELP),
         _ => None,
     }
@@ -474,7 +580,7 @@ fn print_command_help(topic: &str) -> Result<(), CliError> {
 fn cmd_render(args: &[String]) -> Result<(), CliError> {
     let parsed = parse_options(
         args,
-        &["--flavor", "-o", "--conformance", "--metadata"],
+        &["--flavor", "-o", "--format", "--conformance", "--metadata"],
         &["--strict"],
     )?;
     if parsed.help {
@@ -485,12 +591,120 @@ fn cmd_render(args: &[String]) -> Result<(), CliError> {
     let output_path = parsed.last("-o").map(str::to_string);
     let metadata = metadata_from(&parsed)?;
     let conformance = conformance_from(&parsed)?;
+    let format = render_format_from(&parsed)?;
+    if format != RenderFormat::Pdf && conformance != PdfConformance::None {
+        return Err(CliError::usage(
+            "--conformance is only supported with --format pdf",
+        ));
+    }
     let xml = read_text(&input)?;
     let pipeline = load_pipeline(&flavor, parsed.flag("--strict"))?;
-    let report = facade::render_pdf_report(&xml, &pipeline, &metadata, conformance)
-        .map_err(|error| CliError::runtime(error.to_string()))?;
-    print_diagnostics_summary(&report.diagnostics);
-    write_bytes(output_path.as_deref(), &report.bytes)
+    match format {
+        RenderFormat::Pdf => {
+            let report = facade::render_pdf_report(&xml, &pipeline, &metadata, conformance)
+                .map_err(|error| CliError::runtime(error.to_string()))?;
+            print_diagnostics_summary(&report.diagnostics);
+            write_bytes(output_path.as_deref(), &report.bytes)
+        }
+        RenderFormat::Svg => {
+            let layout = facade::layout_flavor(&xml, &pipeline, &metadata)
+                .map_err(|error| CliError::runtime(error.to_string()))?;
+            print_diagnostics_summary(&layout.psm.diagnostics);
+            let documents = facade::render_svg_pages(&layout);
+            write_svg_pages(output_path.as_deref(), &layout, &documents)
+        }
+        RenderFormat::Html => {
+            let layout = facade::layout_flavor(&xml, &pipeline, &metadata)
+                .map_err(|error| CliError::runtime(error.to_string()))?;
+            print_diagnostics_summary(&layout.psm.diagnostics);
+            let html = facade::render_fixed_layout_html(&layout);
+            write_text(output_path.as_deref(), &html)
+        }
+        RenderFormat::Epub => {
+            let layout = facade::layout_flavor(&xml, &pipeline, &metadata)
+                .map_err(|error| CliError::runtime(error.to_string()))?;
+            print_diagnostics_summary(&layout.psm.diagnostics);
+            let bytes = facade::render_fixed_layout_epub(&layout)
+                .map_err(|error| CliError::runtime(error.to_string()))?;
+            write_bytes(output_path.as_deref(), &bytes)
+        }
+    }
+}
+
+fn write_svg_pages(
+    output_path: Option<&str>,
+    layout: &facade::PipelineOutput,
+    documents: &[String],
+) -> Result<(), CliError> {
+    match output_path {
+        None => {
+            for document in documents {
+                write_stdout(document.as_bytes())?;
+            }
+            Ok(())
+        }
+        Some(path) if documents.len() > 1 => {
+            for (page, document) in layout.pps.iter().zip(documents) {
+                let page_path = format!("{path}.p{}.svg", page.page.number);
+                write_text(Some(&page_path), document)?;
+            }
+            Ok(())
+        }
+        Some(path) => write_text(Some(path), documents.first().map_or("", String::as_str)),
+    }
+}
+
+fn cmd_pps(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &["-o", "--diagnostics"], &[])?;
+    if parsed.help {
+        return write_stdout(PPS_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "pps")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let diagnostics_path = parsed.last("--diagnostics").map(str::to_string);
+    let source = read_text(&input)?;
+    let validated =
+        facade::validate_json(&source).map_err(|error| CliError::validation(error.to_string()))?;
+    let document = match validated.into_model() {
+        facade::ModelDocument::Psm(document) => document,
+        _ => {
+            return Err(CliError::validation(format!(
+                "{input} is not an arrolio.psm document"
+            )));
+        }
+    };
+    let (pages, diagnostics) = arrolio::pps::lower_psm_with_diagnostics(&document);
+    let pps_text =
+        facade::pps_json(&pages).map_err(|error| CliError::validation(error.to_string()))?;
+    if let Some(path) = diagnostics_path.as_deref() {
+        let diagnostics_text = facade::diagnostics_json(&diagnostics)
+            .map_err(|error| CliError::validation(error.to_string()))?;
+        write_text(Some(path), &diagnostics_text)?;
+    }
+    write_text(output_path.as_deref(), &pps_text)?;
+    print_diagnostics_summary(&diagnostics);
+    Ok(())
+}
+
+fn cmd_diff(args: &[String]) -> Result<i32, CliError> {
+    let parsed = parse_options(args, &[], &[])?;
+    if parsed.help {
+        write_stdout(DIFF_HELP.as_bytes())?;
+        return Ok(0);
+    }
+    let (expected_path, actual_path) = two_inputs(&parsed, "diff")?;
+    let expected = read_json_artifact(&expected_path)?;
+    let actual = read_json_artifact(&actual_path)?;
+    let result = arrolio::diff::diff_json(&expected, &actual);
+    if result.equal {
+        write_stdout(b"identical\n")?;
+        return Ok(0);
+    }
+    for difference in &result.differences {
+        let line = format!("{}\n", format_difference(difference));
+        write_stdout(line.as_bytes())?;
+    }
+    Ok(1)
 }
 
 fn cmd_layout(args: &[String]) -> Result<(), CliError> {
