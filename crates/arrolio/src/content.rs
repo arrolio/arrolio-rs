@@ -8,6 +8,8 @@ use serde_json::Value;
 
 use crate::common::{Direction, HierarchySchema, Id, ImageRef};
 use crate::diagnostics::Diagnostic;
+use crate::envelope::{SchemaEnvelope, CONTENT_SCHEMA};
+use crate::error::Result;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Content {
@@ -27,6 +29,26 @@ pub struct Content {
     pub resources: Option<Resources>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<Vec<Diagnostic>>,
+}
+
+impl Content {
+    /// Validate `schema`/`schema_version` against the content schema id and
+    /// the supported version range.
+    pub fn validate_envelope(&self) -> Result<()> {
+        <Self as SchemaEnvelope>::validate_envelope(self)
+    }
+}
+
+impl SchemaEnvelope for Content {
+    const EXPECTED_SCHEMA: &'static str = CONTENT_SCHEMA;
+
+    fn schema(&self) -> &str {
+        &self.schema
+    }
+
+    fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

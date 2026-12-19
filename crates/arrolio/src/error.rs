@@ -9,6 +9,14 @@ pub enum ModelError {
     UnknownDiagnosticCode(String),
     #[error("invalid diagnostic code format: {0}")]
     InvalidDiagnosticCode(String),
+    #[error("unknown schema id: {0}")]
+    UnknownSchema(String),
+    #[error("schema mismatch: expected {expected}, found {found}")]
+    SchemaMismatch { expected: String, found: String },
+    #[error("malformed schema version: {0}")]
+    MalformedSchemaVersion(String),
+    #[error("unsupported schema version {found} (supported version: {supported})")]
+    UnsupportedSchemaVersion { found: String, supported: String },
     #[error("invalid selector: {0}")]
     InvalidSelector(String),
     #[error("invalid flow: {0}")]

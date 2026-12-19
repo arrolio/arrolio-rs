@@ -179,3 +179,41 @@ impl Default for DiagnosticsDocument {
         }
     }
 }
+
+impl DiagnosticsDocument {
+    /// Build a `diagnostics.json` document from a list of diagnostics.
+    pub fn from_diagnostics(diagnostics: Vec<Diagnostic>) -> Self {
+        Self {
+            diagnostics,
+            ..Self::default()
+        }
+    }
+
+    /// Validate the envelope against the diagnostics schema and supported
+    /// version range.
+    pub fn validate_envelope(&self) -> Result<()> {
+        <Self as crate::envelope::SchemaEnvelope>::validate_envelope(self)
+    }
+
+    /// Render the artifact as canonical (sorted-key) pretty JSON.
+    pub fn to_canonical_json(&self) -> Result<String> {
+        crate::canonical::canonical_json(self)
+    }
+
+    /// Render the artifact as canonical (sorted-key) compact JSON.
+    pub fn to_canonical_compact_json(&self) -> Result<String> {
+        crate::canonical::canonical_compact_json(self)
+    }
+}
+
+impl crate::envelope::SchemaEnvelope for DiagnosticsDocument {
+    const EXPECTED_SCHEMA: &'static str = DIAGNOSTICS_SCHEMA;
+
+    fn schema(&self) -> &str {
+        &self.schema
+    }
+
+    fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
+}

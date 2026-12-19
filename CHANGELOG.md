@@ -4,6 +4,37 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (typed diagnostics, loss ledger, diagnostics.json, schema envelope validation)
+
+- Engine diagnostics: `ARO-ENGINE-001` (content overflow),
+  `ARO-ENGINE-002` (unfragmentable content larger than region) and
+  `ARO-ENGINE-003` (keep constraint relaxed) emitted into
+  `LayoutDocument::diagnostics`; keep-with-next chains taller than a
+  page no longer open a blank page; happy-path flows emit nothing.
+- PSM validation (`LayoutDocument::validate_psm`): `ARO-PSM-001`
+  (non-finite geometry) and `ARO-PSM-002` (anchor/structure reference
+  to a missing box), plus `ARO-PSM-003` when table emission drops an
+  unsupported placed box.
+- Renderer diagnostics: `RenderReport { bytes, diagnostics }` with
+  `render_pdf_with_report`, `render_pdf_with_options_and_report`,
+  `render_document_with_report`,
+  `render_document_with_options_and_report`; emits
+  `ARO-RENDERER-001`/`002` (glyph/font embedding) plus new
+  `ARO-RENDERER-003`–`006` (skipped image, glyph-id-only run,
+  ignored offsets, skipped annotation). `lower_psm_with_diagnostics`
+  emits `ARO-PPS-001` for PSM constructs with no PPS lowering.
+- `diagnostics.json` artifact: `DiagnosticsDocument::from_diagnostics`,
+  `LayoutDocument::diagnostics_document`, canonical JSON writers,
+  schema-validated.
+- Schema envelope validation: `envelope::validate` /
+  `validate_model` (same-major SemVer accepted; unknown schema,
+  malformed version, major mismatch rejected with typed errors) and
+  `validate_envelope()` on Content, LayoutSpec, LayoutDocument,
+  PagePresentation, DiagnosticsDocument.
+- Diagnostic code registry extended with `ARO-RENDERER-003`–`006`
+  (both `data/` and `schemas/` copies).
+- 14 tests in `tests/diagnostics.rs`; full suite at 479 tests.
+
 ### Added — 2026-12-20 (inline styling parity: underline, colour, baseline shift, links, spacing)
 
 - `TextStyle` and `ParagraphRun` gain `underline` and `fill_color`;

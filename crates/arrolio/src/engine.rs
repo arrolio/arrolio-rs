@@ -5,6 +5,9 @@
 use crate::common::{
     Alignment, DecorationKind, ImageRef, Length, PathCommand, PathOp, Point, Rect, Size, Style,
 };
+use crate::diagnostics::{
+    Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
+};
 use crate::flow_context::{FlowContext, HeadingEntry, PageFurniture};
 use crate::flowables::{
     margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, ImageFlowable, ListFlowable,
@@ -36,6 +39,7 @@ struct PageBuilder {
     items: Vec<PageItem>,
     anchors: Vec<Anchor>,
     footnotes: Vec<Footnote>,
+    diagnostics: Vec<Diagnostic>,
     cursor: f64,
     fresh: bool,
     previous_space_after: f64,
@@ -54,6 +58,7 @@ impl PageBuilder {
             items: Vec::new(),
             anchors: Vec::new(),
             footnotes: Vec::new(),
+            diagnostics: Vec::new(),
             cursor: top,
             fresh: true,
             previous_space_after: 0.0,
@@ -322,6 +327,31 @@ impl PagedState {
         let remaining = self.current.remaining(self.body.y);
         if natural > remaining + 1e-9 && natural <= self.body.height + 1e-9 {
             self.open_page();
+        } else if natural > self.body.height + 1e-9 && flowable.splittable() {
+            // The keep-together constraint cannot be honoured: no page can
+            // hold the whole flowable, so the engine relaxes it and splits.
+            let page = self.current.number;
+            let kind = flowable_kind(flowable);
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "flowable".to_string(),
+                serde_json::Value::String(kind.to_string()),
+            );
+            extra.insert(
+                "region".to_string(),
+                serde_json::Value::String("body".to_string()),
+            );
+            push_diagnostic(
+                &mut self.current.diagnostics,
+                "ARO-ENGINE-003",
+                Severity::Warning,
+                DiagnosticStage::Engine,
+                Some(page),
+                format!(
+                    "keep constraint relaxed to make progress: keep-together {kind} is taller than the destination region"
+                ),
+                extra,
+            );
         }
     }
 
@@ -337,6 +367,9 @@ impl PagedState {
         let mut chain_h = flowable.height(width);
         let remaining = self.current.remaining(self.body.y);
         if chain_h > remaining + 1e-9 {
+            if chain_h > self.body.height + 1e-9 {
+                self.record_keep_relaxed(flowable, "keep-with-next");
+            }
             return;
         }
         for next_flowable in next_flowables {
@@ -346,6 +379,14 @@ impl PagedState {
                 next_flowable.min_keep_height(width)
             };
             if chain_h > remaining + 1e-9 {
+                if chain_h > self.body.height + 1e-9 {
+                    // No page can hold the whole chain: the constraint is
+                    // relaxed. Moving to another fresh page cannot help.
+                    self.record_keep_relaxed(flowable, "keep-with-next");
+                    if self.current.fresh {
+                        return;
+                    }
+                }
                 self.open_page();
                 return;
             }
@@ -353,6 +394,33 @@ impl PagedState {
                 break;
             }
         }
+    }
+
+    fn record_keep_relaxed(&mut self, flowable: &Flowable, constraint: &str) {
+        let page = self.current.number;
+        let kind = flowable_kind(flowable);
+        let mut extra = serde_json::Map::new();
+        extra.insert(
+            "flowable".to_string(),
+            serde_json::Value::String(kind.to_string()),
+        );
+        extra.insert(
+            "region".to_string(),
+            serde_json::Value::String("body".to_string()),
+        );
+        extra.insert(
+            "constraint".to_string(),
+            serde_json::Value::String(constraint.to_string()),
+        );
+        push_diagnostic(
+            &mut self.current.diagnostics,
+            "ARO-ENGINE-003",
+            Severity::Warning,
+            DiagnosticStage::Engine,
+            Some(page),
+            format!("keep constraint relaxed to make progress: {constraint} chain for {kind} cannot fit a page"),
+            extra,
+        );
     }
 
     /// Places `flowable` on the current page, splitting or moving it as
@@ -365,12 +433,12 @@ impl PagedState {
         let remaining = self.current.remaining(self.body.y);
 
         if natural <= remaining + 1e-9 {
-            emit_into(&mut self.current, flowable, &self.body, self.page_height);
+            self.emit_checked(flowable, "ARO-ENGINE-001");
             return;
         }
         if !flowable.splittable() {
             if self.current.fresh {
-                emit_into(&mut self.current, flowable, &self.body, self.page_height);
+                self.emit_checked(flowable, "ARO-ENGINE-002");
                 return;
             }
             self.open_page();
@@ -379,7 +447,7 @@ impl PagedState {
         }
         let (head, tail) = flowable.split(width, remaining);
         if let Some(head) = head {
-            emit_into(&mut self.current, &head, &self.body, self.page_height);
+            self.emit_checked(&head, "ARO-ENGINE-001");
             if let Some(tail) = tail {
                 self.open_page();
                 self.place(&tail, true);
@@ -389,13 +457,122 @@ impl PagedState {
         if moved_page || self.current.fresh {
             // Already on a fresh page and still no fitting head — draw
             // the flowable overflowing rather than looping.
-            emit_into(&mut self.current, flowable, &self.body, self.page_height);
+            self.emit_checked(flowable, "ARO-ENGINE-001");
             return;
         }
         // The flowable's first chunk does not fit the remainder; retry
         // on a fresh page where it can split properly.
         self.open_page();
         self.place(flowable, true);
+    }
+
+    /// Emits `flowable` on the current page and records a diagnostic when
+    /// the emitted boxes extend past the body region bottom.
+    fn emit_checked(&mut self, flowable: &Flowable, code: &str) {
+        let start = self.current.items.len();
+        emit_into(&mut self.current, flowable, &self.body, self.page_height);
+        let Some(overflow) =
+            emitted_overflow(&self.current.items[start..], &self.body, self.page_height)
+        else {
+            return;
+        };
+        let page = self.current.number;
+        let kind = flowable_kind(flowable);
+        let mut extra = serde_json::Map::new();
+        extra.insert(
+            "flowable".to_string(),
+            serde_json::Value::String(kind.to_string()),
+        );
+        extra.insert(
+            "region".to_string(),
+            serde_json::Value::String("body".to_string()),
+        );
+        extra.insert(
+            "overflow_pt".to_string(),
+            serde_json::Value::from((overflow * 1000.0).round() / 1000.0),
+        );
+        let message = if code == "ARO-ENGINE-002" {
+            format!(
+                "unfragmentable content larger than the destination region: {kind} overflows by {overflow:.2}pt"
+            )
+        } else {
+            format!("content overflow: {kind} does not fit the destination region (overflow {overflow:.2}pt)")
+        };
+        push_diagnostic(
+            &mut self.current.diagnostics,
+            code,
+            Severity::Error,
+            DiagnosticStage::Engine,
+            Some(page),
+            message,
+            extra,
+        );
+    }
+}
+
+fn flowable_kind(flowable: &Flowable) -> &'static str {
+    match flowable {
+        Flowable::Text(_) => "text",
+        Flowable::Heading(_) => "heading",
+        Flowable::Image(_) => "image",
+        Flowable::Spacer(_) => "spacer",
+        Flowable::PageBreak(_) => "page_break",
+        Flowable::PageSequence(_) => "page_sequence",
+        Flowable::FootnoteMarker(_) => "footnote_marker",
+        Flowable::List(_) => "list",
+        Flowable::Note(_) => "note",
+        Flowable::Group(_) => "group",
+        Flowable::Figure(_) => "figure",
+        Flowable::RotatedText(_) => "rotated_text",
+        Flowable::PositionedBlock(_) => "positioned_block",
+        Flowable::TwoColumnBlock(_) => "two_column_block",
+        Flowable::Table(_) => "table",
+        Flowable::TocLine(_) => "toc_line",
+    }
+}
+
+fn push_diagnostic(
+    diagnostics: &mut Vec<Diagnostic>,
+    code: &str,
+    severity: Severity,
+    stage: DiagnosticStage,
+    page: Option<u32>,
+    message: String,
+    extra: serde_json::Map<String, serde_json::Value>,
+) {
+    let source = DiagnosticSource::Structured(DiagnosticSourceObject {
+        stage: Some(stage),
+        page,
+        extra,
+        ..DiagnosticSourceObject::default()
+    });
+    if let Ok(diagnostic) = Diagnostic::new(code, severity, message) {
+        diagnostics.push(diagnostic.with_source(source));
+    }
+}
+
+/// Overflow in points when the canonical (top-left, y-down) boxes reach
+/// below the body region's bottom edge.
+fn emitted_overflow(items: &[PageItem], body: &Rect, page_height: f64) -> Option<f64> {
+    let body_bottom = page_height - body.y;
+    let mut max_bottom = f64::NEG_INFINITY;
+    for item in items {
+        let bottom = match item {
+            PageItem::Text(block) => block.rect.y + block.rect.height,
+            PageItem::Image(image) => image.rect.y + image.rect.height,
+            PageItem::Path(path) => match &path.rect {
+                Some(rect) => rect.y + rect.height,
+                None => continue,
+            },
+        };
+        if bottom > max_bottom {
+            max_bottom = bottom;
+        }
+    }
+    if max_bottom.is_finite() && max_bottom > body_bottom + 1e-6 {
+        Some(max_bottom - body_bottom)
+    } else {
+        None
     }
 }
 
@@ -702,7 +879,48 @@ fn emit_table(
                     page_height,
                 )));
             }
-            PlacedBox::Image(_) | PlacedBox::RotatedText(_) => {}
+            PlacedBox::Image(_) => {
+                let mut extra = serde_json::Map::new();
+                extra.insert(
+                    "box_kind".to_string(),
+                    serde_json::Value::String("image".to_string()),
+                );
+                extra.insert(
+                    "region".to_string(),
+                    serde_json::Value::String("body".to_string()),
+                );
+                push_diagnostic(
+                    &mut page.diagnostics,
+                    "ARO-PSM-003",
+                    Severity::Error,
+                    DiagnosticStage::Psm,
+                    Some(page.number),
+                    "unsupported placed box kind `image` during PSM emission; box skipped"
+                        .to_string(),
+                    extra,
+                );
+            }
+            PlacedBox::RotatedText(_) => {
+                let mut extra = serde_json::Map::new();
+                extra.insert(
+                    "box_kind".to_string(),
+                    serde_json::Value::String("rotated_text".to_string()),
+                );
+                extra.insert(
+                    "region".to_string(),
+                    serde_json::Value::String("body".to_string()),
+                );
+                push_diagnostic(
+                    &mut page.diagnostics,
+                    "ARO-PSM-003",
+                    Severity::Error,
+                    DiagnosticStage::Psm,
+                    Some(page.number),
+                    "unsupported placed box kind `rotated_text` during PSM emission; box skipped"
+                        .to_string(),
+                    extra,
+                );
+            }
         }
     }
     consumed
@@ -1048,14 +1266,17 @@ fn build_document(
     let mut footnote_fragments = Vec::new();
     let mut header_fragments = Vec::new();
     let mut footer_fragments = Vec::new();
+    let mut diagnostics = Vec::new();
     for (index, (builder, page_furniture)) in pages.into_iter().zip(furniture.iter()).enumerate() {
         let PageBuilder {
             number,
             items,
             anchors: page_anchors,
             footnotes,
+            diagnostics: page_diagnostics,
             ..
         } = builder;
+        diagnostics.extend(page_diagnostics);
         let item_count = items.len() as u32;
         let mut body_items = Vec::with_capacity(items.len());
         for item in items {
@@ -1312,7 +1533,7 @@ fn build_document(
             fragments: footer_fragments,
         });
     }
-    LayoutDocument {
+    let mut document = LayoutDocument {
         schema: "arrolio.psm".to_string(),
         schema_version: "0.1.0".to_string(),
         document,
@@ -1321,8 +1542,11 @@ fn build_document(
         anchors,
         structure,
         annotations,
-        diagnostics: Vec::new(),
-    }
+        diagnostics,
+    };
+    let psm_diagnostics = crate::psm::validate_psm(&document);
+    document.diagnostics.extend(psm_diagnostics);
+    document
 }
 
 const HEADER_FOOTER_FONT_NAME: &str = "Helvetica";

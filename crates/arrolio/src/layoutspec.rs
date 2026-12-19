@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::common::{Alignment, BoxEdges, CharacterGrid, HierarchySchema, Length, Style};
+use crate::envelope::{SchemaEnvelope, LAYOUTSPEC_SCHEMA};
 use crate::error::ModelError;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +33,26 @@ pub struct LayoutSpec {
     pub hierarchy: Option<HierarchySchema>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publication: Option<PublicationSpec>,
+}
+
+impl LayoutSpec {
+    /// Validate `schema`/`schema_version` against the layoutspec schema id
+    /// and the supported version range.
+    pub fn validate_envelope(&self) -> crate::error::Result<()> {
+        <Self as SchemaEnvelope>::validate_envelope(self)
+    }
+}
+
+impl SchemaEnvelope for LayoutSpec {
+    const EXPECTED_SCHEMA: &'static str = LAYOUTSPEC_SCHEMA;
+
+    fn schema(&self) -> &str {
+        &self.schema
+    }
+
+    fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
