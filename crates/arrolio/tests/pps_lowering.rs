@@ -5,8 +5,8 @@ use arrolio::common::{ImageRef, PathCommand, PathOp, Point, Rect, Size};
 use arrolio::language::{parse_pps, print_pps};
 use arrolio::pps::{lower_psm, DrawBody, Op};
 use arrolio::psm::{
-    BoxItem, BoxRef, Image, LayoutDocument, Line, Orientation, Path, Region, Run, StructChild,
-    StructNamespace, StructNode, TextBlock, TextDirection, TextRun,
+    BoxItem, BoxRef, Image, LayoutDocument, Line, LineKind, Orientation, Path, Region, Run,
+    StructChild, StructNamespace, StructNode, TextBlock, TextDirection, TextRun,
 };
 
 fn schemas_dir() -> PathBuf {
@@ -66,6 +66,7 @@ fn lowering_result_round_trips_through_the_pps_language() {
 
 fn line(id: &str, baseline: Point) -> Line {
     Line {
+        kind: LineKind::Line,
         id: id.to_string(),
         baseline,
         size: Size {

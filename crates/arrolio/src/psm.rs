@@ -109,8 +109,18 @@ pub struct TextBlock {
     pub character_grid: Option<CharacterGrid>,
 }
 
+/// Type tag for a PSM [`Line`]: always `"line"` in canonical JSON.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LineKind {
+    #[default]
+    #[serde(rename = "line")]
+    Line,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Line {
+    #[serde(rename = "type", default)]
+    pub kind: LineKind,
     pub id: Id,
     pub baseline: Point,
     pub size: Size,

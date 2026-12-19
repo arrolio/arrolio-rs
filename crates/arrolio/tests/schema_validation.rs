@@ -1,77 +1,23 @@
-use std::fs;
-use std::path::{Path, PathBuf};
+#[path = "common/schema.rs"]
+mod schema;
 
-use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
 
 const MODELS: [&str; 5] = ["content", "layoutspec", "psm", "pps", "diagnostics"];
 
 fn schemas_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas")
+    schema::schemas_dir()
 }
 
-fn read_json(path: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(path).unwrap())
-        .unwrap_or_else(|err| panic!("{} is valid JSON: {err}", path.display()))
-}
-
-/// Inline the shared `common` and `diagnostics` definitions into a model
-/// schema so the validator needs no external ref resolver.
-fn merged_schema(model: &str) -> Value {
-    let dir = schemas_dir();
-    let mut schema = read_json(&dir.join(format!("{model}.schema.json")));
-    let common = read_json(&dir.join("common.schema.json"));
-    let diagnostics = read_json(&dir.join("diagnostics.schema.json"));
-
-    let mut defs = schema
-        .get("$defs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    for source in [&common, &diagnostics] {
-        if let Some(source_defs) = source.get("$defs").and_then(Value::as_object) {
-            for (name, value) in source_defs {
-                defs.entry(name.clone()).or_insert_with(|| value.clone());
-            }
-        }
-    }
-    schema
-        .as_object_mut()
-        .expect("schema is an object")
-        .insert("$defs".to_string(), Value::Object(defs));
-    rewrite_refs(&mut schema);
-    schema
-}
-
-fn rewrite_refs(value: &mut Value) {
-    match value {
-        Value::Object(map) => {
-            for (key, child) in map.iter_mut() {
-                if key == "$ref" {
-                    if let Value::String(text) = child {
-                        if let Some(rest) = text.strip_prefix("common.schema.json#/") {
-                            *text = format!("#/{rest}");
-                        } else if let Some(rest) = text.strip_prefix("diagnostics.schema.json#/") {
-                            *text = format!("#/{rest}");
-                        }
-                    }
-                } else {
-                    rewrite_refs(child);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                rewrite_refs(item);
-            }
-        }
-        _ => {}
-    }
+fn read_json(path: &std::path::Path) -> Value {
+    schema::read_json(path)
 }
 
 fn validate(model: &str, document: &Value) -> Result<(), String> {
-    let schema = merged_schema(model);
-    let validator = jsonschema::validator_for(&schema).map_err(|err| err.to_string())?;
-    validator.validate(document).map_err(|err| err.to_string())
+    schema::validate(model, document)
 }
 
 fn fixtures(model: &str, prefix: &str) -> Vec<PathBuf> {
@@ -183,4 +129,36 @@ fn psm_style_accepts_break_and_keep_vocabulary() {
     document["pages"][0]["regions"][0]["items"][0]["style"]["keep"]["widows"] =
         serde_json::json!(-1);
     assert!(validate("psm", &document).is_err());
+}
+
+#[test]
+fn model_schemas_declare_the_envelope_and_compile() {
+    let models = [
+        ("content", arrolio::CONTENT_SCHEMA),
+        ("layoutspec", arrolio::LAYOUTSPEC_SCHEMA),
+        ("psm", arrolio::PSM_SCHEMA),
+        ("pps", arrolio::PPS_SCHEMA),
+        ("diagnostics", arrolio::DIAGNOSTICS_SCHEMA),
+    ];
+    for (model, schema_id) in models {
+        let raw = read_json(&schemas_dir().join(format!("{model}.schema.json")));
+        assert_eq!(
+            raw["$id"],
+            json!(format!("https://arrolio.org/schemas/{model}.schema.json"))
+        );
+        assert_eq!(
+            raw["$schema"],
+            json!("https://json-schema.org/draft/2020-12/schema")
+        );
+        assert_eq!(raw["properties"]["schema"]["const"], json!(schema_id));
+        assert_eq!(
+            raw["properties"]["schema_version"]["const"],
+            json!(arrolio::SCHEMA_VERSION)
+        );
+        let merged = schema::merged_schema(model);
+        assert!(
+            jsonschema::validator_for(&merged).is_ok(),
+            "{model}.schema.json should compile as JSON Schema"
+        );
+    }
 }

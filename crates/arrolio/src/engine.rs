@@ -23,9 +23,9 @@ use crate::geometry::PageGeometry;
 use crate::layoutspec::{Flow, LaneKind, LayoutSpec, PageMaster};
 use crate::psm::{
     Anchor, AnchorKind, AnchorSource, BoxItem, BoxRef, BreakKind, DecorationSide, DocumentInfo,
-    Fragment, Image, LayoutDocument, Line, Orientation, Page, Path, PlacedAnnotation, Region, Run,
-    RunDecoration, RunDecorationKind, Stream, StructChild, StructNamespace, StructNode, TextBlock,
-    TextDirection, TextRun,
+    Fragment, Image, LayoutDocument, Line, LineKind, Orientation, Page, Path, PlacedAnnotation,
+    Region, Run, RunDecoration, RunDecorationKind, Stream, StructChild, StructNamespace,
+    StructNode, TextBlock, TextDirection, TextRun,
 };
 use crate::textlayout::{BaselineShift, ParagraphRun};
 
@@ -1221,6 +1221,7 @@ pub(crate) fn to_psm_block(
             }));
         }
         lines.push(Line {
+            kind: LineKind::Line,
             id: format!("{box_id}-l{index}"),
             baseline: Point {
                 x: line_x,
@@ -1467,6 +1468,7 @@ fn to_psm_rotated_block(
         decorations: (!decorations.is_empty()).then_some(decorations),
     };
     let line = Line {
+        kind: LineKind::Line,
         id: format!("{box_id}-l0"),
         baseline: Point {
             x: placed.x,

@@ -1,0 +1,977 @@
+{
+  "anchors": [
+    {
+      "box": "pg1-body-b0",
+      "glyph_range": [
+        0,
+        14
+      ],
+      "id": "anchor-pg1-body-b0",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "sec-1",
+        "offset_range": [
+          0,
+          14
+        ]
+      }
+    },
+    {
+      "box": "pg1-footnote-b0",
+      "glyph_range": [
+        0,
+        16
+      ],
+      "id": "anchor-fn-1-1",
+      "kind": "annotation",
+      "page": 1,
+      "source": {
+        "node": "fn-1",
+        "offset_range": [
+          0,
+          16
+        ]
+      }
+    },
+    {
+      "box": "pg2-body-b0",
+      "glyph_range": [
+        0,
+        9
+      ],
+      "id": "anchor-pg2-body-b0",
+      "kind": "structure",
+      "page": 2,
+      "source": {
+        "node": "sec-2",
+        "offset_range": [
+          0,
+          9
+        ]
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "anchor": "anchor-fn-1-1",
+      "annotation": "fn-1",
+      "continuation": false,
+      "kind": "footnote",
+      "lane": "annotation",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.719999999999999,
+        "width": 495.27599999999995,
+        "x": 50.0,
+        "y": 735.0518897449999
+      }
+    }
+  ],
+  "diagnostics": [],
+  "document": {
+    "direction": "ltr",
+    "lang": "en",
+    "title": "Golden layout sample"
+  },
+  "pages": [
+    {
+      "id": "pg1",
+      "media_box": {
+        "height": 841.89,
+        "width": 595.276,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "number": 1,
+      "page_master": "body",
+      "regions": [
+        {
+          "items": [
+            {
+              "id": "pg1-body-b0",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 50.0,
+                    "y": 60.928
+                  },
+                  "id": "pg1-body-b0-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        8.0,
+                        4.0,
+                        6.224,
+                        8.896,
+                        5.328,
+                        7.104,
+                        8.0,
+                        8.896,
+                        8.896,
+                        7.104,
+                        5.328,
+                        4.448,
+                        8.0,
+                        8.896
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Bold",
+                      "id": "pg1-body-b0-l0-r0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Bold",
+                        "size": 16.0
+                      },
+                      "text": "1 Introduction",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 17.28,
+                    "width": 99.11999999999999
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 17.28,
+                "width": 495.27599999999995,
+                "x": 50.0,
+                "y": 50.0
+              },
+              "style": {
+                "align": "left",
+                "font": "Times-Bold",
+                "size": 16.0
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "pg1-body-b1",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 50.0,
+                    "y": 74.79299999999998
+                  },
+                  "id": "pg1-body-b1-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        7.942,
+                        4.884,
+                        3.058,
+                        3.058,
+                        5.5,
+                        2.75,
+                        2.75,
+                        5.5,
+                        5.5,
+                        3.058,
+                        5.5,
+                        4.884,
+                        5.5,
+                        2.75,
+                        7.942,
+                        5.5,
+                        3.663,
+                        3.058,
+                        5.5,
+                        2.75
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Roman",
+                      "id": "pg1-body-b1-l0-r0",
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Roman",
+                        "size": 11.0
+                      },
+                      "text": "Hello, golden world.",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 11.88,
+                    "width": 91.047
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 11.88,
+                "width": 495.27599999999995,
+                "x": 50.0,
+                "y": 67.27999999999997
+              },
+              "style": {
+                "align": "left",
+                "font": "Times-Roman",
+                "size": 11.0
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "pg1-body-b2",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 50.0,
+                    "y": 86.67299999999997
+                  },
+                  "id": "pg1-body-b2-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        3.663,
+                        5.5,
+                        3.058,
+                        3.058,
+                        5.5,
+                        4.884,
+                        2.75,
+                        3.663,
+                        5.5,
+                        5.5,
+                        4.279,
+                        3.058,
+                        2.75
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Roman",
+                      "id": "pg1-body-b2-l0-r0",
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Roman",
+                        "size": 11.0
+                      },
+                      "text": "Inline runs: ",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        6.116,
+                        5.5,
+                        3.058,
+                        6.116
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Bold",
+                      "id": "pg1-body-b2-l0-r1",
+                      "offsets": [
+                        {
+                          "x": 53.163000000000004,
+                          "y": 0.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Bold",
+                        "size": 11.0
+                      },
+                      "text": "bold",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        2.75,
+                        2.75
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Roman",
+                      "id": "pg1-body-b2-l0-r2",
+                      "offsets": [
+                        {
+                          "x": 73.953,
+                          "y": 0.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Roman",
+                        "size": 11.0
+                      },
+                      "text": ", ",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        3.058,
+                        3.058,
+                        5.5,
+                        3.058,
+                        3.058,
+                        4.884
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Italic",
+                      "id": "pg1-body-b2-l0-r3",
+                      "offsets": [
+                        {
+                          "x": 79.453,
+                          "y": 0.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Italic",
+                        "size": 11.0
+                      },
+                      "text": "italic",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        2.75,
+                        4.884,
+                        5.5,
+                        5.5,
+                        2.75
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Roman",
+                      "id": "pg1-body-b2-l0-r4",
+                      "offsets": [
+                        {
+                          "x": 102.069,
+                          "y": 0.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Roman",
+                        "size": 11.0
+                      },
+                      "text": " and ",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        6.6,
+                        6.6,
+                        6.6,
+                        6.6,
+                        6.6,
+                        6.6,
+                        6.6,
+                        6.6,
+                        6.6
+                      ],
+                      "direction": "ltr",
+                      "font": "Courier",
+                      "id": "pg1-body-b2-l0-r5",
+                      "offsets": [
+                        {
+                          "x": 123.453,
+                          "y": 0.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Courier",
+                        "size": 11.0
+                      },
+                      "text": "monospace",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        2.75
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Roman",
+                      "id": "pg1-body-b2-l0-r6",
+                      "offsets": [
+                        {
+                          "x": 182.853,
+                          "y": 0.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Roman",
+                        "size": 11.0
+                      },
+                      "text": ".",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 11.88,
+                    "width": 173.84399999999994
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 11.88,
+                "width": 495.27599999999995,
+                "x": 50.0,
+                "y": 79.15999999999997
+              },
+              "style": {
+                "align": "left",
+                "font": "Times-Roman",
+                "size": 11.0
+              },
+              "type": "text_block"
+            }
+          ],
+          "name": "body",
+          "rect": {
+            "height": 721.89,
+            "width": 495.27599999999995,
+            "x": 50.0,
+            "y": 50.0
+          }
+        },
+        {
+          "items": [
+            {
+              "id": "pg1-footnote-b0",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 50.0,
+                    "y": 741.198889745
+                  },
+                  "id": "pg1-footnote-b0-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.5,
+                        2.997,
+                        2.25
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Roman",
+                      "id": "pg1-footnote-b0-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Roman",
+                        "size": 9.0
+                      },
+                      "text": "1) ",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        6.498,
+                        2.25,
+                        2.997,
+                        4.5,
+                        4.5,
+                        2.502,
+                        4.5,
+                        4.5,
+                        2.502,
+                        3.996,
+                        2.25,
+                        4.5,
+                        4.5,
+                        4.5,
+                        4.5,
+                        2.25
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Roman",
+                      "id": "pg1-footnote-b0-l0-r1",
+                      "offsets": [
+                        {
+                          "x": 9.747,
+                          "y": 0.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 9.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Roman",
+                        "size": 9.0
+                      },
+                      "text": "A footnote body.",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.719999999999999,
+                    "width": 70.992
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.719999999999999,
+                "width": 495.27599999999995,
+                "x": 50.0,
+                "y": 735.0518897449999
+              },
+              "style": {
+                "align": "left",
+                "font": "Times-Roman",
+                "size": 9.0
+              },
+              "type": "text_block"
+            }
+          ],
+          "name": "footnote",
+          "rect": {
+            "height": 9.719999999999999,
+            "width": 495.27599999999995,
+            "x": 50.0,
+            "y": 735.0518897449999
+          }
+        }
+      ]
+    },
+    {
+      "id": "pg2",
+      "media_box": {
+        "height": 841.89,
+        "width": 595.276,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "number": 2,
+      "page_master": "body",
+      "regions": [
+        {
+          "items": [
+            {
+              "id": "pg2-body-b0",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 50.0,
+                    "y": 60.928
+                  },
+                  "id": "pg2-body-b0-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        8.0,
+                        4.0,
+                        11.552,
+                        7.104,
+                        5.328,
+                        8.0,
+                        4.448,
+                        4.448,
+                        6.224
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Bold",
+                      "id": "pg2-body-b0-l0-r0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Bold",
+                        "size": 16.0
+                      },
+                      "text": "2 Details",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 17.28,
+                    "width": 59.104
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 17.28,
+                "width": 495.27599999999995,
+                "x": 50.0,
+                "y": 50.0
+              },
+              "style": {
+                "align": "left",
+                "font": "Times-Bold",
+                "size": 16.0
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "pg2-body-b1",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 50.0,
+                    "y": 74.79299999999998
+                  },
+                  "id": "pg2-body-b1-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        7.942,
+                        5.5,
+                        5.5,
+                        3.058,
+                        5.5,
+                        4.884,
+                        3.663,
+                        2.75,
+                        4.884,
+                        3.058,
+                        4.884,
+                        5.5,
+                        4.279,
+                        4.884,
+                        2.75,
+                        5.5,
+                        5.5,
+                        5.5,
+                        5.5,
+                        2.75
+                      ],
+                      "direction": "ltr",
+                      "font": "Times-Roman",
+                      "id": "pg2-body-b1-l0-r0",
+                      "orientation": "upright",
+                      "size": 11.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Times-Roman",
+                        "size": 11.0
+                      },
+                      "text": "Another clause body.",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 11.88,
+                    "width": 93.786
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 11.88,
+                "width": 495.27599999999995,
+                "x": 50.0,
+                "y": 67.27999999999997
+              },
+              "style": {
+                "align": "left",
+                "font": "Times-Roman",
+                "size": 11.0
+              },
+              "type": "text_block"
+            }
+          ],
+          "name": "body",
+          "rect": {
+            "height": 721.89,
+            "width": 495.27599999999995,
+            "x": 50.0,
+            "y": 50.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "pg3",
+      "media_box": {
+        "height": 841.89,
+        "width": 595.276,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "number": 3,
+      "page_master": "body",
+      "regions": [
+        {
+          "items": [
+            {
+              "id": "pg3-body-b0",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      60.0,
+                      321.89
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      160.0,
+                      321.89
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      160.0,
+                      341.89
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      60.0,
+                      341.89
+                    ]
+                  ]
+                },
+                {
+                  "op": "Z"
+                }
+              ],
+              "rect": {
+                "height": 20.0,
+                "width": 100.0,
+                "x": 60.0,
+                "y": 321.89
+              },
+              "style": {
+                "stroke_color": "black",
+                "stroke_width": 1.0
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg3-body-b1",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      60.0,
+                      441.89
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      200.0,
+                      441.89
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 0.0,
+                "width": 140.0,
+                "x": 60.0,
+                "y": 441.89
+              },
+              "style": {
+                "stroke_color": "black",
+                "stroke_width": 0.5
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg3-body-b2",
+              "image": {
+                "resource": "assets/fig.png"
+              },
+              "rect": {
+                "height": 50.0,
+                "width": 100.0,
+                "x": 60.0,
+                "y": 491.89
+              },
+              "type": "image"
+            }
+          ],
+          "name": "body",
+          "rect": {
+            "height": 700.0,
+            "width": 495.0,
+            "x": 50.0,
+            "y": 91.88999999999999
+          }
+        }
+      ]
+    }
+  ],
+  "schema": "arrolio.psm",
+  "schema_version": "0.1.0",
+  "streams": [
+    {
+      "flow": "body",
+      "fragments": [
+        {
+          "break": "page",
+          "id": "frag-1",
+          "item_range": [
+            0,
+            3
+          ],
+          "page": 1,
+          "region": "body"
+        },
+        {
+          "break": "page",
+          "id": "frag-2",
+          "item_range": [
+            0,
+            2
+          ],
+          "page": 2,
+          "region": "body"
+        },
+        {
+          "break": "none",
+          "id": "frag-3",
+          "item_range": [
+            0,
+            3
+          ],
+          "page": 3,
+          "region": "body"
+        }
+      ],
+      "id": "stream-body"
+    },
+    {
+      "flow": "footnote",
+      "fragments": [
+        {
+          "break": "none",
+          "id": "frag-footnote-1",
+          "item_range": [
+            0,
+            1
+          ],
+          "page": 1,
+          "region": "footnote"
+        }
+      ],
+      "id": "stream-footnote"
+    },
+    {
+      "flow": "annotation",
+      "fragments": [
+        {
+          "break": "none",
+          "id": "frag-annotation-1-1",
+          "item_range": [
+            0,
+            1
+          ],
+          "page": 1,
+          "region": "footnote"
+        }
+      ],
+      "id": "stream-annotation"
+    }
+  ],
+  "structure": {
+    "children": [
+      {
+        "children": [
+          {
+            "box": "pg1-body-b0"
+          }
+        ],
+        "id": "struct-pg1-body-b0",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b1"
+          }
+        ],
+        "id": "struct-pg1-body-b1",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b2"
+          }
+        ],
+        "id": "struct-pg1-body-b2",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-footnote-b0"
+          }
+        ],
+        "id": "struct-pg1-footnote-b0",
+        "namespace": "SSN_2_0",
+        "role": "Note"
+      },
+      {
+        "children": [
+          {
+            "box": "pg2-body-b0"
+          }
+        ],
+        "id": "struct-pg2-body-b0",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg2-body-b1"
+          }
+        ],
+        "id": "struct-pg2-body-b1",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg3-body-b2"
+          }
+        ],
+        "id": "struct-pg3-body-b2",
+        "namespace": "SSN_2_0",
+        "role": "Figure"
+      }
+    ],
+    "id": "struct-root",
+    "namespace": "SSN_2_0",
+    "role": "Document"
+  }
+}
