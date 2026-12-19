@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (Ruby-parity runtime Content model)
+
+- `arrolio::content_model`: runtime Content model mirroring Ruby
+  `Arrolio::Content::*` — `Document` (metadata, sections, preface,
+  bibliography, cover, footnotes, title_block, annotations), `Section`,
+  `Paragraph`, `InlineRun` (+ `BaselineShift`), `Heading`, `Hyperlink`,
+  `Formula`, `Preformatted`, `PageBreak`, `Footnote`, `IndexEntry`,
+  `FormField`, `Table`/`TableRow`/`TableCell`, `List`/`ListItem`,
+  `Image`, `Note`, `Example`, `TermEntry`, `FigureGroup`,
+  `BibliographyItem`, `Annotation`/`AnnotationTarget`, `Node`, and the
+  `Builder`/`SectionBuilder`/`ParagraphBuilder` fluent builders.
+- Distinct from the v0 schema `content` module; style ids are strings
+  (`"body"`, `"heading_1"`, ...) with exact Ruby defaults.
+- 78 tests in `crates/arrolio/tests/content_model.rs`.
+
 ### Added — 2026-12-19 (style registry, layout-spec loader, asset resolver, embedded blocks, CHAM annotation entries)
 
 - `arrolio::style`: `StyleValue`, `Definition`, `Registry` and

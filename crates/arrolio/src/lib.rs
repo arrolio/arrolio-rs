@@ -12,6 +12,7 @@ pub mod color;
 pub mod column_set;
 pub mod common;
 pub mod content;
+pub mod content_model;
 pub mod cross_reference;
 pub mod css;
 pub mod diagnostics;
