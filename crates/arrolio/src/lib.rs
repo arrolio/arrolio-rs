@@ -19,6 +19,7 @@ pub mod layoutspec;
 pub mod pps;
 pub mod psm;
 pub mod registry;
+pub mod textlayout;
 
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
 pub use content::Content;
