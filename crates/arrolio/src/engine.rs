@@ -28,8 +28,8 @@ use crate::psm::{
     StructNode, TextBlock, TextDirection, TextRun,
 };
 use crate::textlayout::vertical::{
-    layout_vertical_with, orientation_for_text_with, tcy_cell_advance, vertical_advance,
-    vertical_punctuation_offset, VerticalLayout, VerticalLayoutOptions,
+    collect_column_runs, layout_vertical_with, orientation_for_text_with, tcy_cell_advance,
+    vertical_advance, vertical_punctuation_offset, VerticalLayout, VerticalLayoutOptions,
 };
 use crate::textlayout::{cjk, BaselineShift, ParagraphRun, RunDirection};
 
@@ -615,19 +615,123 @@ impl PagedState {
     /// Places a vertical-writing text flowable. Its columns occupy the
     /// block's horizontal extent at the active body's right edge
     /// (`tb_rl`) or left edge (`tb_lr`) and the full body height; the
-    /// usable body width shrinks by the columns' extent for subsequent
-    /// flow on the page. A vertical block never splits: when the flow
-    /// cursor has already moved below the body top it starts on a fresh
-    /// page.
+    /// usable body width shrinks by the emitted columns' extent for
+    /// subsequent flow on the page.
+    ///
+    /// Columns that fit the remaining usable body width are emitted on
+    /// the current page; when the laid-out columns do not fit, the
+    /// remaining text is reconstructed from the columns that did not fit
+    /// and continues on a fresh page at full body width, repeatedly
+    /// until every column is emitted. A vertical block starts on a fresh
+    /// page when the flow cursor has already moved below the body top.
+    /// A column taller than the body height cannot be split: the block
+    /// is emitted whole with the content-overflow diagnostic.
     fn place_vertical(&mut self, flowable: &Flowable, text: &TextFlowable) {
         if self.current.remaining(self.flow_body.y) + 1e-9 < self.flow_body.height {
             self.open_page();
         }
-        let layout = vertical_layout_for(text, self.flow_body.height);
-        let consumed_width = layout.width;
-        self.emit_checked(flowable, "ARO-ENGINE-001");
+        let mut remaining_text = text.clone();
+        let mut continued = false;
+        loop {
+            let layout = vertical_layout_for(&remaining_text, self.flow_body.height);
+            if layout.columns.is_empty() {
+                // Nothing to lay out: mirror the empty-emission path so the
+                // flow state matches the non-splitting behaviour.
+                self.emit_vertical_chunk(flowable, &remaining_text.style, &layout, None);
+                return;
+            }
+            if vertical_column_overflow(&layout).is_some() {
+                // A single column is taller than a full body: cannot split
+                // inside a column, so emit the block overflowing.
+                let anchor = remaining_text.anchor_id.as_deref();
+                self.emit_vertical_chunk(flowable, &remaining_text.style, &layout, anchor);
+                self.shrink_flow_body(remaining_text.style.writing_mode, layout.width);
+                return;
+            }
+            let fit = vertical_columns_that_fit(&layout, self.flow_body.width);
+            if fit == 0 {
+                if !self.current.fresh {
+                    // The usable width on this page is already consumed
+                    // (e.g. by earlier vertical blocks): retry fresh.
+                    self.open_page();
+                    if continued {
+                        self.current.continues_from_previous = true;
+                    }
+                    continue;
+                }
+                // Not even one column fits the body width: emit overflowing.
+                let anchor = remaining_text.anchor_id.as_deref();
+                self.emit_vertical_chunk(flowable, &remaining_text.style, &layout, anchor);
+                self.shrink_flow_body(remaining_text.style.writing_mode, layout.width);
+                return;
+            }
+            let anchor = remaining_text.anchor_id.as_deref();
+            if fit >= layout.columns.len() {
+                self.emit_vertical_chunk(flowable, &remaining_text.style, &layout, anchor);
+                self.shrink_flow_body(remaining_text.style.writing_mode, layout.width);
+                return;
+            }
+            // Emit the columns that fit on this page (logical reading
+            // order: right-to-left for `tb_rl`, left-to-right for
+            // `tb_lr`) and carry the rest to the next page.
+            let head = layout.column_slice(0, fit);
+            self.emit_vertical_chunk(flowable, &remaining_text.style, &head, anchor);
+            self.shrink_flow_body(remaining_text.style.writing_mode, head.width);
+            let tail_runs = collect_column_runs(&layout.columns[fit..]);
+            let mut tail = remaining_text.with_runs(tail_runs);
+            tail.anchor_id = None;
+            self.open_page();
+            self.current.continues_from_previous = true;
+            continued = true;
+            remaining_text = tail;
+        }
+    }
+
+    /// Emits a pre-laid-out vertical chunk using the same page-state and
+    /// overflow-diagnostic path as [`PagedState::emit_checked`].
+    fn emit_vertical_chunk(
+        &mut self,
+        flowable: &Flowable,
+        style: &TextStyle,
+        layout: &VerticalLayout,
+        anchor_id: Option<&str>,
+    ) {
+        let overlap = if self.current.fresh {
+            0.0
+        } else {
+            margin_overlap(self.current.previous_space_after, flowable.space_before())
+        };
+        let y = self.current.cursor + overlap;
+        let start = self.current.items.len();
+        let body = self.flow_body;
+        let context = EmitContext {
+            body: &body,
+            page_height: self.page_height,
+        };
+        emit_vertical_layout(
+            &mut self.current,
+            layout,
+            style,
+            anchor_id,
+            body.x,
+            y,
+            body.width,
+            context,
+        );
+        // A vertical block consumes no vertical flow height (mirroring
+        // `emit_into` with a consumed height of zero).
+        self.current.cursor += overlap;
+        self.current.previous_space_after = flowable.space_after();
+        self.current.fresh = false;
+        self.record_emitted_overflow(start, flowable, "ARO-ENGINE-001");
+    }
+
+    /// Shrinks the usable body width by `consumed_width` columns: for
+    /// `tb_lr` the left edge moves right, for `tb_rl` the right edge
+    /// moves left.
+    fn shrink_flow_body(&mut self, writing_mode: WritingMode, consumed_width: f64) {
         let remaining = (self.flow_body.width - consumed_width).max(0.0);
-        match text.style.writing_mode {
+        match writing_mode {
             WritingMode::TbLr => {
                 self.flow_body.x += self.flow_body.width - remaining;
                 self.flow_body.width = remaining;
@@ -642,6 +746,12 @@ impl PagedState {
         let start = self.current.items.len();
         let body = self.flow_body;
         emit_into(&mut self.current, flowable, &body, self.page_height);
+        self.record_emitted_overflow(start, flowable, code);
+    }
+
+    /// Records the content-overflow diagnostic for the boxes emitted
+    /// since item index `start`, when any reach past the body bottom.
+    fn record_emitted_overflow(&mut self, start: usize, flowable: &Flowable, code: &str) {
         let Some(overflow) = emitted_overflow(
             &self.current.items[start..],
             &self.flow_body,
@@ -870,25 +980,55 @@ fn emit_vertical_text(
     context: EmitContext<'_>,
 ) -> f64 {
     let layout = vertical_layout_for(flowable, context.body.height);
+    emit_vertical_layout(
+        page,
+        &layout,
+        &flowable.style,
+        flowable.anchor_id.as_deref(),
+        x,
+        y,
+        width,
+        context,
+    )
+}
+
+/// Emits a pre-laid-out vertical [`VerticalLayout`] as a PSM
+/// [`TextBlock`] at `(x, y)` with the available `width`: `tb_rl` columns
+/// are anchored at the region's right edge and `tb_lr` columns at its
+/// left edge. Records the content-overflow diagnostic when the columns
+/// exceed `width` or a column exceeds the layout's column length.
+#[allow(clippy::too_many_arguments)]
+fn emit_vertical_layout(
+    page: &mut PageBuilder,
+    layout: &VerticalLayout,
+    style: &TextStyle,
+    anchor_id: Option<&str>,
+    x: f64,
+    y: f64,
+    width: f64,
+    context: EmitContext<'_>,
+) -> f64 {
     if layout.columns.is_empty() {
         return 0.0;
     }
-    if layout.width > width + 1e-6 {
-        report_vertical_overflow(page, layout.width - width);
+    let width_overflow = (layout.width - width).max(0.0);
+    let column_overflow = vertical_column_overflow(layout).unwrap_or(0.0);
+    let overflow = width_overflow.max(column_overflow);
+    if overflow > 1e-6 {
+        report_vertical_overflow(page, overflow);
     }
-    let style = &flowable.style;
     let block_x = match style.writing_mode {
         WritingMode::TbLr => x,
         _ => x + width - layout.width,
     };
     let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
     let (text_block, anchor) = to_psm_vertical_block(
-        &layout,
+        layout,
         style,
         &box_id,
         block_x,
         y,
-        flowable.anchor_id.as_deref(),
+        anchor_id,
         page.number,
         context.page_height,
         page.character_grid,
@@ -900,8 +1040,38 @@ fn emit_vertical_text(
     0.0
 }
 
+/// Overflow in points when any column is taller than the layout's column
+/// length (the body height). A single column taller than a full body
+/// cannot be split across pages.
+fn vertical_column_overflow(layout: &VerticalLayout) -> Option<f64> {
+    if layout.columns.is_empty() {
+        return None;
+    }
+    let longest = layout
+        .columns
+        .iter()
+        .map(|column| column.line.width)
+        .fold(0.0_f64, f64::max);
+    (longest > layout.height + 1e-6).then_some(longest - layout.height)
+}
+
+/// Number of leading columns of `layout` (logical reading order) that fit
+/// within `available_width` along the horizontal block axis.
+fn vertical_columns_that_fit(layout: &VerticalLayout, available_width: f64) -> usize {
+    let mut used = 0.0;
+    let mut count = 0;
+    for column in &layout.columns {
+        if used + column.width > available_width + 1e-6 {
+            break;
+        }
+        used += column.width;
+        count += 1;
+    }
+    count
+}
+
 /// Records `ARO-ENGINE-001` when a vertical text block's columns extend
-/// past the available body width.
+/// past the available body width or a column extends past the body height.
 fn report_vertical_overflow(page: &mut PageBuilder, overflow: f64) {
     let mut extra = serde_json::Map::new();
     extra.insert(

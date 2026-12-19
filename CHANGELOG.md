@@ -4,6 +4,19 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (vertical text column splitting across pages, design #17)
+
+- `textlayout::vertical`: `VerticalLayout::column_slice` and
+  `collect_column_runs` (reconstruct runs from columns in reading
+  order); `TextFlowable::with_runs`.
+- Engine: `place_vertical` emits the columns that fit the remaining
+  usable body width per page and continues the remaining columns on
+  fresh pages (`continues_from_previous`, stream fragments) until all
+  columns are placed; unsplittable single tall columns keep
+  ARO-ENGINE-001; horizontal flow unchanged.
+- 9 tests in `tests/vertical_fragmentation.rs` plus updated
+  overflow-split test; full suite at 780 passed, 1 ignored.
+
 ### Added — 2026-12-20 (font fallback chain + CJK glyph coverage, design #16)
 
 - `fontmetrics`: `has_glyph` coverage queries; `resolve_font_for_char`;
