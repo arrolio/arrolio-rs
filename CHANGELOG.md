@@ -4,6 +4,25 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (font subsystem: TrueType metrics, scanner, embedder, text encoder)
+
+- `arrolio::fontmetrics`: `TrueTypeMetrics` (cmap/hmtx/head/hhea/OS-2
+  via `ttf-parser`), process-global `Registry` (`register_ttf`,
+  `register_ttf_all` strict, lookup, reset), and `GlyphMeasurer`
+  resolving TTF → standard-14 AFM → estimate with per-run font
+  overrides.
+- `arrolio::font_scanner`: `FontScanner` indexing TTF families/styles
+  from name tables with the Ruby default directories and first-wins
+  ordering.
+- `arrolio::font_embed`: `Embedder` (sparse TrueType subsetting that
+  keeps glyph ids, composites included; widths in 1000-unit space;
+  ToUnicode CMap in Ruby's exact format; ASCII-preferring inverse
+  map), `EmbeddedFont`, `SubsetFont`, `TextEncoder` (Identity-H
+  2-byte GIDs), and `ModelError::Render`.
+- Workspace dependency `ttf-parser` 0.25.
+- 9 tests in `tests/font_subsystem.rs` using a programmatic synthetic
+  TTF (composites, shared space/NBSP gid, non-1000 UPEM).
+
 ### Added — 2026-12-20 (GenericFlowBuilder and ConfigDrivenPipeline)
 
 - `arrolio::generic_flow_builder`: port of Ruby

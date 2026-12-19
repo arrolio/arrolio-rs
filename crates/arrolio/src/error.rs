@@ -13,6 +13,13 @@ pub enum ModelError {
     InvalidSelector(String),
     #[error("invalid flow: {0}")]
     InvalidFlow(String),
+    /// Render failure (Ruby `Arrolio::RenderError`), e.g. strict-mode
+    /// missing font files.
+    #[error("{message}")]
+    Render {
+        message: String,
+        missing_fonts: Vec<(String, String)>,
+    },
     #[error("validation failed: {0}")]
     Validation(String),
     /// Flavor manifest/configuration failure (Ruby `Arrolio::FlavorError`).
