@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use arrolio::error::ModelError;
 use arrolio::font_embed::{Embedder, TextEncoder, VerticalMetrics};
@@ -16,6 +16,16 @@ use arrolio::fontmetrics::{standard_metrics, GlyphMeasurer, Metrics, Registry, T
 mod common;
 
 use common::font::{build_font, write_font, FontSpec, VariationSpec, VerticalSpec};
+
+/// Serialises tests that read or mutate the process-global metrics
+/// registry so they never observe another test's temporary registrations.
+static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_registry() -> std::sync::MutexGuard<'static, ()> {
+    REGISTRY_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn temp_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -130,6 +140,7 @@ fn true_type_metrics_loads_from_file_and_rejects_invalid_bytes() {
 
 #[test]
 fn registry_prefers_registered_ttf_and_handles_strict_missing_fonts() {
+    let _guard = lock_registry();
     Registry::reset();
     let dir = temp_path("registry");
     let font_path = dir.join("TestFont.ttf");
@@ -578,6 +589,7 @@ fn embedder_scales_descriptor_metrics_and_widths_by_units_per_em() {
 
 #[test]
 fn true_type_metrics_reads_vertical_metrics_and_falls_back() {
+    let _guard = lock_registry();
     let advances = [1000u16, 500, 950, 1000, 850, 850, 850];
     let spec = FontSpec {
         vertical: Some(VerticalSpec {
