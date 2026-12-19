@@ -4,6 +4,13 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (PPS to HTML renderer)
+
+- `arrolio::render_html::render_html`: fixed-layout HTML page fragment
+  from a `PagePresentation` — absolutely positioned shapes, images,
+  inline SVG paths, glyph text spans (font lookup, size, baseline),
+  marked-content wrappers and annotation links, with HTML escaping.
+
 ### Added — 2026-12-19 (PPS to SVG renderer)
 
 - `arrolio::render_svg::render_svg`: emits an SVG document from a
