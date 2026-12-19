@@ -63,17 +63,28 @@ fn falls_back_to_the_source_when_no_base_dir_has_it() {
 
 #[test]
 fn derives_base_dirs_from_the_input_path_plus_extras() {
-    let input = "/work/doc/input.xml";
-    let resolver = AssetResolver::from_input_path(Some(input), &["/assets"]);
+    let doc_dir = std::env::temp_dir().join("arrolio-asset-resolver-doc");
+    let input = doc_dir.join("input.xml");
+    let extra_dir = std::env::temp_dir().join("arrolio-asset-resolver-assets");
+    let extra = extra_dir.to_string_lossy().into_owned();
+    let resolver =
+        AssetResolver::from_input_path(Some(input.to_string_lossy().as_ref()), &[extra.as_str()]);
     assert_eq!(
         resolver.base_dirs(),
-        &["/work/doc".to_string(), "/assets".to_string()]
+        &[
+            doc_dir.to_string_lossy().into_owned(),
+            extra_dir.to_string_lossy().into_owned()
+        ]
     );
     assert_eq!(resolver.resolve("/abs/img.png"), "/abs/img.png");
 }
 
 #[test]
 fn skips_the_input_dir_when_the_input_path_is_nil() {
-    let resolver = AssetResolver::from_input_path(None, &["/assets"]);
-    assert_eq!(resolver.base_dirs(), &["/assets".to_string()]);
+    let extra = std::env::temp_dir()
+        .join("arrolio-asset-resolver-assets-only")
+        .to_string_lossy()
+        .into_owned();
+    let resolver = AssetResolver::from_input_path(None, &[extra.as_str()]);
+    assert_eq!(resolver.base_dirs(), &[extra]);
 }
