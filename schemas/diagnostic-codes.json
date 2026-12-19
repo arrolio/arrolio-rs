@@ -205,6 +205,14 @@
       "docs": [
         "04-rendering-model.md"
       ]
+    },
+    "ARO-PSM-003": {
+      "severity": "error",
+      "stage": "psm",
+      "summary": "Unsupported placed box kind during PSM emission.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
     }
   }
 }
