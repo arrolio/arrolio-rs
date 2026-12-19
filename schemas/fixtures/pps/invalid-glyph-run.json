@@ -1,0 +1,16 @@
+{
+  "schema": "arrolio.pps",
+  "schema_version": "0.1.0",
+  "page": { "number": 1 },
+  "ops": [
+    {
+      "op": "glyph_text",
+      "run": {
+        "font": "F1",
+        "advances": [7.3],
+        "baseline": { "x": 72, "y": 84 }
+      }
+    }
+  ],
+  "resources": {}
+}

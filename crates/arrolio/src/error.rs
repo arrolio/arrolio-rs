@@ -1,0 +1,20 @@
+use thiserror::Error;
+
+/// Errors raised at model boundaries.
+#[derive(Debug, Error)]
+pub enum ModelError {
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("unknown diagnostic code: {0}")]
+    UnknownDiagnosticCode(String),
+    #[error("invalid diagnostic code format: {0}")]
+    InvalidDiagnosticCode(String),
+    #[error("invalid selector: {0}")]
+    InvalidSelector(String),
+    #[error("invalid flow: {0}")]
+    InvalidFlow(String),
+    #[error("validation failed: {0}")]
+    Validation(String),
+}
+
+pub type Result<T> = std::result::Result<T, ModelError>;

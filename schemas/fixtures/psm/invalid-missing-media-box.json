@@ -1,0 +1,22 @@
+{
+  "schema": "arrolio.psm",
+  "schema_version": "0.1.0",
+  "document": {
+    "title": "Invalid: page without a media box",
+    "lang": "en",
+    "direction": "ltr"
+  },
+  "pages": [
+    {
+      "id": "page-1",
+      "number": 1,
+      "page_master": "body",
+      "regions": []
+    }
+  ],
+  "streams": [],
+  "anchors": [],
+  "structure": { "id": "struct-root", "role": "Document", "namespace": "SSN_2_0", "children": [] },
+  "annotations": [],
+  "diagnostics": []
+}

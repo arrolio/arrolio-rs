@@ -1,0 +1,405 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arrolio.org/schemas/common.schema.json",
+  "title": "Arrolio common schema definitions v0",
+  "description": "Shared definitions referenced by the Content, LayoutSpec, PSM, PPS and diagnostics schemas. Canonical geometry: points (1/72 in), origin top-left of the page, x right, y down. Ids are stable, deterministic strings.",
+  "$defs": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Semantic version of the document schema (see schemas/README.md for the migration policy)."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.:-]*$",
+      "description": "Stable, deterministic identifier."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "non_negative_number": {
+      "type": "number",
+      "minimum": 0
+    },
+    "positive_number": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "length": {
+      "description": "A layout length. A bare number is points (1/72 in); an object carries an explicit unit.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/non_negative_number"
+        },
+        {
+          "type": "object",
+          "required": ["value", "unit"],
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "unit": {
+              "enum": ["pt", "mm", "cm", "in", "pc", "em", "rem", "%"]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "size": {
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": {
+        "width": {
+          "$ref": "#/$defs/non_negative_number"
+        },
+        "height": {
+          "$ref": "#/$defs/non_negative_number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "rect": {
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "$ref": "#/$defs/non_negative_number"
+        },
+        "height": {
+          "$ref": "#/$defs/non_negative_number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "box_edges": {
+      "type": "object",
+      "properties": {
+        "top": {
+          "$ref": "#/$defs/length"
+        },
+        "right": {
+          "$ref": "#/$defs/length"
+        },
+        "bottom": {
+          "$ref": "#/$defs/length"
+        },
+        "left": {
+          "$ref": "#/$defs/length"
+        },
+        "start": {
+          "$ref": "#/$defs/length"
+        },
+        "end": {
+          "$ref": "#/$defs/length"
+        }
+      },
+      "additionalProperties": false
+    },
+    "index_range": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "integer",
+          "minimum": 0
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "Half-open [start, end) index range."
+    },
+    "writing_mode": {
+      "enum": ["lr_tb", "rl_tb", "tb_rl", "tb_lr"]
+    },
+    "direction": {
+      "enum": ["ltr", "rtl"]
+    },
+    "coordinate_pair": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "path_command": {
+      "type": "object",
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "enum": ["M", "L", "C", "Q", "Z"]
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/coordinate_pair"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "character_grid": {
+      "type": "object",
+      "required": ["char_pitch", "line_pitch", "chars_per_line", "lines_per_page"],
+      "properties": {
+        "char_pitch": {
+          "$ref": "#/$defs/positive_number"
+        },
+        "line_pitch": {
+          "$ref": "#/$defs/positive_number"
+        },
+        "chars_per_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lines_per_page": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "description": "字格/行格 — character grid pitch and counts."
+    },
+    "hierarchy_level": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "label": {
+          "type": "string"
+        },
+        "numbering": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        },
+        "toc": {
+          "type": "boolean"
+        },
+        "page_template": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hierarchy_schema": {
+      "type": "object",
+      "required": ["levels"],
+      "properties": {
+        "levels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/hierarchy_level"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "Configurable text hierarchy (per series / document / collection). Never hard-code a level list."
+    },
+    "style": {
+      "type": "object",
+      "description": "Typographic/decorative style. The vocabulary is open: construct registries add properties without a schema edit.",
+      "properties": {
+        "font": {
+          "type": "string"
+        },
+        "size": {
+          "$ref": "#/$defs/length"
+        },
+        "leading": {
+          "$ref": "#/$defs/length"
+        },
+        "color": {
+          "type": "string"
+        },
+        "background_color": {
+          "type": "string"
+        },
+        "font_weight": {
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "font_style": {
+          "enum": ["normal", "italic", "oblique"]
+        },
+        "align": {
+          "enum": ["left", "right", "center", "justify", "start", "end"]
+        },
+        "decoration": {
+          "enum": ["underline", "overline", "side-line", "emphasis-dot", "wavy"]
+        },
+        "writing_mode": {
+          "$ref": "#/$defs/writing_mode"
+        },
+        "indent": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/length"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "space": {
+          "type": "object",
+          "properties": {
+            "before": {
+              "$ref": "#/$defs/length"
+            },
+            "after": {
+              "$ref": "#/$defs/length"
+            }
+          },
+          "additionalProperties": false
+        },
+        "breaks": {
+          "type": "object",
+          "properties": {
+            "before": {
+              "enum": ["auto", "page", "column", "region", "avoid"]
+            },
+            "after": {
+              "enum": ["auto", "page", "column", "region", "avoid"]
+            },
+            "inside": {
+              "enum": ["auto", "page", "column", "region", "avoid"]
+            }
+          },
+          "additionalProperties": false
+        },
+        "keep": {
+          "type": "object",
+          "properties": {
+            "with_next": {
+              "type": "boolean"
+            },
+            "together": {
+              "type": "boolean"
+            },
+            "first": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "last": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "widows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "orphans": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "content_ref": {
+      "description": "Reference back to the Content model: a node id and optional offset range over marker-stripped text.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "node": {
+              "$ref": "#/$defs/id"
+            },
+            "offset_range": {
+              "$ref": "#/$defs/index_range"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "image_ref": {
+      "type": "object",
+      "required": ["resource"],
+      "properties": {
+        "resource": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alt": {
+          "type": "string"
+        },
+        "width": {
+          "$ref": "#/$defs/non_negative_number"
+        },
+        "height": {
+          "$ref": "#/$defs/non_negative_number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotation_kind": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Annotation kind from the open kind registry (schemas/annotation-kinds.json). Unknown kinds round-trip unchanged."
+    }
+  }
+}

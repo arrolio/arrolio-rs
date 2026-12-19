@@ -1,0 +1,38 @@
+{
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0",
+  "meta": { "id": "doc-minimal", "title": "Minimal document", "lang": "en", "direction": "ltr" },
+  "body": [
+    {
+      "type": "section",
+      "id": "sec-1",
+      "level": 1,
+      "title": [{ "type": "text", "text": "Introduction" }],
+      "blocks": [
+        {
+          "type": "para",
+          "id": "para-1",
+          "inlines": [
+            { "type": "text", "text": "Hello, " },
+            { "type": "span", "role": "emph", "inlines": [{ "type": "text", "text": "World" }] },
+            { "type": "text", "text": " — " },
+            {
+              "type": "link",
+              "target": "https://example.org",
+              "inlines": [{ "type": "text", "text": "example" }]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-1",
+      "target": { "type": "char_range", "node": "para-1", "start": 7, "end": 12 },
+      "kind": "meaning",
+      "payload": "greeting"
+    }
+  ],
+  "annotation_layers": [{ "id": "layer-main", "title": "Main" }]
+}

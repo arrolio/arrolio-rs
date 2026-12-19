@@ -1,0 +1,168 @@
+{
+  "registry": "arrolio.annotation-kinds",
+  "version": "0.1.0",
+  "description": "Open annotation kind registry. Kinds are data: a new kind is a registry entry + a lane/LayoutSpec mapping, never an engine edit. Unknown kinds round-trip unchanged. The CHAM built-in kinds mirror cham-js AnnotationKindRegistry (packages/cham/src/model/annotation-kind.ts).",
+  "source": "https://github.com/hanologyorg/cham-js/blob/main/packages/cham/src/model/annotation-kind.ts",
+  "kinds": {
+    "pron": {
+      "display_order": 1,
+      "output_kind": "pronunciation",
+      "family": "pronunciation",
+      "suggested_lane": "over",
+      "required_params": ["type", "lang"],
+      "optional_params": []
+    },
+    "pinyin": {
+      "display_order": 1,
+      "output_kind": "pinyin",
+      "family": "pronunciation",
+      "suggested_lane": "over",
+      "required_params": [],
+      "optional_params": []
+    },
+    "bpmf": {
+      "display_order": 1,
+      "output_kind": "bpmf",
+      "family": "pronunciation",
+      "suggested_lane": "over",
+      "required_params": [],
+      "optional_params": []
+    },
+    "jyutping": {
+      "display_order": 1,
+      "output_kind": "jyutping",
+      "family": "pronunciation",
+      "suggested_lane": "over",
+      "required_params": [],
+      "optional_params": []
+    },
+    "fanqie": {
+      "display_order": 2,
+      "output_kind": "fanqie",
+      "family": "pronunciation",
+      "suggested_lane": "over",
+      "required_params": ["upper", "lower"],
+      "optional_params": []
+    },
+    "zhiyin": {
+      "display_order": 3,
+      "output_kind": "zhiyin",
+      "family": "pronunciation",
+      "suggested_lane": "over",
+      "required_params": [],
+      "optional_params": []
+    },
+    "tone": {
+      "display_order": 4,
+      "output_kind": "tone",
+      "family": "pronunciation",
+      "suggested_lane": "over",
+      "required_params": [],
+      "optional_params": []
+    },
+    "meaning": {
+      "display_order": 5,
+      "output_kind": "semantic",
+      "family": "semantic",
+      "suggested_lane": "annotation",
+      "required_params": [],
+      "optional_params": []
+    },
+    "person": {
+      "display_order": 6,
+      "output_kind": "person",
+      "family": "entity",
+      "suggested_lane": "annotation",
+      "required_params": [],
+      "optional_params": ["ref"]
+    },
+    "place": {
+      "display_order": 6,
+      "output_kind": "place",
+      "family": "entity",
+      "suggested_lane": "annotation",
+      "required_params": [],
+      "optional_params": ["ref"]
+    },
+    "event": {
+      "display_order": 6,
+      "output_kind": "event",
+      "family": "entity",
+      "suggested_lane": "annotation",
+      "required_params": [],
+      "optional_params": ["ref"]
+    },
+    "date": {
+      "display_order": 6,
+      "output_kind": "date",
+      "family": "entity",
+      "suggested_lane": "annotation",
+      "required_params": [],
+      "optional_params": ["dynasty", "era", "year", "iso"]
+    },
+    "allusion": {
+      "display_order": 7,
+      "output_kind": "allusion",
+      "family": "semantic",
+      "suggested_lane": "annotation",
+      "required_params": [],
+      "optional_params": ["source"]
+    },
+    "commentary": {
+      "display_order": 8,
+      "output_kind": "commentary",
+      "family": "semantic",
+      "suggested_lane": "annotation",
+      "required_params": [],
+      "optional_params": []
+    },
+    "translation": {
+      "display_order": 9,
+      "output_kind": "translation",
+      "family": "semantic",
+      "suggested_lane": "inline_after",
+      "required_params": [],
+      "optional_params": []
+    },
+    "collation": {
+      "display_order": 10,
+      "output_kind": "collation",
+      "family": "textual_criticism",
+      "suggested_lane": "interlinear",
+      "required_params": [],
+      "optional_params": ["source"]
+    },
+    "variant": {
+      "display_order": 10,
+      "output_kind": "variant",
+      "family": "textual_criticism",
+      "suggested_lane": "interlinear",
+      "required_params": [],
+      "optional_params": ["action"]
+    },
+    "skqs-variant": {
+      "display_order": 10,
+      "output_kind": "skqs-variant",
+      "family": "textual_criticism",
+      "suggested_lane": "margin",
+      "required_params": [],
+      "optional_params": ["image", "unicode"]
+    },
+    "see-also": {
+      "display_order": 11,
+      "output_kind": "see-also",
+      "family": "cross_reference",
+      "suggested_lane": "marker",
+      "required_params": [],
+      "optional_params": ["ref"]
+    },
+    "speaker": {
+      "display_order": 12,
+      "output_kind": "speaker",
+      "family": "speaker",
+      "suggested_lane": "inline_after",
+      "required_params": [],
+      "optional_params": ["ref", "role"]
+    }
+  }
+}

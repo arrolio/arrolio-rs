@@ -1,0 +1,7 @@
+{
+  "schema": "arrolio.diagnostics",
+  "schema_version": "0.1.0",
+  "diagnostics": [
+    { "code": "BAD-CODE", "severity": "warning", "message": "Not a registered code form." }
+  ]
+}

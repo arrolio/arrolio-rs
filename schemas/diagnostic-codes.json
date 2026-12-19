@@ -1,0 +1,210 @@
+{
+  "registry": "arrolio.diagnostic-codes",
+  "version": "0.1.0",
+  "description": "Stable diagnostic code registry. One registry file shared by every stage and front end. An unsupported construct emits a code from here — never a silent drop.",
+  "design_base": "https://github.com/arrolio/design/blob/main/",
+  "code_pattern": "^ARO-[A-Z]+-[0-9]{3}$",
+  "severities": [
+    "error",
+    "warning",
+    "info"
+  ],
+  "stages": [
+    "content",
+    "layoutspec",
+    "engine",
+    "psm",
+    "pps",
+    "renderer",
+    "frontend-fo",
+    "frontend-css"
+  ],
+  "codes": {
+    "ARO-CONTENT-001": {
+      "severity": "warning",
+      "stage": "content",
+      "summary": "Annotation target does not resolve to any content range.",
+      "docs": [
+        "01-content-model.md",
+        "13-audit-hanology-tc.md"
+      ]
+    },
+    "ARO-CONTENT-002": {
+      "severity": "error",
+      "stage": "content",
+      "summary": "Duplicate annotation marker id; marker ids are file-scoped and unique.",
+      "docs": [
+        "13-audit-hanology-tc.md"
+      ]
+    },
+    "ARO-CONTENT-003": {
+      "severity": "error",
+      "stage": "content",
+      "summary": "Annotation range lies outside the target node's marker-stripped text.",
+      "docs": [
+        "13-audit-hanology-tc.md"
+      ]
+    },
+    "ARO-CONTENT-004": {
+      "severity": "warning",
+      "stage": "content",
+      "summary": "Resource reference (contributor, work, place, era, lexicon) does not resolve.",
+      "docs": [
+        "13-audit-hanology-tc.md"
+      ]
+    },
+    "ARO-CONTENT-005": {
+      "severity": "warning",
+      "stage": "content",
+      "summary": "Text-quote annotation target matches more than one location.",
+      "docs": [
+        "01-content-model.md",
+        "13-audit-hanology-tc.md"
+      ]
+    },
+    "ARO-LAYOUTSPEC-001": {
+      "severity": "error",
+      "stage": "layoutspec",
+      "summary": "Rule selector does not match the selector grammar.",
+      "docs": [
+        "02-layout-language.md"
+      ]
+    },
+    "ARO-LAYOUTSPEC-002": {
+      "severity": "error",
+      "stage": "layoutspec",
+      "summary": "Unknown page master or region reference.",
+      "docs": [
+        "02-layout-language.md"
+      ]
+    },
+    "ARO-LAYOUTSPEC-003": {
+      "severity": "error",
+      "stage": "layoutspec",
+      "summary": "Section level_name is not declared by the active HierarchySchema.",
+      "docs": [
+        "14-magazine-academic-article-layouts.md"
+      ]
+    },
+    "ARO-FO-001": {
+      "severity": "warning",
+      "stage": "frontend-fo",
+      "summary": "Unsupported XSL-FO element; no LayoutSpec equivalent.",
+      "docs": [
+        "08-xsl-fo-front-end.md"
+      ]
+    },
+    "ARO-FO-002": {
+      "severity": "warning",
+      "stage": "frontend-fo",
+      "summary": "Unsupported XSL-FO property; no LayoutSpec equivalent.",
+      "docs": [
+        "08-xsl-fo-front-end.md"
+      ]
+    },
+    "ARO-FO-003": {
+      "severity": "warning",
+      "stage": "frontend-fo",
+      "summary": "Vendor extension (fox:*, axf:*) has no mapped LayoutSpec construct.",
+      "docs": [
+        "08-xsl-fo-front-end.md"
+      ]
+    },
+    "ARO-CSS-001": {
+      "severity": "warning",
+      "stage": "frontend-css",
+      "summary": "Unsupported CSS property; no LayoutSpec equivalent.",
+      "docs": [
+        "07-css-paged-media-evaluator.md"
+      ]
+    },
+    "ARO-CSS-002": {
+      "severity": "warning",
+      "stage": "frontend-css",
+      "summary": "Unsupported CSS at-rule; no LayoutSpec equivalent.",
+      "docs": [
+        "07-css-paged-media-evaluator.md"
+      ]
+    },
+    "ARO-CSS-003": {
+      "severity": "warning",
+      "stage": "frontend-css",
+      "summary": "Unsupported CSS selector; no content-role selector equivalent.",
+      "docs": [
+        "07-css-paged-media-evaluator.md"
+      ]
+    },
+    "ARO-ENGINE-001": {
+      "severity": "error",
+      "stage": "engine",
+      "summary": "Content overflow: content does not fit its destination region chain.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
+    },
+    "ARO-ENGINE-002": {
+      "severity": "error",
+      "stage": "engine",
+      "summary": "Unfragmentable content is larger than the destination region.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
+    },
+    "ARO-ENGINE-003": {
+      "severity": "warning",
+      "stage": "engine",
+      "summary": "Keep constraint relaxed to make progress.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
+    },
+    "ARO-ENGINE-004": {
+      "severity": "error",
+      "stage": "engine",
+      "summary": "Multi-pass resolution loop reached its limit without converging.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
+    },
+    "ARO-PSM-001": {
+      "severity": "error",
+      "stage": "psm",
+      "summary": "Unresolved length in a laid-out box; PSM geometry must be fully resolved.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
+    },
+    "ARO-PSM-002": {
+      "severity": "error",
+      "stage": "psm",
+      "summary": "Anchor or structure reference points at a missing box id.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
+    },
+    "ARO-PPS-001": {
+      "severity": "error",
+      "stage": "pps",
+      "summary": "PPS op has no lowering for the target renderer.",
+      "docs": [
+        "04-rendering-model.md"
+      ]
+    },
+    "ARO-RENDERER-001": {
+      "severity": "warning",
+      "stage": "renderer",
+      "summary": "Glyph is missing from the referenced font resource.",
+      "docs": [
+        "04-rendering-model.md"
+      ]
+    },
+    "ARO-RENDERER-002": {
+      "severity": "warning",
+      "stage": "renderer",
+      "summary": "Font could not be embedded; a substitute was used.",
+      "docs": [
+        "04-rendering-model.md"
+      ]
+    }
+  }
+}

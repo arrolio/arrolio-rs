@@ -1,0 +1,132 @@
+{
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0",
+  "meta": {
+    "id": "cham-jingyesi",
+    "title": "靜夜思",
+    "lang": "zh-Hant",
+    "direction": "ltr",
+    "genre": "poetry"
+  },
+  "hierarchy": {
+    "levels": [
+      { "name": "部", "toc": true },
+      { "name": "卷", "toc": true },
+      { "name": "篇", "toc": true },
+      { "name": "章" },
+      { "name": "節" },
+      { "name": "段" },
+      { "name": "句" }
+    ]
+  },
+  "body": [
+    {
+      "type": "section",
+      "id": "sec-1",
+      "level": 1,
+      "level_name": "篇",
+      "index": 0,
+      "label": "靜夜思",
+      "title": [{ "type": "text", "text": "靜夜思" }],
+      "blocks": [
+        {
+          "type": "stanza",
+          "id": "stanza-1",
+          "blocks": [
+            {
+              "type": "verse_line",
+              "id": "v-1",
+              "inlines": [{ "type": "text", "text": "床前明月光" }]
+            },
+            {
+              "type": "verse_line",
+              "id": "v-2",
+              "inlines": [{ "type": "text", "text": "疑是地上霜" }]
+            }
+          ]
+        },
+        {
+          "type": "stanza",
+          "id": "stanza-2",
+          "blocks": [
+            {
+              "type": "verse_line",
+              "id": "v-3",
+              "inlines": [{ "type": "text", "text": "舉頭望明月" }]
+            },
+            {
+              "type": "verse_line",
+              "id": "v-4",
+              "inlines": [{ "type": "text", "text": "低頭思故鄉" }]
+            }
+          ]
+        },
+        {
+          "type": "text_block",
+          "id": "tb-1",
+          "inlines": [{ "type": "text", "text": "床前明月光疑是地上霜" }]
+        }
+      ]
+    }
+  ],
+  "annotations": [
+    {
+      "id": "ann-pron-1",
+      "target": { "type": "char_range", "node": "tb-1", "start": 0, "end": 4, "marker_id": 1 },
+      "kind": "pron",
+      "params": { "type": "pinyin", "lang": "cmn" },
+      "payload": "chuáng qián míng yuè"
+    },
+    {
+      "id": "ann-pron-2",
+      "target": { "type": "char_range", "node": "tb-1", "start": 0, "end": 2, "marker_id": 2 },
+      "kind": "pinyin",
+      "payload": "chuáng qián"
+    },
+    {
+      "id": "ann-title-1",
+      "target": { "type": "node_ref", "target": "title" },
+      "kind": "commentary",
+      "headword": "靜夜思",
+      "payload": "樂府詩題。"
+    },
+    {
+      "id": "ann-verse-1",
+      "target": { "type": "verse_range", "line": 1, "char": 0, "end": 2 },
+      "kind": "meaning",
+      "payload": "明月照於床前。"
+    },
+    {
+      "id": "ann-quote-1",
+      "target": { "type": "text_quote", "quote": "明月", "verse_hint": 1 },
+      "kind": "allusion",
+      "payload": "望月思鄉。"
+    }
+  ],
+  "annotation_layers": [
+    {
+      "id": "layer-guo",
+      "title": "郭璞注",
+      "contributor": "contributor-guo",
+      "role": "annotator",
+      "dynasty": "晉",
+      "nature": "commentary"
+    },
+    {
+      "id": "layer-wu",
+      "title": "吳任臣注",
+      "contributor": "contributor-wu",
+      "role": "annotator",
+      "nature": "annotation"
+    }
+  ],
+  "resources": {
+    "assets": {},
+    "registry": {
+      "contributors": {
+        "contributor-guo": { "name": "郭璞" },
+        "contributor-wu": { "name": "吳任臣" }
+      }
+    }
+  }
+}

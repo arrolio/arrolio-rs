@@ -1,0 +1,34 @@
+//! Arrolio model contract: Content → LayoutSpec → PSM → PPS.
+//!
+//! The model is the contract; every syntax (JSON, textual PSM/PPS languages,
+//! XSL-FO, CSS Paged Media, IDML) is a projection into it.
+
+#![forbid(unsafe_code)]
+
+pub mod canonical;
+pub mod common;
+pub mod content;
+pub mod diagnostics;
+pub mod envelope;
+pub mod error;
+pub mod layoutspec;
+pub mod pps;
+pub mod psm;
+pub mod registry;
+
+pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
+pub use content::Content;
+pub use diagnostics::{
+    Diagnostic, DiagnosticCodeEntry, DiagnosticCodeRegistry, DiagnosticSource, DiagnosticStage,
+    DiagnosticsDocument, Severity,
+};
+pub use envelope::{
+    content_schema, diagnostics_schema, layoutspec_schema, pps_schema, psm_schema, schema_version,
+    SchemaEnvelope, CONTENT_SCHEMA, DIAGNOSTICS_SCHEMA, LAYOUTSPEC_SCHEMA, PPS_SCHEMA, PSM_SCHEMA,
+    SCHEMA_VERSION,
+};
+pub use error::{ModelError, Result};
+pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
+pub use pps::PagePresentation;
+pub use psm::LayoutDocument;
+pub use registry::AnnotationKindRegistry;
