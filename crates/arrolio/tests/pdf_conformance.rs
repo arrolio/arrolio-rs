@@ -60,6 +60,7 @@ fn presentation(
             fonts: Some(fonts),
             images: None,
             colours: None,
+            layers: None,
         },
     }
 }

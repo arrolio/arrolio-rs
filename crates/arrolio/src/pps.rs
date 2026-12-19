@@ -59,6 +59,21 @@ pub struct Resources {
     pub images: Option<BTreeMap<String, ImageResource>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colours: Option<BTreeMap<String, String>>,
+    /// Optional content groups (OCG layers) referenced by `begin_layer` ops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layers: Option<BTreeMap<String, LayerResource>>,
+}
+
+/// Optional content group (OCG layer) declared in the page resources.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayerResource {
+    /// Display name of the layer; defaults to the layer id when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether the layer is visible by default; defaults to `true` when
+    /// absent. `Some(false)` puts the OCG in the PDF `/OFF` array.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_visible: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,6 +142,20 @@ pub enum Op {
     EndAnnotation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+    },
+    /// Begin an optional content group (layer) marked-content sequence.
+    BeginLayer {
+        /// Layer id, the key into `resources.layers` when declared.
+        layer: String,
+        /// Op-local display name, used when the layer resource declares none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    /// End the current layer marked-content sequence.
+    EndLayer {
+        /// Layer id echoed from the matching `BeginLayer`, when present.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layer: Option<String>,
     },
 }
 
@@ -208,6 +237,43 @@ pub enum AnnotationTarget {
     Structured(serde_json::Map<String, Value>),
 }
 
+/// Wrap `ops` in a layer: `BeginLayer { layer }` before and
+/// `EndLayer { layer: Some(layer) }` after.
+///
+/// The layer id is the key into `PagePresentation::resources.layers` when a
+/// [`LayerResource`] is declared; without a resource the layer renders with
+/// the id as its display name and is visible by default.
+pub fn wrap_in_layer(mut ops: Vec<Op>, layer: &str) -> Vec<Op> {
+    let mut wrapped = Vec::with_capacity(ops.len() + 2);
+    wrapped.push(Op::BeginLayer {
+        layer: layer.to_string(),
+        name: None,
+    });
+    wrapped.append(&mut ops);
+    wrapped.push(Op::EndLayer {
+        layer: Some(layer.to_string()),
+    });
+    wrapped
+}
+
+/// Resolve a layer's display name: the declared [`LayerResource`] name,
+/// then the op-local name, then the layer id itself.
+pub(crate) fn layer_display_name(
+    resources: &Resources,
+    layer: &str,
+    op_name: Option<&str>,
+) -> String {
+    resources
+        .layers
+        .as_ref()
+        .and_then(|layers| layers.get(layer))
+        .and_then(|resource| resource.name.as_deref())
+        .filter(|name| !name.is_empty())
+        .or_else(|| op_name.filter(|name| !name.is_empty()))
+        .unwrap_or(layer)
+        .to_string()
+}
+
 /// Pure lowering of a PSM document into PPS pages: no measurement, no
 /// line breaking, no layout decisions.
 ///
@@ -263,6 +329,7 @@ pub fn lower_psm_with_diagnostics(
                 .collect(),
         ),
         colours: None,
+        layers: None,
     };
     let mut diagnostics = Vec::new();
     let pages = document

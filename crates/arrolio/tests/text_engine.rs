@@ -512,6 +512,7 @@ fn pdf_reverses_glyphs_and_advances_for_rtl_runs() {
             fonts: Some(fonts),
             images: None,
             colours: None,
+            layers: None,
         },
     };
     let bytes = render_pdf(&page, 100.0, 100.0).expect("renders");

@@ -482,6 +482,7 @@ fn presentation(
             fonts: Some(fonts),
             images: Some(images),
             colours: None,
+            layers: None,
         },
     }
 }

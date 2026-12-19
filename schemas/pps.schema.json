@@ -61,6 +61,26 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "layers": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/layer_resource"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "layer_resource": {
+      "type": "object",
+      "description": "Optional content group (OCG layer) declared in the page resources.",
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "default_visible": {
+          "type": "boolean",
+          "description": "Whether the layer is visible by default; false puts the OCG in the PDF /OFF array."
         }
       },
       "additionalProperties": false
@@ -138,6 +158,12 @@
         },
         {
           "$ref": "#/$defs/end_annotation_op"
+        },
+        {
+          "$ref": "#/$defs/begin_layer_op"
+        },
+        {
+          "$ref": "#/$defs/end_layer_op"
         }
       ]
     },
@@ -359,6 +385,37 @@
           "const": "end_annotation"
         },
         "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "begin_layer_op": {
+      "type": "object",
+      "description": "Begin an optional content group (layer) marked-content sequence.",
+      "required": ["op", "layer"],
+      "properties": {
+        "op": {
+          "const": "begin_layer"
+        },
+        "layer": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        }
+      },
+      "additionalProperties": false
+    },
+    "end_layer_op": {
+      "type": "object",
+      "description": "End the current layer marked-content sequence.",
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "const": "end_layer"
+        },
+        "layer": {
           "$ref": "common.schema.json#/$defs/id"
         }
       },

@@ -5,14 +5,14 @@
 //! canonical and deterministic. Operations are forms named after their
 //! semantic kind: `draw_shape`, `draw_path`, `draw_image`, `glyph_text`,
 //! `begin_marked_content`, `end_marked_content`, `begin_annotation`,
-//! `end_annotation`.
+//! `end_annotation`, `begin_layer`, `end_layer`.
 
 use serde_json::{Map, Value as Json};
 
 use crate::error::Result;
 use crate::pps::{
     AnnotationOpKind, AnnotationTarget, DrawBody, FontResource, GlyphRun, ImageFormat,
-    ImageResource, Op, PagePresentation, PageRef, Resources, ShapeKind,
+    ImageResource, LayerResource, Op, PagePresentation, PageRef, Resources, ShapeKind,
 };
 
 use super::syntax::{self, object_from_fields, Form, Value};
@@ -119,6 +119,7 @@ fn empty_form_to_json(word: &str) -> Result<Json> {
     match word {
         "end_marked_content" => Ok(op_object("end_marked_content", Map::new())),
         "end_annotation" => Ok(op_object("end_annotation", Map::new())),
+        "end_layer" => Ok(op_object("end_layer", Map::new())),
         other => Err(language_error(format!("unknown PPS op `{other}`"))),
     }
 }
@@ -179,6 +180,14 @@ fn form_to_json(form: &Form) -> Result<Json> {
             let fields = object_from_fields(&form.fields, &["id"], &form_to_json)?;
             Ok(op_object("end_annotation", fields))
         }
+        "begin_layer" => {
+            let fields = object_from_fields(&form.fields, &["layer", "name"], &form_to_json)?;
+            Ok(op_object("begin_layer", fields))
+        }
+        "end_layer" => {
+            let fields = object_from_fields(&form.fields, &["layer"], &form_to_json)?;
+            Ok(op_object("end_layer", fields))
+        }
         other => Err(language_error(format!("unknown PPS form `{other}`"))),
     }
 }
@@ -223,7 +232,25 @@ fn resources_value(resources: &Resources) -> Result<Value> {
             .collect();
         fields.push(("colours".to_string(), Value::Map(entries)));
     }
+    if let Some(layers) = &resources.layers {
+        let entries = layers
+            .iter()
+            .map(|(key, layer)| (key.clone(), layer_resource_value(layer)))
+            .collect();
+        fields.push(("layers".to_string(), Value::Map(entries)));
+    }
     Ok(Value::Map(fields))
+}
+
+fn layer_resource_value(layer: &LayerResource) -> Value {
+    let mut fields = Vec::new();
+    if let Some(name) = &layer.name {
+        fields.push(("name".to_string(), Value::Str(name.clone())));
+    }
+    if let Some(default_visible) = layer.default_visible {
+        fields.push(("default_visible".to_string(), Value::Bool(default_visible)));
+    }
+    Value::Map(fields)
 }
 
 fn font_resource_value(font: &FontResource) -> Result<Value> {
@@ -364,6 +391,26 @@ fn op_value(op: &Op) -> Result<Value> {
             }
             Ok(Value::Form(Form {
                 name: "end_annotation".to_string(),
+                fields,
+            }))
+        }
+        Op::BeginLayer { layer, name } => {
+            let mut fields = vec![("layer".to_string(), Value::Str(layer.clone()))];
+            if let Some(name) = name {
+                fields.push(("name".to_string(), Value::Str(name.clone())));
+            }
+            Ok(Value::Form(Form {
+                name: "begin_layer".to_string(),
+                fields,
+            }))
+        }
+        Op::EndLayer { layer } => {
+            let mut fields = Vec::new();
+            if let Some(layer) = layer {
+                fields.push(("layer".to_string(), Value::Str(layer.clone())));
+            }
+            Ok(Value::Form(Form {
+                name: "end_layer".to_string(),
                 fields,
             }))
         }

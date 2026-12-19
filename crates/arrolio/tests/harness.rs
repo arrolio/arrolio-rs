@@ -67,6 +67,7 @@ fn rendered_pdf_text() -> Vec<u8> {
             fonts: Some(fonts),
             images: None,
             colours: None,
+            layers: None,
         },
     };
     render_pdf(&page, 595.28, 841.89).expect("renders fixture PDF")

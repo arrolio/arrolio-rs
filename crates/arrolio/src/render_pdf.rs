@@ -36,6 +36,12 @@
 //!   available) and paints it with `q … cm /Name Do Q`.
 //! * marked content — `/Tag <</MCID n>> BDC` … `EMC` (balanced), with the
 //!   occurrences feeding the document structure tree.
+//! * layers — `BeginLayer`/`EndLayer` become `/OC /MCn BDC` … `EMC`
+//!   (balanced, nested for nested layers); each distinct layer becomes an
+//!   `/Type /OCG` object listed in the catalog `/OCProperties`, and each
+//!   page's resources carry the `/Properties << /MCn n 0 R >>` mapping.
+//!   `LayerResource.default_visible: Some(false)` places the OCG in `/OFF`
+//!   instead of `/ON`.
 //! * link annotations — `BeginAnnotation` with a `rect` and a text/`href`
 //!   target become `/Subtype /Link` annotations on the page.
 //!
@@ -805,6 +811,82 @@ struct LinkAnnotation {
     uri: Vec<u8>,
 }
 
+/// One optional content group (OCG) registered from a `BeginLayer` op, in
+/// document order of first appearance.
+struct LayerEntry {
+    /// PDF resource name (`MC1`, …) used in `/OC /MCn BDC` and the page
+    /// `/Properties` dictionary.
+    resource: String,
+    /// Resolved display name emitted as the OCG `/Name`.
+    name: String,
+    /// Whether the OCG belongs in `/ON` (true) or `/OFF` (false).
+    default_visible: bool,
+}
+
+/// Layer id → PDF resource name registry shared by every page of a document
+/// so each distinct layer becomes one OCG object in first-appearance order.
+struct LayerRegistry {
+    index: BTreeMap<String, String>,
+    layers: Vec<LayerEntry>,
+}
+
+impl LayerRegistry {
+    fn new() -> Self {
+        LayerRegistry {
+            index: BTreeMap::new(),
+            layers: Vec::new(),
+        }
+    }
+
+    fn register(
+        &mut self,
+        layer: &str,
+        op_name: Option<&str>,
+        resources: &crate::pps::Resources,
+    ) -> String {
+        if let Some(resource) = self.index.get(layer) {
+            return resource.clone();
+        }
+        let resource = format!("MC{}", self.layers.len() + 1);
+        let declared = resources
+            .layers
+            .as_ref()
+            .and_then(|layers| layers.get(layer));
+        let name = crate::pps::layer_display_name(resources, layer, op_name);
+        let default_visible = declared
+            .and_then(|layer_resource| layer_resource.default_visible)
+            .unwrap_or(true);
+        self.index.insert(layer.to_string(), resource.clone());
+        self.layers.push(LayerEntry {
+            resource: resource.clone(),
+            name,
+            default_visible,
+        });
+        resource
+    }
+
+    fn entries(&self) -> &[LayerEntry] {
+        &self.layers
+    }
+}
+
+/// Shared per-document registries threaded through every page render.
+struct RenderRegistries {
+    fonts: FontRegistry,
+    images: ImageRegistry,
+    layers: LayerRegistry,
+}
+
+impl RenderRegistries {
+    fn new() -> Self {
+        RenderRegistries {
+            fonts: FontRegistry::new(),
+            images: ImageRegistry::new(),
+            layers: LayerRegistry::new(),
+        }
+    }
+}
+
 /// The rendered content stream and annotations of one page.
 struct RenderedPage {
     width: f64,
@@ -813,6 +895,8 @@ struct RenderedPage {
     annotations: Vec<LinkAnnotation>,
     /// XObject resource names referenced by this page's content stream.
     xobjects: BTreeSet<String>,
+    /// Layer resource names (`MC1`, …) referenced by this page's content.
+    layers: BTreeSet<String>,
 }
 
 struct PaintSpec {
@@ -827,9 +911,11 @@ struct Renderer<'a> {
     content: Vec<u8>,
     fonts: &'a mut FontRegistry,
     images: &'a mut ImageRegistry,
+    layers: &'a mut LayerRegistry,
     embedded: &'a EmbeddedFontSet,
     annotations: Vec<LinkAnnotation>,
     xobjects: BTreeSet<String>,
+    page_layers: BTreeSet<String>,
     diagnostics: &'a mut Vec<Diagnostic>,
     reported_images: BTreeSet<String>,
 }
@@ -840,6 +926,7 @@ impl<'a> Renderer<'a> {
         height: f64,
         fonts: &'a mut FontRegistry,
         images: &'a mut ImageRegistry,
+        layers: &'a mut LayerRegistry,
         embedded: &'a EmbeddedFontSet,
         diagnostics: &'a mut Vec<Diagnostic>,
     ) -> Self {
@@ -849,9 +936,11 @@ impl<'a> Renderer<'a> {
             content: Vec::new(),
             fonts,
             images,
+            layers,
             embedded,
             annotations: Vec::new(),
             xobjects: BTreeSet::new(),
+            page_layers: BTreeSet::new(),
             diagnostics,
             reported_images: BTreeSet::new(),
         }
@@ -877,6 +966,7 @@ impl<'a> Renderer<'a> {
 
     fn render(&mut self) {
         let mut open_marked = 0usize;
+        let mut open_layers = 0usize;
         for op in &self.page.ops {
             match op {
                 Op::Draw { body } => self.draw(body),
@@ -897,9 +987,27 @@ impl<'a> Renderer<'a> {
                     kind, rect, target, ..
                 } => self.begin_annotation(*kind, *rect, target),
                 Op::EndAnnotation { .. } => {}
+                Op::BeginLayer { layer, name } => {
+                    let resource =
+                        self.layers
+                            .register(layer, name.as_deref(), &self.page.resources);
+                    self.page_layers.insert(resource.clone());
+                    self.content
+                        .extend(format!("/OC /{resource} BDC\n").as_bytes());
+                    open_layers += 1;
+                }
+                Op::EndLayer { .. } => {
+                    if open_layers > 0 {
+                        self.content.extend_from_slice(b"EMC\n");
+                        open_layers -= 1;
+                    }
+                }
             }
         }
         for _ in 0..open_marked {
+            self.content.extend_from_slice(b"EMC\n");
+        }
+        for _ in 0..open_layers {
             self.content.extend_from_slice(b"EMC\n");
         }
     }
@@ -1768,8 +1876,7 @@ fn render_page(
     page: &PagePresentation,
     width: f64,
     height: f64,
-    fonts: &mut FontRegistry,
-    images: &mut ImageRegistry,
+    registries: &mut RenderRegistries,
     embedded: &EmbeddedFontSet,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<RenderedPage> {
@@ -1778,7 +1885,15 @@ fn render_page(
             "invalid PDF page size {width} x {height}"
         )));
     }
-    let mut renderer = Renderer::new(page, height, fonts, images, embedded, diagnostics);
+    let mut renderer = Renderer::new(
+        page,
+        height,
+        &mut registries.fonts,
+        &mut registries.images,
+        &mut registries.layers,
+        embedded,
+        diagnostics,
+    );
     renderer.render();
     Ok(RenderedPage {
         width,
@@ -1786,6 +1901,7 @@ fn render_page(
         content: renderer.content,
         annotations: renderer.annotations,
         xobjects: renderer.xobjects,
+        layers: renderer.page_layers,
     })
 }
 

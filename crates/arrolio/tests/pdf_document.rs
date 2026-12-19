@@ -40,6 +40,7 @@ fn presentation(number: u32, ops: Vec<Op>) -> PagePresentation {
             fonts: Some(times_fonts()),
             images: None,
             colours: None,
+            layers: None,
         },
     }
 }

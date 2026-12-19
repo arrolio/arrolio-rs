@@ -504,6 +504,7 @@ fn underline_is_skipped_for_rotated_and_vertical_runs() {
             )])),
             images: None,
             colours: None,
+            layers: None,
         },
     };
     let bytes = render_pdf(&page, 100.0, 100.0).expect("renders without crashing");

@@ -367,6 +367,7 @@ fn sample_presentation(number: u32) -> PagePresentation {
             fonts: Some(fonts),
             images: Some(BTreeMap::new()),
             colours: None,
+            layers: None,
         },
     }
 }
