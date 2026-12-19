@@ -4,6 +4,14 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (font metrics and glyph measurer)
+
+- `arrolio::fontmetrics`: AFM metrics for the 14 PDF standard Type 1
+  fonts (vendored `data/afm`), `AfmMetrics` width/ascender/descender/
+  cap-height/line-height lookups, and `GlyphMeasurer` with the Ruby
+  facade semantics (width_of_string, width_of_run with character/word
+  spacing, 0.5em estimate fallback for unknown fonts).
+
 ### Added — 2026-12-19 (layout.json diff harness)
 
 - `arrolio::diff::diff_json`: structural diff of two JSON documents with

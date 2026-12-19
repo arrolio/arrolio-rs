@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod diff;
 pub mod envelope;
 pub mod error;
+pub mod fontmetrics;
 pub mod geometry;
 pub mod language;
 pub mod layoutspec;
@@ -32,6 +33,7 @@ pub use envelope::{
     SCHEMA_VERSION,
 };
 pub use error::{ModelError, Result};
+pub use fontmetrics::GlyphMeasurer;
 pub use geometry::{length_to_pt, page_size_pt, PageGeometry};
 pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
 pub use pps::{lower_psm, PagePresentation};
