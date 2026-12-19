@@ -4,14 +4,11 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
-### Added — 2026-12-19 (Metanorma presentation adapter)
+### Added — 2026-12-19 (shared XML reader)
 
-- `arrolio::metanorma::to_flowables`: adapts Metanorma presentation XML
-  (document title, nested clause/section headings, paragraphs with inline
-  markup flattened, bullet and ordered lists) to `TextFlowable`s derived
-  from a base `TextStyle`; backed by a shared minimal `arrolio::xml`
-  reader (also used by the XSL-FO front end) with entity decoding,
-  CDATA, comments/declarations, and namespace-prefix handling.
+- `arrolio::xml`: minimal XML reader used by the front ends (elements,
+  attributes, text, comments/declarations, CDATA, namespace prefixes,
+  entity decoding); the XSL-FO front end now uses it.
 
 ### Added — 2026-12-19 (Knuth-Plass paragraph breaker)
 

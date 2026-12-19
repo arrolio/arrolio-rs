@@ -21,7 +21,6 @@ pub mod fontmetrics;
 pub mod geometry;
 pub mod language;
 pub mod layoutspec;
-pub mod metanorma;
 pub mod pps;
 pub mod psm;
 pub mod registry;
