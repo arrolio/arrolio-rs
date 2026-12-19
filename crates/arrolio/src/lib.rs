@@ -72,7 +72,10 @@ pub use geometry::{length_to_pt, page_size_pt, PageGeometry};
 pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
 pub use pps::{lower_psm, lower_psm_with_diagnostics, PagePresentation};
 pub use psm::{validate_psm, LayoutDocument};
-pub use registry::AnnotationKindRegistry;
+pub use registry::{
+    AnnotationKindRegistry, BoxRoleRegistry, HandlerRegistry, LaneKindSpec, LaneRegistry,
+    LayoutHandler, LayoutHandlerRegistry,
+};
 pub use resolver::{
     resolve_layout, ConvergenceRecord, ResolutionOutcome, ResolutionState, DEFAULT_MAX_PASSES,
 };

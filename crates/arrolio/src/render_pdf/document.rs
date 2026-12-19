@@ -460,50 +460,13 @@ fn collect_struct_entries(pages: &[PdfPage<'_>]) -> Vec<StructEntry> {
     entries
 }
 
-/// Map a marked-content tag / PSM role to a standard PDF structure type
-/// (mirroring Ruby `StructureTreeBuilder::STRUCT_TYPES`). Unknown tags fall
-/// back to `P`, matching Ruby's `STRUCT_TYPES.fetch(type, :P)`.
+/// Map a marked-content tag / PSM role to a standard PDF structure type via
+/// the open [`crate::registry::BoxRoleRegistry`] (which owns the table that
+/// mirrors Ruby `StructureTreeBuilder::STRUCT_TYPES`). Unknown tags fall back
+/// to `P`, matching Ruby's `STRUCT_TYPES.fetch(type, :P)`.
 fn structure_type_for(tag: &str) -> String {
-    let trimmed = tag.trim();
-    if trimmed.is_empty() {
-        return "P".to_string();
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    for (role, standard) in STRUCT_TYPES {
-        if lower == *role || lower == standard.to_ascii_lowercase() {
-            return (*standard).to_string();
-        }
-    }
-    "P".to_string()
+    crate::registry::BoxRoleRegistry::builtin().structure_type(tag)
 }
-
-/// Standard PDF structure types from PDF 1.7 Table 10.20 keyed by PSM role.
-const STRUCT_TYPES: &[(&str, &str)] = &[
-    ("document", "Document"),
-    ("part", "Part"),
-    ("section", "Sect"),
-    ("heading", "H"),
-    ("heading1", "H1"),
-    ("heading2", "H2"),
-    ("heading3", "H3"),
-    ("heading4", "H4"),
-    ("heading5", "H5"),
-    ("heading6", "H6"),
-    ("paragraph", "P"),
-    ("text", "P"),
-    ("table", "Table"),
-    ("table_row", "TR"),
-    ("table_header", "TH"),
-    ("table_data", "TD"),
-    ("list", "L"),
-    ("list_item", "LI"),
-    ("figure", "Figure"),
-    ("caption", "Caption"),
-    ("footnote", "Footnote"),
-    ("link", "Link"),
-    ("quote", "BlockQuote"),
-    ("code", "Code"),
-];
 
 /// Build the tagged structure tree: one `/StructElem` per marked-content
 /// occurrence (flat tree, parented to the `/StructTreeRoot`), plus the

@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (open registries: lanes, box roles, layout handlers)
+
+- `arrolio::registry`: `LaneRegistry` with the nine built-in lanes
+  (over, under, inline_after, margin, marks, interlinear, marker,
+  side-line, annotation), specs and annotation-kind → lane resolution;
+  `AnnotationKindRegistry::suggested_lane` and `register`.
+- `BoxRoleRegistry` owning the PSM role → PDF structure type table
+  (previously hard-coded in the PDF renderer) with `register`,
+  `structure_type` and `"P"` fallback; `render_pdf/document.rs`
+  delegates to it.
+- `HandlerRegistry<H>`, `LayoutHandler` and `LayoutHandlerRegistry`
+  (PSM box kinds → handler descriptors) with runtime registration for
+  open/closed extension.
+- 14 tests (`tests/registries.rs` + unit tests); full suite at 506.
+
 ### Added — 2026-12-20 (CharacterGrid propagation and RunDecoration kinds through PSM/PPS/PDF)
 
 - `common::CharacterGrid` helpers (`line_width`, `page_height`,
