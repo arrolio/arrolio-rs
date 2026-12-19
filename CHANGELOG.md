@@ -4,6 +4,17 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (CJK inter-character justification, design #15/#21/#13)
+
+- Engine PSM emission (`to_psm_block`, `to_psm_vertical_block`):
+  justified non-final lines without ASCII spaces distribute positive
+  slack across inter-character gaps (every glyph advance except the
+  last); lines with ASCII spaces keep space-stretch; vertical runs
+  also support word-space stretch; multi-run offsets track accumulated
+  stretch.
+- 11 tests in `tests/cjk_justification.rs`; full suite at 791 passed,
+  1 ignored.
+
 ### Added — 2026-12-20 (vertical text column splitting across pages, design #17)
 
 - `textlayout::vertical`: `VerticalLayout::column_slice` and

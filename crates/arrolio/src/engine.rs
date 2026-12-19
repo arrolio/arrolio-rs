@@ -31,7 +31,9 @@ use crate::textlayout::vertical::{
     collect_column_runs, layout_vertical_with, orientation_for_text_with, tcy_cell_advance,
     vertical_advance, vertical_punctuation_offset, VerticalLayout, VerticalLayoutOptions,
 };
-use crate::textlayout::{cjk, BaselineShift, ParagraphRun, RunDirection};
+use crate::textlayout::{
+    cjk, BaselineShift, Line as LayoutLine, ParagraphRun, PlacedRun, RunDirection,
+};
 
 pub use crate::flowables::Flowable;
 
@@ -1543,6 +1545,87 @@ fn run_measurer_for(run: &ParagraphRun, style: &TextStyle) -> GlyphMeasurer {
     }
 }
 
+/// Number of ASCII space glyphs across a line's placed runs — the word
+/// gaps stretched when a justified line contains spaces.
+fn ascii_space_gaps(placed_runs: &[PlacedRun]) -> f64 {
+    placed_runs
+        .iter()
+        .map(|placed| {
+            placed
+                .run
+                .text
+                .chars()
+                .filter(|character| *character == ' ')
+                .count() as f64
+        })
+        .sum()
+}
+
+/// Number of inter-character gaps on a line: one gap between every pair
+/// of consecutive glyphs across all placed runs, excluding the gap
+/// after the line's final glyph. Empty and single-glyph lines have no
+/// gaps.
+fn inter_character_gaps(placed_runs: &[PlacedRun]) -> f64 {
+    let glyphs: usize = placed_runs
+        .iter()
+        .map(|placed| placed.run.text.chars().count())
+        .sum();
+    glyphs.saturating_sub(1) as f64
+}
+
+/// Justification stretch applied when a laid-out line's PSM advances are
+/// emitted.
+#[derive(Debug, Clone, Copy, Default)]
+struct LineJustification {
+    /// Extra advance added to every ASCII space glyph (word-space
+    /// justification for Latin and mixed text).
+    space_stretch: f64,
+    /// Extra advance added to every inter-character gap (CJK
+    /// inter-character justification, used when the line has no ASCII
+    /// spaces).
+    inter_character_stretch: f64,
+    /// True when the emitted line fills the measure (`line.max_width`).
+    fills_measure: bool,
+}
+
+impl LineJustification {
+    /// Computes the justification stretch for `line` from its measured
+    /// `natural_width` (the sum of unstretched advances) and `space_gaps`
+    /// (the number of ASCII space glyphs on the line).
+    ///
+    /// Justified lines that end a paragraph are not stretched. A line
+    /// with ASCII spaces keeps the word-space stretch behaviour: the
+    /// slack is spread over its spaces. A line without ASCII spaces
+    /// distributes positive slack (an underfull line) uniformly over its
+    /// inter-character gaps; full-width or overfull CJK lines are left
+    /// unstretched.
+    fn for_line(line: &LayoutLine, natural_width: f64, space_gaps: f64) -> Self {
+        if !line.justified() || line.ends_paragraph {
+            return Self::default();
+        }
+        if space_gaps > 0.0 {
+            let stretch = (line.max_width - natural_width) / space_gaps;
+            return Self {
+                space_stretch: if stretch.is_finite() { stretch } else { 0.0 },
+                inter_character_stretch: 0.0,
+                fills_measure: true,
+            };
+        }
+        let gaps = inter_character_gaps(&line.placed_runs);
+        let slack = line.max_width - natural_width;
+        if gaps > 0.0 && slack > 0.0 {
+            let stretch = slack / gaps;
+            Self {
+                space_stretch: 0.0,
+                inter_character_stretch: if stretch.is_finite() { stretch } else { 0.0 },
+                fills_measure: true,
+            }
+        } else {
+            Self::default()
+        }
+    }
+}
+
 pub(crate) fn to_psm_block(
     block: &PlacedTextBlock,
     style: &TextStyle,
@@ -1572,19 +1655,7 @@ pub(crate) fn to_psm_block(
         };
         let line_x = block.x + indent + line.x_offset();
         offset += slot_height;
-        let justified = line.justified() && !line.ends_paragraph;
-        let gaps: f64 = line
-            .placed_runs
-            .iter()
-            .map(|placed| {
-                placed
-                    .run
-                    .text
-                    .chars()
-                    .filter(|character| *character == ' ')
-                    .count() as f64
-            })
-            .sum();
+        let space_gaps = ascii_space_gaps(&line.placed_runs);
         let following_chars = following_run_chars(&line.placed_runs);
         let last_text_run = line
             .placed_runs
@@ -1606,6 +1677,7 @@ pub(crate) fn to_psm_block(
                     size,
                     &run_measurer,
                     0.0,
+                    0.0,
                     next_char,
                     style.text_autospace,
                     line_end,
@@ -1618,14 +1690,12 @@ pub(crate) fn to_psm_block(
         // fallback font, so derive the stretch from the placed runs'
         // measured natural width to guarantee the emitted line fills the
         // measure. For consistent measurements this equals
-        // `Line::justify_stretch`.
-        let stretch = if justified && gaps > 0.0 {
-            (line.max_width - natural_width) / gaps
-        } else {
-            0.0
-        };
-        let stretch = if stretch.is_finite() { stretch } else { 0.0 };
-        let emitted_width = if justified && gaps > 0.0 {
+        // `Line::justify_stretch`; lines without ASCII spaces (CJK)
+        // distribute the slack over their inter-character gaps instead.
+        let justification = LineJustification::for_line(line, natural_width, space_gaps);
+        let stretch = justification.space_stretch;
+        let inter_character_stretch = justification.inter_character_stretch;
+        let emitted_width = if justification.fills_measure {
             line.max_width
         } else {
             line.width
@@ -1647,6 +1717,7 @@ pub(crate) fn to_psm_block(
                 size,
                 &run_measurer,
                 stretch,
+                inter_character_stretch,
                 next_char,
                 style.text_autospace,
                 line_end,
@@ -1663,11 +1734,16 @@ pub(crate) fn to_psm_block(
                 let segment_text: String = chars[segment.start..segment.end].iter().collect();
                 let segment_advances = advances[segment.start..segment.end].to_vec();
                 let offsets = run_offsets(run, placed.x_offset + extra_offset);
+                let mut stretched_chars = segment_text.chars().count() as f64;
+                if line_end && segment.end == chars.len() && stretched_chars > 0.0 {
+                    stretched_chars -= 1.0;
+                }
                 extra_offset += segment_text
                     .chars()
                     .filter(|character| *character == ' ')
                     .count() as f64
-                    * stretch;
+                    * stretch
+                    + stretched_chars * inter_character_stretch;
                 let mut run_style = Style {
                     font: Some(segment.font.clone()),
                     size: Some(Length::Float(size)),
@@ -1860,6 +1936,46 @@ fn to_psm_vertical_block(
             .placed_runs
             .iter()
             .rposition(|placed| !placed.run.text.is_empty());
+        let space_gaps = ascii_space_gaps(&column.line.placed_runs);
+        let natural_width: f64 = column
+            .line
+            .placed_runs
+            .iter()
+            .enumerate()
+            .map(|(run_index, placed)| {
+                let run = &placed.run;
+                let size = run.font_size * run.font_size_scale;
+                let run_measurer = run_measurer_for(run, style);
+                let orientation = run.vertical_orientation.unwrap_or_else(|| {
+                    orientation_for_text_with(
+                        &run.text,
+                        style.text_orientation,
+                        style.combine_upright,
+                    )
+                    .unwrap_or(Orientation::Upright)
+                });
+                let next_char = following_chars.get(run_index).copied().flatten();
+                let line_end = Some(run_index) == last_text_run;
+                formatted_vertical_advances(
+                    run,
+                    &run.text,
+                    orientation,
+                    run.tate_chu_yoko,
+                    size,
+                    &run_measurer,
+                    0.0,
+                    0.0,
+                    next_char,
+                    style.text_autospace,
+                    line_end,
+                )
+                .iter()
+                .sum::<f64>()
+            })
+            .sum();
+        let justification = LineJustification::for_line(&column.line, natural_width, space_gaps);
+        let stretch = justification.space_stretch;
+        let inter_character_stretch = justification.inter_character_stretch;
         let mut items = Vec::new();
         for (run_index, placed) in column.line.placed_runs.iter().enumerate() {
             let run = &placed.run;
@@ -1881,7 +1997,8 @@ fn to_psm_vertical_block(
                 run.tate_chu_yoko,
                 size,
                 &run_measurer,
-                0.0,
+                stretch,
+                inter_character_stretch,
                 next_char,
                 style.text_autospace,
                 line_end,
@@ -2044,8 +2161,10 @@ fn following_run_chars(placed_runs: &[crate::textlayout::PlacedRun]) -> Vec<Opti
 /// closing/full-stop mark before another full-width punctuation mark),
 /// Han–Latin automatic spacing when `text_autospace` is set, and
 /// line-end punctuation compression for the final character of a column.
-/// Character/word spacing and justification stretch mirror
-/// [`formatted_advances`].
+/// Character/word spacing, word-space justification stretch (added to
+/// every ASCII space glyph) and inter-character justification stretch
+/// (added to every glyph except the final glyph of the line when
+/// `line_end` is true for the run) mirror [`formatted_advances`].
 #[allow(clippy::too_many_arguments)]
 fn formatted_vertical_advances(
     run: &ParagraphRun,
@@ -2055,6 +2174,7 @@ fn formatted_vertical_advances(
     size: f64,
     measurer: &GlyphMeasurer,
     justify_stretch: f64,
+    inter_character_stretch: f64,
     next_char: Option<char>,
     text_autospace: bool,
     line_end: bool,
@@ -2097,6 +2217,9 @@ fn formatted_vertical_advances(
             } else if *character == '\u{a0}' {
                 advance += run.word_spacing;
             }
+            if !line_end || index + 1 < chars.len() {
+                advance += inter_character_stretch;
+            }
             advance
         })
         .collect()
@@ -2104,13 +2227,15 @@ fn formatted_vertical_advances(
 
 /// Per-glyph advances in points, including the run's character spacing
 /// (between glyphs, never after the last), word spacing (after every
-/// space glyph), and the justification stretch added to every ASCII
-/// space glyph, mirroring `GlyphMeasurer#width_of_run` and
-/// `Line#justify_stretch`. CJK typographic adjustments are applied per
-/// character: adjacent-mark punctuation compression, Han–Latin automatic
-/// spacing when `text_autospace` is set (including across the boundary
-/// to `next_char`, the first character of the following run), and
-/// line-end punctuation compression when `line_end` is true.
+/// space glyph), the justification stretch added to every ASCII space
+/// glyph, and the inter-character justification stretch added to every
+/// glyph except the final glyph of the line, mirroring
+/// `GlyphMeasurer#width_of_run` and `Line#justify_stretch`. CJK
+/// typographic adjustments are applied per character: adjacent-mark
+/// punctuation compression, Han–Latin automatic spacing when
+/// `text_autospace` is set (including across the boundary to `next_char`,
+/// the first character of the following run), and line-end punctuation
+/// compression when `line_end` is true.
 #[allow(clippy::too_many_arguments)]
 fn formatted_advances(
     run: &ParagraphRun,
@@ -2118,6 +2243,7 @@ fn formatted_advances(
     size: f64,
     measurer: &GlyphMeasurer,
     justify_stretch: f64,
+    inter_character_stretch: f64,
     next_char: Option<char>,
     text_autospace: bool,
     line_end: bool,
@@ -2151,6 +2277,9 @@ fn formatted_advances(
                 advance += run.word_spacing + justify_stretch;
             } else if *character == '\u{a0}' {
                 advance += run.word_spacing;
+            }
+            if !line_end || index + 1 < chars.len() {
+                advance += inter_character_stretch;
             }
             advance
         })
