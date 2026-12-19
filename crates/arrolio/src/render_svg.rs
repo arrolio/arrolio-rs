@@ -1,10 +1,12 @@
 //! PPS → SVG renderer (first Rust slice): one `PagePresentation` becomes an
 //! SVG document in canonical top-left points; draw ops, glyph text runs,
-//! marked content groups and annotation links are emitted in op order.
+//! marked content groups, layer groups and annotation links are emitted in
+//! op order.
 
 use crate::common::Style;
 use crate::pps::{
-    AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op, PagePresentation, ShapeKind,
+    layer_display_name, AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op,
+    PagePresentation, ShapeKind,
 };
 
 pub fn render_svg(page: &PagePresentation, width: f64, height: f64) -> String {
@@ -13,6 +15,7 @@ pub fn render_svg(page: &PagePresentation, width: f64, height: f64) -> String {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n"
     ));
     let mut open_groups = 0usize;
+    let mut open_layers = 0usize;
     for op in &page.ops {
         match op {
             Op::Draw { body } => out.push_str(&draw_body(body, page)),
@@ -65,9 +68,27 @@ pub fn render_svg(page: &PagePresentation, width: f64, height: f64) -> String {
                     open_groups -= 1;
                 }
             }
+            Op::BeginLayer { layer, name } => {
+                let layer_name = layer_display_name(&page.resources, layer, name.as_deref());
+                out.push_str(&format!(
+                    "  <g data-layer=\"{}\" data-layer-name=\"{}\">\n",
+                    escape(layer),
+                    escape(&layer_name)
+                ));
+                open_layers += 1;
+            }
+            Op::EndLayer { .. } => {
+                if open_layers > 0 {
+                    out.push_str("  </g>\n");
+                    open_layers -= 1;
+                }
+            }
         }
     }
     for _ in 0..open_groups {
+        out.push_str("  </g>\n");
+    }
+    for _ in 0..open_layers {
         out.push_str("  </g>\n");
     }
     out.push_str("</svg>\n");

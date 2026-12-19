@@ -36,6 +36,7 @@ fn empty_page(
             fonts: Some(fonts),
             images: None,
             colours: None,
+            layers: None,
         },
     }
 }

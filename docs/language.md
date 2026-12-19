@@ -287,6 +287,7 @@ pps "0.1.0" {
     fonts: {F1: {name: "Times-Roman", subset: true, embedded: true}}
     images: {I1: {format: png, ref: "assets/fig1.png", width: 100, height: 50}}
     colours: {black: "#000000"}
+    layers: {commentary: {name: "Commentary", default_visible: false}}
   }
 }
 ```
@@ -303,6 +304,8 @@ pps "0.1.0" {
 | `end_marked_content` | `{op: "end_marked_content"}` |
 | `begin_annotation { kind: link\|field … }` | `{op: "begin_annotation", …}` |
 | `end_annotation { id: … }` | `{op: "end_annotation", …}` |
+| `begin_layer { layer: … name: … }` | `{op: "begin_layer", …}` |
+| `end_layer { layer: … }` | `{op: "end_layer", …}` |
 
 ## Rust API
 

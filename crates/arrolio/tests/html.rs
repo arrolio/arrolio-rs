@@ -33,6 +33,7 @@ fn page(ops: Vec<Op>) -> PagePresentation {
             fonts: Some(fonts),
             images: Some(BTreeMap::new()),
             colours: None,
+            layers: None,
         },
     }
 }

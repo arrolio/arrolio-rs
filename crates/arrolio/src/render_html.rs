@@ -16,7 +16,8 @@ use crate::content::{
     Block, Content, FigureContent, Inline, List, Table, TableCell, TableRow, Xref, XrefTarget,
 };
 use crate::pps::{
-    AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op, PagePresentation, ShapeKind,
+    layer_display_name, AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op,
+    PagePresentation, ShapeKind,
 };
 use crate::psm::LayoutDocument;
 
@@ -34,6 +35,7 @@ pub fn render_html(page: &PagePresentation, width: f64, height: f64) -> String {
         page.page.number
     ));
     let mut open = 0usize;
+    let mut open_layers = 0usize;
     for op in &page.ops {
         match op {
             Op::Draw { body } => out.push_str(&draw_body(body, page, width, height)),
@@ -81,7 +83,25 @@ pub fn render_html(page: &PagePresentation, width: f64, height: f64) -> String {
                     open -= 1;
                 }
             }
+            Op::BeginLayer { layer, name } => {
+                let layer_name = layer_display_name(&page.resources, layer, name.as_deref());
+                out.push_str(&format!(
+                    "<div data-layer=\"{}\" data-layer-name=\"{}\">\n",
+                    escape(layer),
+                    escape(&layer_name)
+                ));
+                open_layers += 1;
+            }
+            Op::EndLayer { .. } => {
+                if open_layers > 0 {
+                    out.push_str("</div>\n");
+                    open_layers -= 1;
+                }
+            }
         }
+    }
+    for _ in 0..open_layers {
+        out.push_str("</div>\n");
     }
     out.push_str("</div>\n");
     out

@@ -1,7 +1,8 @@
 //! Multi-page PDF document assembly: the `/Pages` tree, shared font
 //! dictionary, tagged structure tree (`/StructTreeRoot` + `/ParentTree`),
-//! `/Outlines` built from recorded headings, `/Info` and the XMP
-//! `/Metadata` stream.
+//! `/Outlines` built from recorded headings, optional content groups
+//! (`/OCProperties` from the layer ops), `/Info` and the XMP `/Metadata`
+//! stream.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,8 +15,7 @@ use crate::pps::PagePresentation;
 
 use super::{
     assemble, prepare_embedded_fonts, render_page, report_unembedded_fonts, EmbeddedFontRecord,
-    FontRegistry, ImageRegistry, LinkAnnotation, PdfConformance, RenderOptions, RenderReport,
-    RenderedPage,
+    LinkAnnotation, PdfConformance, RenderOptions, RenderRegistries, RenderReport, RenderedPage,
 };
 
 const DEFAULT_PRODUCER: &str = "arrolio";
@@ -58,9 +58,10 @@ pub struct DocumentMetadata {
 /// Render a sequence of PPS pages as one multi-page PDF document.
 ///
 /// The catalog references the `/Pages` tree, the structure tree (built from
-/// the `BeginMarkedContent` ops when present), the outline tree (built from
-/// `headings`), and the XMP metadata stream; the trailer references the
-/// `/Info` dictionary.
+/// the `BeginMarkedContent` ops when present), the optional content
+/// configuration (`/OCProperties`, built from the layer ops when present),
+/// the outline tree (built from `headings`), and the XMP metadata stream;
+/// the trailer references the `/Info` dictionary.
 ///
 /// # Errors
 ///
@@ -132,16 +133,14 @@ pub fn render_document_with_options_and_report(
 ) -> Result<RenderReport> {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let embedded = prepare_embedded_fonts(pages, &options.font_paths, &mut diagnostics);
-    let mut fonts = FontRegistry::new();
-    let mut images = ImageRegistry::new();
+    let mut registries = RenderRegistries::new();
     let mut rendered: Vec<RenderedPage> = Vec::with_capacity(pages.len());
     for page in pages {
         rendered.push(render_page(
             page.presentation,
             page.width,
             page.height,
-            &mut fonts,
-            &mut images,
+            &mut registries,
             &embedded,
             &mut diagnostics,
         )?);
@@ -161,7 +160,7 @@ pub fn render_document_with_options_and_report(
     }
 
     let mut font_entries: Vec<(Value, Value)> = Vec::new();
-    for (resource, base) in fonts.entries() {
+    for (resource, base) in registries.fonts.entries() {
         let oid = table.add(Value::Dictionary(vec![
             (name("Type"), name("Font")),
             (name("Subtype"), name("Type1")),
@@ -180,12 +179,31 @@ pub fn render_document_with_options_and_report(
     let font_dictionary = Value::Dictionary(font_entries);
 
     let mut xobject_oids: BTreeMap<String, i64> = BTreeMap::new();
-    for image in images.entries() {
+    for image in registries.images.entries() {
         let oid = table.add(Value::Stream {
             dict: image.dict.clone(),
             bytes: image.bytes.clone(),
         });
         xobject_oids.insert(image.resource.clone(), oid);
+    }
+
+    let mut layer_oids: BTreeMap<String, i64> = BTreeMap::new();
+    let mut ocg_refs: Vec<Value> = Vec::new();
+    let mut layer_on_refs: Vec<Value> = Vec::new();
+    let mut layer_off_refs: Vec<Value> = Vec::new();
+    for entry in registries.layers.entries() {
+        let oid = table.add(Value::Dictionary(vec![
+            (name("Type"), name("OCG")),
+            (name("Name"), pdf_text_string(&entry.name)),
+        ]));
+        layer_oids.insert(entry.resource.clone(), oid);
+        let ocg_ref = reference(oid);
+        ocg_refs.push(ocg_ref.clone());
+        if entry.default_visible {
+            layer_on_refs.push(ocg_ref);
+        } else {
+            layer_off_refs.push(ocg_ref);
+        }
     }
 
     let mut page_annot_refs: Vec<Vec<Value>> = Vec::with_capacity(rendered.len());
@@ -224,7 +242,7 @@ pub fn render_document_with_options_and_report(
         }
         if !page.xobjects.is_empty() {
             let mut xobjects: Vec<(Value, Value)> = Vec::new();
-            for image in images.entries() {
+            for image in registries.images.entries() {
                 if !page.xobjects.contains(&image.resource) {
                     continue;
                 }
@@ -234,6 +252,20 @@ pub fn render_document_with_options_and_report(
             }
             if !xobjects.is_empty() {
                 resource_entries.push((name("XObject"), Value::Dictionary(xobjects)));
+            }
+        }
+        if !page.layers.is_empty() {
+            let mut properties: Vec<(Value, Value)> = Vec::new();
+            for entry in registries.layers.entries() {
+                if !page.layers.contains(&entry.resource) {
+                    continue;
+                }
+                if let Some(oid) = layer_oids.get(&entry.resource) {
+                    properties.push((name(&entry.resource), reference(*oid)));
+                }
+            }
+            if !properties.is_empty() {
+                resource_entries.push((name("Properties"), Value::Dictionary(properties)));
             }
         }
         let resources = Value::Dictionary(resource_entries);
@@ -321,6 +353,22 @@ pub fn render_document_with_options_and_report(
         catalog_entries.push((
             name("OutputIntents"),
             Value::Array(vec![reference(output_intent_oid)]),
+        ));
+    }
+    if !ocg_refs.is_empty() {
+        let mut default_entries = vec![
+            (name("Order"), Value::Array(ocg_refs.clone())),
+            (name("ON"), Value::Array(layer_on_refs)),
+        ];
+        if !layer_off_refs.is_empty() {
+            default_entries.push((name("OFF"), Value::Array(layer_off_refs)));
+        }
+        catalog_entries.push((
+            name("OCProperties"),
+            Value::Dictionary(vec![
+                (name("OCGs"), Value::Array(ocg_refs)),
+                (name("D"), Value::Dictionary(default_entries)),
+            ]),
         ));
     }
     table.put(catalog_oid, Value::Dictionary(catalog_entries));

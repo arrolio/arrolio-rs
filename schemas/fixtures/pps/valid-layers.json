@@ -1,0 +1,25 @@
+{
+  "schema": "arrolio.pps",
+  "schema_version": "0.1.0",
+  "page": { "number": 1, "page_master": "body" },
+  "ops": [
+    { "op": "begin_layer", "layer": "commentary" },
+    {
+      "op": "draw",
+      "body": {
+        "kind": "shape",
+        "shape": "rect",
+        "rect": { "x": 72, "y": 72, "width": 40, "height": 14 }
+      }
+    },
+    { "op": "begin_layer", "layer": "collation", "name": "Collation" },
+    { "op": "end_layer", "layer": "collation" },
+    { "op": "end_layer" }
+  ],
+  "resources": {
+    "layers": {
+      "commentary": { "name": "Commentary" },
+      "collation": { "name": "Collation", "default_visible": false }
+    }
+  }
+}

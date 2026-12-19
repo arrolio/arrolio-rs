@@ -43,6 +43,7 @@ fn page(ops: Vec<Op>) -> PagePresentation {
             fonts: Some(fonts),
             images: Some(images),
             colours: None,
+            layers: None,
         },
     }
 }

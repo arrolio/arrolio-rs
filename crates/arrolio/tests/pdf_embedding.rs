@@ -77,6 +77,7 @@ fn page(
             fonts: Some(fonts),
             images: Some(images),
             colours: None,
+            layers: None,
         },
     }
 }

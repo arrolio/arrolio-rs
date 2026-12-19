@@ -4,6 +4,19 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (eikogram layer/OCG op, design #37)
+
+- PPS: `Op::BeginLayer { layer, name }`, `Op::EndLayer { layer }`,
+  `Resources.layers: BTreeMap<String, LayerResource>` (`name`,
+  `default_visible`) and `wrap_in_layer`; PPS language parse/print and
+  `schemas/pps.schema.json` updated.
+- PDF: `/Type /OCG` objects and catalog `/OCProperties`
+  (`/OCGs`, `/Order`, `/ON`, `/OFF`), page `/Properties` and
+  `/OC /MCn BDC … EMC` wrappers with balanced nesting.
+- SVG and fixed-layout HTML layer groups (`data-layer`,
+  `data-layer-name`).
+- 8 tests in `tests/pps_layers.rs`; full suite at 675 tests.
+
 ### Added — 2026-12-20 (vertical writing slice 3: kinsoku, punctuation compression, Han–Latin spacing, Chinese numerals)
 
 - `textlayout::kinsoku`: `line_start_prohibited`, `line_end_prohibited`,
