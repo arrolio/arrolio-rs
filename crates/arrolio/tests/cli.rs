@@ -135,7 +135,7 @@ const FO_XML: &str = r#"
         Hello <fo:inline>world</fo:inline>.
       </fo:block>
       <fo:block hyphenate="true">Unsupported property here.</fo:block>
-      <fo:table/>
+      <fo:float/>
     </fo:flow>
   </fo:page-sequence>
 </fo:root>
