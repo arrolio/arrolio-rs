@@ -1,6 +1,7 @@
-//! Flowables (text, heading, image, spacer, page break, footnote marker)
-//! and block-margin collapse, mirroring Ruby
-//! `Arrolio::Flowables::*` and `Engine::MarginCollapse`.
+//! Flowables (text, heading, image, spacer, page break, footnote marker,
+//! list, note, group, figure, rotated text, positioned block, two-column
+//! block) and block-margin collapse, mirroring Ruby `Arrolio::Flowables::*`
+//! and `Engine::MarginCollapse`.
 
 use crate::common::{Alignment, Rect};
 use crate::fontmetrics::GlyphMeasurer;
@@ -303,6 +304,20 @@ fn contains_math_operator(text: &str) -> bool {
 pub enum PlacedBox {
     Text(PlacedTextBlock),
     Image(PlacedImage),
+    RotatedText(PlacedRotatedText),
+}
+
+/// A placed rotated-text box in PDF-style (bottom-left) coordinates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedRotatedText {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub text: String,
+    pub angle: f64,
+    pub line_height: f64,
+    pub style: TextStyle,
 }
 
 /// A placed image box in PDF-style (bottom-left) coordinates.
@@ -758,6 +773,1053 @@ impl FootnoteMarkerFlowable {
     }
 }
 
+/// Default marker flavour for a [`ListFlowable`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ListKind {
+    /// Square bullet (`■`).
+    #[default]
+    Bullet,
+    /// Ordered marker (`1.`, `2.`, …).
+    Ordered,
+    /// Any other flavour (bullet `•`).
+    Other,
+}
+
+/// The marker in a list item's marker column.
+#[derive(Debug, Clone, Default)]
+pub enum ListMarker {
+    /// No explicit marker: use [`ListFlowable::default_marker`].
+    #[default]
+    Default,
+    /// Plain string marker; an empty string emits nothing.
+    Text(String),
+    /// A nested flowable rendered in the marker column.
+    Flowable(Box<Flowable>),
+}
+
+impl ListMarker {
+    pub fn text(text: impl Into<String>) -> Self {
+        ListMarker::Text(text.into())
+    }
+
+    pub fn flowable(flowable: impl Into<Flowable>) -> Self {
+        ListMarker::Flowable(Box::new(flowable.into()))
+    }
+}
+
+impl From<&str> for ListMarker {
+    fn from(value: &str) -> Self {
+        ListMarker::Text(value.to_string())
+    }
+}
+
+impl From<String> for ListMarker {
+    fn from(value: String) -> Self {
+        ListMarker::Text(value)
+    }
+}
+
+impl From<Flowable> for ListMarker {
+    fn from(flowable: Flowable) -> Self {
+        ListMarker::Flowable(Box::new(flowable))
+    }
+}
+
+impl From<TextFlowable> for ListMarker {
+    fn from(flowable: TextFlowable) -> Self {
+        ListMarker::Flowable(Box::new(Flowable::Text(flowable)))
+    }
+}
+
+/// One item of a [`ListFlowable`]: a marker and its body flowables.
+#[derive(Debug, Clone)]
+pub struct ListItem {
+    pub marker: ListMarker,
+    pub body: Vec<Flowable>,
+}
+
+impl ListItem {
+    pub fn new(
+        marker: impl Into<ListMarker>,
+        body: impl IntoIterator<Item = impl Into<Flowable>>,
+    ) -> Self {
+        Self {
+            marker: marker.into(),
+            body: body.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// An item with no explicit marker (uses the list's default marker).
+    pub fn default_marker(body: impl IntoIterator<Item = impl Into<Flowable>>) -> Self {
+        Self::new(ListMarker::Default, body)
+    }
+}
+
+impl From<(ListMarker, Vec<Flowable>)> for ListItem {
+    fn from((marker, body): (ListMarker, Vec<Flowable>)) -> Self {
+        Self { marker, body }
+    }
+}
+
+impl From<(&str, Vec<Flowable>)> for ListItem {
+    fn from((marker, body): (&str, Vec<Flowable>)) -> Self {
+        Self {
+            marker: ListMarker::Text(marker.to_string()),
+            body,
+        }
+    }
+}
+
+impl From<(Option<String>, Vec<Flowable>)> for ListItem {
+    fn from((marker, body): (Option<String>, Vec<Flowable>)) -> Self {
+        let marker = match marker {
+            Some(text) => ListMarker::Text(text),
+            None => ListMarker::Default,
+        };
+        Self { marker, body }
+    }
+}
+
+/// Hanging-indent list. Each item has a marker column (fixed width) and a
+/// body column (wraps under body, not marker). Mirrors Ruby
+/// `Flowables::ListFlowable`.
+#[derive(Debug, Clone)]
+pub struct ListFlowable {
+    pub items: Vec<ListItem>,
+    pub kind: ListKind,
+    pub style: TextStyle,
+    pub marker_width: f64,
+    pub body_indent: f64,
+    pub marker_indent: f64,
+    pub item_spacing: f64,
+}
+
+impl ListFlowable {
+    pub fn new(items: impl IntoIterator<Item = impl Into<ListItem>>) -> Self {
+        Self {
+            items: items.into_iter().map(Into::into).collect(),
+            kind: ListKind::Bullet,
+            style: TextStyle::default(),
+            marker_width: 18.0,
+            body_indent: 6.0,
+            marker_indent: 0.0,
+            item_spacing: 0.0,
+        }
+    }
+
+    pub fn ordered(items: impl IntoIterator<Item = impl Into<ListItem>>) -> Self {
+        Self::new(items).with_kind(ListKind::Ordered)
+    }
+
+    pub fn with_kind(mut self, kind: ListKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn with_marker_width(mut self, marker_width: f64) -> Self {
+        self.marker_width = marker_width;
+        self
+    }
+
+    pub fn with_body_indent(mut self, body_indent: f64) -> Self {
+        self.body_indent = body_indent;
+        self
+    }
+
+    pub fn with_marker_indent(mut self, marker_indent: f64) -> Self {
+        self.marker_indent = marker_indent;
+        self
+    }
+
+    pub fn with_item_spacing(mut self, item_spacing: f64) -> Self {
+        self.item_spacing = item_spacing;
+        self
+    }
+
+    pub fn body_width(&self, width: f64) -> f64 {
+        width - self.marker_indent - self.marker_width - self.body_indent
+    }
+
+    pub fn default_marker(&self, index: usize) -> String {
+        match self.kind {
+            ListKind::Ordered => format!("{}.", index + 1),
+            ListKind::Bullet => "\u{25A0}".to_string(),
+            ListKind::Other => "\u{2022}".to_string(),
+        }
+    }
+
+    /// The style of a string marker: the list style at 0.6× font size.
+    pub fn marker_style(&self) -> TextStyle {
+        TextStyle {
+            font_size: self.style.font_size * 0.6,
+            ..self.style.clone()
+        }
+    }
+
+    /// The text flowable emitted for a plain string marker.
+    pub fn marker_flowable(&self, text: impl Into<String>) -> TextFlowable {
+        let style = self.marker_style();
+        TextFlowable::new(
+            vec![ParagraphRun::plain(text.into(), style.font_size)],
+            style,
+        )
+    }
+
+    pub fn height(&self, width: f64) -> f64 {
+        let body_width = self.body_width(width);
+        let body_h: f64 = self
+            .items
+            .iter()
+            .flat_map(|item| item.body.iter())
+            .map(|flowable| flowable.height(body_width))
+            .sum();
+        body_h + self.items.len().saturating_sub(1) as f64 * self.item_spacing
+    }
+
+    /// What must stay with a preceding keep-with-next flowable: the first
+    /// item's body height.
+    pub fn min_keep_height(&self, width: f64) -> f64 {
+        let body_width = self.body_width(width);
+        self.items
+            .first()
+            .map(|item| {
+                item.body
+                    .iter()
+                    .map(|flowable| flowable.height(body_width))
+                    .sum()
+            })
+            .unwrap_or(0.0)
+    }
+
+    pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        let mut boxes = Vec::new();
+        let mut consumed = 0.0;
+        let mut cursor = y;
+        let marker_x = x + self.marker_indent;
+        let body_x = x + self.marker_indent + self.marker_width + self.body_indent;
+        let body_width = self.body_width(width);
+
+        for (idx, item) in self.items.iter().enumerate() {
+            match &item.marker {
+                ListMarker::Default => {
+                    let marker = self.default_marker(idx);
+                    if !marker.is_empty() {
+                        let (marker_boxes, _) =
+                            self.marker_flowable(marker).emit(marker_x, cursor, width);
+                        if let Some(block) = marker_boxes {
+                            boxes.push(PlacedBox::Text(block));
+                        }
+                    }
+                }
+                ListMarker::Text(marker) => {
+                    if !marker.is_empty() {
+                        let (marker_boxes, _) = self
+                            .marker_flowable(marker.clone())
+                            .emit(marker_x, cursor, width);
+                        if let Some(block) = marker_boxes {
+                            boxes.push(PlacedBox::Text(block));
+                        }
+                    }
+                }
+                ListMarker::Flowable(marker) => {
+                    let (marker_boxes, _) = marker.emit(marker_x, cursor, width);
+                    boxes.extend(marker_boxes);
+                }
+            }
+
+            let mut item_h = 0.0;
+            for flowable in &item.body {
+                let fh = flowable.height(body_width);
+                let (body_boxes, _) = flowable.emit(body_x, cursor, body_width);
+                boxes.extend(body_boxes);
+                cursor -= fh;
+                item_h += fh;
+            }
+            if idx + 1 < self.items.len() && self.item_spacing > 0.0 {
+                cursor -= self.item_spacing;
+                item_h += self.item_spacing;
+            }
+            consumed += item_h;
+        }
+        (boxes, consumed)
+    }
+
+    pub fn splittable(&self) -> bool {
+        true
+    }
+
+    pub fn split(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<ListFlowable>, Option<ListFlowable>) {
+        if self.height(width) <= remaining_height {
+            (Some(self.clone()), None)
+        } else {
+            self.do_split(width, remaining_height)
+        }
+    }
+
+    pub fn do_split(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<ListFlowable>, Option<ListFlowable>) {
+        let mut head_items = Vec::new();
+        let mut tail_items = Vec::new();
+        let mut used = 0.0;
+        let body_width = self.body_width(width);
+        for item in &self.items {
+            let item_h: f64 = item
+                .body
+                .iter()
+                .map(|flowable| flowable.height(body_width))
+                .sum();
+            if used + item_h <= remaining_height || head_items.is_empty() {
+                head_items.push(item.clone());
+                used += item_h;
+            } else {
+                tail_items.push(item.clone());
+            }
+        }
+        let head = if head_items.is_empty() {
+            None
+        } else {
+            Some(self.rebuild(head_items))
+        };
+        let tail = if tail_items.is_empty() {
+            None
+        } else {
+            Some(self.rebuild(tail_items))
+        };
+        (head, tail)
+    }
+
+    fn rebuild(&self, items: Vec<ListItem>) -> ListFlowable {
+        ListFlowable {
+            items,
+            kind: self.kind,
+            style: self.style.clone(),
+            marker_width: self.marker_width,
+            body_indent: self.body_indent,
+            marker_indent: self.marker_indent,
+            item_spacing: self.item_spacing,
+        }
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.style.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.style.margin_bottom
+    }
+}
+
+/// Label layout for a [`NoteFlowable`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NoteLabelMode {
+    /// Italic label in the marker column, body wraps on the same line.
+    #[default]
+    Hanging,
+    /// Label on its own line at the column edge, body indented below.
+    Block,
+}
+
+/// Gap between a block note's label line and its body (Ruby
+/// `NoteFlowable::BLOCK_LABEL_GAP`).
+pub const BLOCK_LABEL_GAP: f64 = 6.0;
+
+/// Note / example callout. Mirrors Ruby `Flowables::NoteFlowable`.
+#[derive(Debug, Clone)]
+pub struct NoteFlowable {
+    pub label_mode: NoteLabelMode,
+    pub label_text: String,
+    pub style: TextStyle,
+    pub marker_width: f64,
+    pub body_indent: f64,
+    pub label_style: Option<TextStyle>,
+    body: Vec<Flowable>,
+    hanging_list: Option<ListFlowable>,
+    block_label: Option<TextFlowable>,
+}
+
+impl NoteFlowable {
+    pub const BLOCK_LABEL_GAP: f64 = BLOCK_LABEL_GAP;
+
+    pub fn new(
+        label_text: impl Into<String>,
+        body: impl IntoIterator<Item = impl Into<Flowable>>,
+        style: TextStyle,
+    ) -> Self {
+        let mut note = Self {
+            label_mode: NoteLabelMode::Hanging,
+            label_text: label_text.into(),
+            style,
+            marker_width: 22.0,
+            body_indent: 6.0,
+            label_style: None,
+            body: body.into_iter().map(Into::into).collect(),
+            hanging_list: None,
+            block_label: None,
+        };
+        note.rebuild();
+        note
+    }
+
+    pub fn hanging(
+        label_text: impl Into<String>,
+        body: impl IntoIterator<Item = impl Into<Flowable>>,
+        style: TextStyle,
+    ) -> Self {
+        Self::new(label_text, body, style)
+    }
+
+    pub fn block(
+        label_text: impl Into<String>,
+        body: impl IntoIterator<Item = impl Into<Flowable>>,
+        style: TextStyle,
+    ) -> Self {
+        Self::new(label_text, body, style).with_label_mode(NoteLabelMode::Block)
+    }
+
+    pub fn with_label_mode(mut self, label_mode: NoteLabelMode) -> Self {
+        self.label_mode = label_mode;
+        self.rebuild();
+        self
+    }
+
+    pub fn with_marker_width(mut self, marker_width: f64) -> Self {
+        self.marker_width = marker_width;
+        self.rebuild();
+        self
+    }
+
+    pub fn with_body_indent(mut self, body_indent: f64) -> Self {
+        self.body_indent = body_indent;
+        self.rebuild();
+        self
+    }
+
+    pub fn with_label_style(mut self, label_style: TextStyle) -> Self {
+        self.label_style = Some(label_style);
+        self.rebuild();
+        self
+    }
+
+    pub fn body(&self) -> &[Flowable] {
+        &self.body
+    }
+
+    pub fn hanging_list(&self) -> Option<&ListFlowable> {
+        self.hanging_list.as_ref()
+    }
+
+    pub fn block_label(&self) -> Option<&TextFlowable> {
+        self.block_label.as_ref()
+    }
+
+    pub fn block_indent(&self) -> f64 {
+        self.body_indent
+    }
+
+    fn effective_label_style(&self) -> TextStyle {
+        self.label_style
+            .clone()
+            .unwrap_or_else(|| self.style.clone())
+    }
+
+    fn marker_flowable(&self) -> TextFlowable {
+        let style = self.effective_label_style();
+        TextFlowable::new(
+            vec![ParagraphRun::plain(
+                format!("{} ", self.label_text),
+                style.font_size,
+            )],
+            style,
+        )
+    }
+
+    fn block_label_flowable(&self) -> TextFlowable {
+        let style = self.effective_label_style();
+        TextFlowable::new(
+            vec![ParagraphRun::plain(
+                format!("{}:", self.label_text),
+                style.font_size,
+            )],
+            style,
+        )
+    }
+
+    fn rebuild(&mut self) {
+        self.hanging_list = None;
+        self.block_label = None;
+        match self.label_mode {
+            NoteLabelMode::Hanging => {
+                let marker = self.marker_flowable();
+                let item = ListItem {
+                    marker: ListMarker::Flowable(Box::new(Flowable::Text(marker))),
+                    body: self.body.clone(),
+                };
+                self.hanging_list = Some(ListFlowable {
+                    items: vec![item],
+                    kind: ListKind::Other,
+                    style: self.style.clone(),
+                    marker_width: self.marker_width,
+                    body_indent: self.body_indent,
+                    marker_indent: 0.0,
+                    item_spacing: 0.0,
+                });
+            }
+            NoteLabelMode::Block => {
+                self.block_label = Some(self.block_label_flowable());
+            }
+        }
+    }
+
+    pub fn height(&self, width: f64) -> f64 {
+        match self.label_mode {
+            NoteLabelMode::Hanging => self
+                .hanging_list
+                .as_ref()
+                .map(|list| list.height(width))
+                .unwrap_or(0.0),
+            NoteLabelMode::Block => self.block_height(width),
+        }
+    }
+
+    fn block_height(&self, width: f64) -> f64 {
+        let label_h = self
+            .block_label
+            .as_ref()
+            .map(|label| label.height(width))
+            .unwrap_or(0.0);
+        let body_h: f64 = self
+            .body
+            .iter()
+            .map(|flowable| flowable.height(width - self.body_indent))
+            .sum();
+        label_h + BLOCK_LABEL_GAP + body_h
+    }
+
+    pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        match self.label_mode {
+            NoteLabelMode::Hanging => self
+                .hanging_list
+                .as_ref()
+                .map(|list| list.emit(x, y, width))
+                .unwrap_or((Vec::new(), 0.0)),
+            NoteLabelMode::Block => self.block_emit(x, y, width),
+        }
+    }
+
+    fn block_emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        let mut boxes = Vec::new();
+        let mut consumed = 0.0;
+        let mut cursor = y;
+        if let Some(label) = &self.block_label {
+            let (label_box, label_h) = label.emit(x, cursor, width);
+            if let Some(block) = label_box {
+                boxes.push(PlacedBox::Text(block));
+            }
+            cursor -= label_h + BLOCK_LABEL_GAP;
+            consumed += label_h + BLOCK_LABEL_GAP;
+        }
+        for flowable in &self.body {
+            let (child_boxes, child_h) =
+                flowable.emit(x + self.body_indent, cursor, width - self.body_indent);
+            boxes.extend(child_boxes);
+            cursor -= child_h;
+            consumed += child_h;
+        }
+        (boxes, consumed)
+    }
+
+    /// Notes stay intact across page breaks: if the whole note does not fit,
+    /// it moves to the next page.
+    pub fn splittable(&self) -> bool {
+        false
+    }
+
+    pub fn split(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<NoteFlowable>, Option<NoteFlowable>) {
+        self.do_split(width, remaining_height)
+    }
+
+    pub fn do_split(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<NoteFlowable>, Option<NoteFlowable>) {
+        if self.height(width) <= remaining_height {
+            (Some(self.clone()), None)
+        } else {
+            (None, Some(self.clone()))
+        }
+    }
+
+    pub fn min_keep_height(&self, width: f64) -> f64 {
+        match self.label_mode {
+            NoteLabelMode::Hanging => self
+                .hanging_list
+                .as_ref()
+                .map(|list| list.min_keep_height(width))
+                .unwrap_or(0.0),
+            NoteLabelMode::Block => 0.0,
+        }
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.style.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.style.margin_bottom
+    }
+}
+
+fn emit_parts(parts: &[Flowable], x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+    let mut boxes = Vec::new();
+    let mut consumed = 0.0;
+    let mut cursor = y;
+    for part in parts {
+        let part_h = part.height(width);
+        let (part_boxes, _) = part.emit(x, cursor, width);
+        boxes.extend(part_boxes);
+        cursor -= part_h;
+        consumed += part_h;
+    }
+    (boxes, consumed)
+}
+
+fn split_parts(
+    parts: &[Flowable],
+    width: f64,
+    remaining_height: f64,
+) -> (Vec<Flowable>, Vec<Flowable>) {
+    let mut head = Vec::new();
+    let mut tail = Vec::new();
+    let mut used = 0.0;
+    for part in parts {
+        let part_h = part.height(width);
+        if used + part_h <= remaining_height || head.is_empty() {
+            head.push(part.clone());
+            used += part_h;
+        } else {
+            tail.push(part.clone());
+        }
+    }
+    (head, tail)
+}
+
+/// A keep-together composite: the whole group moves to the next page when
+/// it does not fit the remainder; groups taller than a full page split at
+/// child boundaries. Mirrors Ruby `Flowables::GroupFlowable`.
+#[derive(Debug, Clone)]
+pub struct GroupFlowable {
+    pub parts: Vec<Flowable>,
+    pub style: TextStyle,
+    pub keep_together: bool,
+}
+
+impl GroupFlowable {
+    pub fn new(parts: impl IntoIterator<Item = impl Into<Flowable>>) -> Self {
+        Self {
+            parts: parts.into_iter().map(Into::into).collect(),
+            style: TextStyle::default(),
+            keep_together: true,
+        }
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn with_keep_together(mut self, keep_together: bool) -> Self {
+        self.keep_together = keep_together;
+        self
+    }
+
+    pub fn height(&self, width: f64) -> f64 {
+        self.parts.iter().map(|part| part.height(width)).sum()
+    }
+
+    pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        emit_parts(&self.parts, x, y, width)
+    }
+
+    pub fn splittable(&self) -> bool {
+        true
+    }
+
+    pub fn split(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<GroupFlowable>, Option<GroupFlowable>) {
+        if self.height(width) <= remaining_height {
+            (Some(self.clone()), None)
+        } else {
+            self.do_split(width, remaining_height)
+        }
+    }
+
+    pub fn do_split(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<GroupFlowable>, Option<GroupFlowable>) {
+        let (head, tail) = split_parts(&self.parts, width, remaining_height);
+        let head = Some(self.rebuild(head));
+        let tail = if tail.is_empty() {
+            None
+        } else {
+            Some(self.rebuild(tail))
+        };
+        (head, tail)
+    }
+
+    fn rebuild(&self, parts: Vec<Flowable>) -> GroupFlowable {
+        GroupFlowable {
+            parts,
+            style: self.style.clone(),
+            keep_together: self.keep_together,
+        }
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.style.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.style.margin_bottom
+    }
+}
+
+/// A figure is atomic: the image and its caption never split across a page
+/// boundary (keep-together). Mirrors Ruby `Flowables::FigureFlowable`.
+#[derive(Debug, Clone)]
+pub struct FigureFlowable {
+    pub parts: Vec<Flowable>,
+    pub style: TextStyle,
+    pub keep_together: bool,
+}
+
+impl FigureFlowable {
+    pub fn new(image: impl Into<Flowable>, caption: impl Into<Flowable>) -> Self {
+        Self {
+            parts: vec![image.into(), caption.into()],
+            style: TextStyle::default(),
+            keep_together: true,
+        }
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn image(&self) -> &Flowable {
+        self.parts.first().expect("figure has an image")
+    }
+
+    pub fn caption(&self) -> &Flowable {
+        self.parts.last().expect("figure has a caption")
+    }
+
+    pub fn parts(&self) -> &[Flowable] {
+        &self.parts
+    }
+
+    pub fn height(&self, width: f64) -> f64 {
+        self.parts.iter().map(|part| part.height(width)).sum()
+    }
+
+    pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        emit_parts(&self.parts, x, y, width)
+    }
+
+    pub fn splittable(&self) -> bool {
+        true
+    }
+
+    pub fn split(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<FigureFlowable>, Option<FigureFlowable>) {
+        if self.height(width) <= remaining_height {
+            (Some(self.clone()), None)
+        } else {
+            self.do_split(width, remaining_height)
+        }
+    }
+
+    pub fn do_split(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<FigureFlowable>, Option<FigureFlowable>) {
+        let (head, tail) = split_parts(&self.parts, width, remaining_height);
+        let head = Some(self.rebuild(head));
+        let tail = if tail.is_empty() {
+            None
+        } else {
+            Some(self.rebuild(tail))
+        };
+        (head, tail)
+    }
+
+    fn rebuild(&self, parts: Vec<Flowable>) -> FigureFlowable {
+        FigureFlowable {
+            parts,
+            style: self.style.clone(),
+            keep_together: self.keep_together,
+        }
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.style.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.style.margin_bottom
+    }
+}
+
+/// Text rendered at a fixed rotation around its baseline. Consumes zero
+/// vertical flow space. Mirrors Ruby `Flowables::RotatedText`.
+#[derive(Debug, Clone)]
+pub struct RotatedText {
+    pub text: String,
+    pub angle: f64,
+    pub style: TextStyle,
+}
+
+impl RotatedText {
+    pub fn new(text: impl Into<String>, style: TextStyle) -> Self {
+        Self {
+            text: text.into(),
+            angle: 90.0,
+            style,
+        }
+    }
+
+    pub fn with_angle(mut self, angle: f64) -> Self {
+        self.angle = angle;
+        self
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn line_height(&self) -> f64 {
+        GlyphMeasurer::new(&self.style.font_name)
+            .line_height(self.style.font_size, self.style.line_spacing)
+    }
+
+    pub fn height(&self, _width: f64) -> f64 {
+        self.line_height()
+    }
+
+    pub fn emit(&self, x: f64, y: f64, _width: f64) -> (Vec<PlacedBox>, f64) {
+        let line_h = self.line_height();
+        let measurer = GlyphMeasurer::new(&self.style.font_name);
+        let text_w = measurer.width_of_string(&self.text, self.style.font_size);
+        let placed = PlacedRotatedText {
+            x,
+            y: y - line_h,
+            width: text_w,
+            height: line_h,
+            text: self.text.clone(),
+            angle: self.angle,
+            line_height: line_h,
+            style: self.style.clone(),
+        };
+        (vec![PlacedBox::RotatedText(placed)], 0.0)
+    }
+
+    pub fn splittable(&self) -> bool {
+        false
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.style.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.style.margin_bottom
+    }
+}
+
+/// Absolute-positioned container for fixed page-relative placements.
+/// Consumes zero flow height. Mirrors Ruby `Flowables::PositionedBlock`.
+#[derive(Debug, Clone)]
+pub struct PositionedBlock {
+    pub children: Vec<Flowable>,
+    pub top: f64,
+    pub left: f64,
+    pub width: f64,
+    pub height_value: f64,
+    pub style: TextStyle,
+}
+
+impl PositionedBlock {
+    pub fn new(
+        children: impl IntoIterator<Item = impl Into<Flowable>>,
+        top: f64,
+        left: f64,
+        width: f64,
+        height_value: f64,
+    ) -> Self {
+        Self {
+            children: children.into_iter().map(Into::into).collect(),
+            top,
+            left,
+            width,
+            height_value,
+            style: TextStyle::default(),
+        }
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn height_value(&self) -> f64 {
+        self.height_value
+    }
+
+    pub fn height(&self, _width: f64) -> f64 {
+        0.0
+    }
+
+    pub fn emit(&self, x: f64, y: f64, _region_width: f64) -> (Vec<PlacedBox>, f64) {
+        // Ruby's page-top approximation: page_top = y + |y|.
+        let page_top = y + y.abs();
+        let block_y = page_top - self.top - self.height_value;
+        let block_x = x + self.left;
+        let mut boxes = Vec::new();
+        let mut cursor = block_y + self.height_value;
+        for child in &self.children {
+            let (child_boxes, consumed) = child.emit(block_x, cursor, self.width);
+            boxes.extend(child_boxes);
+            cursor -= consumed;
+        }
+        (boxes, 0.0)
+    }
+
+    pub fn splittable(&self) -> bool {
+        false
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.style.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.style.margin_bottom
+    }
+}
+
+/// Two flowable columns side by side. Mirrors Ruby
+/// `Flowables::TwoColumnBlock`.
+#[derive(Debug, Clone)]
+pub struct TwoColumnBlock {
+    pub left_flowables: Vec<Flowable>,
+    pub right_flowables: Vec<Flowable>,
+    pub left_ratio: f64,
+    pub style: TextStyle,
+}
+
+impl TwoColumnBlock {
+    pub fn new(
+        left_flowables: impl IntoIterator<Item = impl Into<Flowable>>,
+        right_flowables: impl IntoIterator<Item = impl Into<Flowable>>,
+    ) -> Self {
+        Self {
+            left_flowables: left_flowables.into_iter().map(Into::into).collect(),
+            right_flowables: right_flowables.into_iter().map(Into::into).collect(),
+            left_ratio: 0.5,
+            style: TextStyle::default(),
+        }
+    }
+
+    pub fn with_left_ratio(mut self, left_ratio: f64) -> Self {
+        self.left_ratio = left_ratio;
+        self
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn height(&self, width: f64) -> f64 {
+        let left_w = width * self.left_ratio;
+        let right_w = width * (1.0 - self.left_ratio);
+        let left_h: f64 = self
+            .left_flowables
+            .iter()
+            .map(|flowable| flowable.height(left_w))
+            .sum();
+        let right_h: f64 = self
+            .right_flowables
+            .iter()
+            .map(|flowable| flowable.height(right_w))
+            .sum();
+        left_h.max(right_h)
+    }
+
+    pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        let left_w = width * self.left_ratio;
+        let right_w = width * (1.0 - self.left_ratio);
+        let right_x = x + left_w;
+        let mut boxes = Vec::new();
+
+        let mut left_cursor = y;
+        for flowable in &self.left_flowables {
+            let (fboxes, consumed) = flowable.emit(x, left_cursor, left_w);
+            boxes.extend(fboxes);
+            left_cursor -= consumed;
+        }
+
+        let mut right_cursor = y;
+        for flowable in &self.right_flowables {
+            let (fboxes, consumed) = flowable.emit(right_x, right_cursor, right_w);
+            boxes.extend(fboxes);
+            right_cursor -= consumed;
+        }
+
+        let consumed = (y - left_cursor).max(y - right_cursor);
+        (boxes, consumed)
+    }
+
+    pub fn splittable(&self) -> bool {
+        false
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.style.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.style.margin_bottom
+    }
+}
+
 /// A heterogeneous flowable for the mixed-flowable paged engine.
 #[derive(Debug, Clone)]
 pub enum Flowable {
@@ -767,6 +1829,13 @@ pub enum Flowable {
     Spacer(Spacer),
     PageBreak(PageBreak),
     FootnoteMarker(FootnoteMarkerFlowable),
+    List(ListFlowable),
+    Note(NoteFlowable),
+    Group(GroupFlowable),
+    Figure(FigureFlowable),
+    RotatedText(RotatedText),
+    PositionedBlock(PositionedBlock),
+    TwoColumnBlock(TwoColumnBlock),
 }
 
 impl Flowable {
@@ -778,6 +1847,13 @@ impl Flowable {
             Flowable::Spacer(spacer) => spacer.height(width),
             Flowable::PageBreak(_) => 0.0,
             Flowable::FootnoteMarker(marker) => marker.height(width),
+            Flowable::List(list) => list.height(width),
+            Flowable::Note(note) => note.height(width),
+            Flowable::Group(group) => group.height(width),
+            Flowable::Figure(figure) => figure.height(width),
+            Flowable::RotatedText(rotated) => rotated.height(width),
+            Flowable::PositionedBlock(positioned) => positioned.height(width),
+            Flowable::TwoColumnBlock(block) => block.height(width),
         }
     }
 
@@ -789,6 +1865,13 @@ impl Flowable {
             Flowable::Spacer(spacer) => spacer.space_before(),
             Flowable::PageBreak(_) => 0.0,
             Flowable::FootnoteMarker(marker) => marker.space_before(),
+            Flowable::List(list) => list.space_before(),
+            Flowable::Note(note) => note.space_before(),
+            Flowable::Group(group) => group.space_before(),
+            Flowable::Figure(figure) => figure.space_before(),
+            Flowable::RotatedText(rotated) => rotated.space_before(),
+            Flowable::PositionedBlock(positioned) => positioned.space_before(),
+            Flowable::TwoColumnBlock(block) => block.space_before(),
         }
     }
 
@@ -800,6 +1883,13 @@ impl Flowable {
             Flowable::Spacer(spacer) => spacer.space_after(),
             Flowable::PageBreak(_) => 0.0,
             Flowable::FootnoteMarker(marker) => marker.space_after(),
+            Flowable::List(list) => list.space_after(),
+            Flowable::Note(note) => note.space_after(),
+            Flowable::Group(group) => group.space_after(),
+            Flowable::Figure(figure) => figure.space_after(),
+            Flowable::RotatedText(rotated) => rotated.space_after(),
+            Flowable::PositionedBlock(positioned) => positioned.space_after(),
+            Flowable::TwoColumnBlock(block) => block.space_after(),
         }
     }
 
@@ -815,6 +1905,47 @@ impl Flowable {
             Flowable::Spacer(spacer) => spacer.splittable(),
             Flowable::PageBreak(page_break) => page_break.splittable(),
             Flowable::FootnoteMarker(marker) => marker.splittable(),
+            Flowable::List(list) => list.splittable(),
+            Flowable::Note(note) => note.splittable(),
+            Flowable::Group(group) => group.splittable(),
+            Flowable::Figure(figure) => figure.splittable(),
+            Flowable::RotatedText(rotated) => rotated.splittable(),
+            Flowable::PositionedBlock(positioned) => positioned.splittable(),
+            Flowable::TwoColumnBlock(block) => block.splittable(),
+        }
+    }
+
+    /// Keep-together: move the whole flowable to the next page when it does
+    /// not fit the remainder but does fit a full page.
+    pub fn keep_together(&self) -> bool {
+        match self {
+            Flowable::Group(group) => group.keep_together,
+            Flowable::Figure(figure) => figure.keep_together,
+            _ => false,
+        }
+    }
+
+    pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        match self {
+            Flowable::Text(flowable) => {
+                let (block, consumed) = flowable.emit(x, y, width);
+                (block.map(PlacedBox::Text).into_iter().collect(), consumed)
+            }
+            Flowable::Heading(heading) => {
+                let (block, consumed) = heading.emit(x, y, width);
+                (block.map(PlacedBox::Text).into_iter().collect(), consumed)
+            }
+            Flowable::Image(image) => image.emit(x, y, width),
+            Flowable::Spacer(spacer) => spacer.emit(x, y, width),
+            Flowable::PageBreak(page_break) => page_break.emit(x, y, width),
+            Flowable::FootnoteMarker(marker) => marker.emit(x, y, width),
+            Flowable::List(list) => list.emit(x, y, width),
+            Flowable::Note(note) => note.emit(x, y, width),
+            Flowable::Group(group) => group.emit(x, y, width),
+            Flowable::Figure(figure) => figure.emit(x, y, width),
+            Flowable::RotatedText(rotated) => rotated.emit(x, y, width),
+            Flowable::PositionedBlock(positioned) => positioned.emit(x, y, width),
+            Flowable::TwoColumnBlock(block) => block.emit(x, y, width),
         }
     }
 
@@ -832,9 +1963,28 @@ impl Flowable {
                 let (head, tail) = spacer.split(width, remaining_height);
                 (head.map(Flowable::Spacer), tail.map(Flowable::Spacer))
             }
-            Flowable::Image(_) | Flowable::PageBreak(_) | Flowable::FootnoteMarker(_) => {
-                (Some(self.clone()), None)
+            Flowable::List(list) => {
+                let (head, tail) = list.split(width, remaining_height);
+                (head.map(Flowable::List), tail.map(Flowable::List))
             }
+            Flowable::Note(note) => {
+                let (head, tail) = note.split(width, remaining_height);
+                (head.map(Flowable::Note), tail.map(Flowable::Note))
+            }
+            Flowable::Group(group) => {
+                let (head, tail) = group.split(width, remaining_height);
+                (head.map(Flowable::Group), tail.map(Flowable::Group))
+            }
+            Flowable::Figure(figure) => {
+                let (head, tail) = figure.split(width, remaining_height);
+                (head.map(Flowable::Figure), tail.map(Flowable::Figure))
+            }
+            Flowable::Image(_)
+            | Flowable::PageBreak(_)
+            | Flowable::FootnoteMarker(_)
+            | Flowable::RotatedText(_)
+            | Flowable::PositionedBlock(_)
+            | Flowable::TwoColumnBlock(_) => (Some(self.clone()), None),
         }
     }
 }
@@ -872,5 +2022,47 @@ impl From<PageBreak> for Flowable {
 impl From<FootnoteMarkerFlowable> for Flowable {
     fn from(flowable: FootnoteMarkerFlowable) -> Self {
         Flowable::FootnoteMarker(flowable)
+    }
+}
+
+impl From<ListFlowable> for Flowable {
+    fn from(flowable: ListFlowable) -> Self {
+        Flowable::List(flowable)
+    }
+}
+
+impl From<NoteFlowable> for Flowable {
+    fn from(flowable: NoteFlowable) -> Self {
+        Flowable::Note(flowable)
+    }
+}
+
+impl From<GroupFlowable> for Flowable {
+    fn from(flowable: GroupFlowable) -> Self {
+        Flowable::Group(flowable)
+    }
+}
+
+impl From<FigureFlowable> for Flowable {
+    fn from(flowable: FigureFlowable) -> Self {
+        Flowable::Figure(flowable)
+    }
+}
+
+impl From<RotatedText> for Flowable {
+    fn from(flowable: RotatedText) -> Self {
+        Flowable::RotatedText(flowable)
+    }
+}
+
+impl From<PositionedBlock> for Flowable {
+    fn from(flowable: PositionedBlock) -> Self {
+        Flowable::PositionedBlock(flowable)
+    }
+}
+
+impl From<TwoColumnBlock> for Flowable {
+    fn from(flowable: TwoColumnBlock) -> Self {
+        Flowable::TwoColumnBlock(flowable)
     }
 }

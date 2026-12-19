@@ -4,6 +4,19 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (composite flowables and rotated/positioned layout)
+
+- `arrolio::flowables` gains `ListFlowable`/`ListItem`/`ListMarker`/`ListKind`,
+  `NoteFlowable` (hanging and block label modes), `GroupFlowable`,
+  `FigureFlowable`, `RotatedText`, `PositionedBlock` and `TwoColumnBlock`,
+  with the matching `Flowable` enum variants and `Flowable::emit`.
+- `arrolio::engine::layout_flowables` renders composite children through the
+  shared PSM path (markers, body blocks, images, anchors), keeps figures
+  together on the next page, splits lists/groups at item/child boundaries,
+  emits rotated-text PSM blocks (`Orientation::Rotated` with `rotation`
+  style), positioned-block children at fixed coordinates, and two-column
+  columns side by side.
+
 ### Added — 2026-12-19 (mixed-flowable paged engine)
 
 - `arrolio::flowables` gains `Spacer`, `PageBreak`, `HeadingFlowable`,
