@@ -55,7 +55,11 @@ let canonical = arrolio::canonical_json(&psm)?;
 ```
 
 The PSM and PPS models also have human-readable textual languages
-(`arrolio::language`, documented in [docs/language.md](docs/language.md)):
+(`arrolio::language`, documented in [docs/language.md](docs/language.md)).
+The syntax is defined by the PARG grammar
+`crates/arrolio/grammars/arrolio-model.parg` and parsed through its sealed
+artifact (`crates/arrolio/grammars/artifacts/arrolio-model.json`) with
+`parsanol::PargArtifact`:
 
 ```rust
 use arrolio::language::{parse_psm, print_psm};
