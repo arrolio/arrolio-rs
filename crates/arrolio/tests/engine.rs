@@ -1,4 +1,4 @@
-use arrolio::common::{Alignment, Length};
+use arrolio::common::{Alignment, Length, WritingMode};
 use arrolio::engine::layout_text;
 use arrolio::flowables::{LineBreak, TextFlowable, TextStyle};
 use arrolio::language::{parse_psm, print_psm};
@@ -41,6 +41,7 @@ fn style() -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break: LineBreak::Greedy,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

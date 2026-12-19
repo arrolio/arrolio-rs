@@ -1,4 +1,4 @@
-use arrolio::common::{Alignment, Direction, Length};
+use arrolio::common::{Alignment, Direction, Length, WritingMode};
 use arrolio::cross_reference::{CrossReferenceRegistry, Entry as CrossReferenceEntry};
 use arrolio::engine::{layout_flowables, layout_flowables_with_context, Flowable};
 use arrolio::flow_context::{FlowContext, HeadingEntry};
@@ -46,6 +46,7 @@ fn style() -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break: LineBreak::Greedy,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

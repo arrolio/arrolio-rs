@@ -1,4 +1,4 @@
-use arrolio::common::{Alignment, Direction, Length, PathOp};
+use arrolio::common::{Alignment, Direction, Length, PathOp, WritingMode};
 use arrolio::engine::{layout_flowables, Flowable};
 use arrolio::flowables::{LineBreak, PlacedBox, PlacedRect, PlacedTextBlock, Spacer, TextStyle};
 use arrolio::layoutspec::{Margins, PageMaster, PageSize, PageSizeName};
@@ -32,6 +32,7 @@ fn style() -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break: LineBreak::Greedy,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

@@ -1,4 +1,4 @@
-use arrolio::common::Alignment;
+use arrolio::common::{Alignment, WritingMode};
 use arrolio::flowables::{margin_overlap, LineBreak, TextFlowable, TextStyle, MATH_LINE_FACTOR};
 use arrolio::textlayout::ParagraphRun;
 
@@ -24,6 +24,7 @@ fn style() -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break: LineBreak::Greedy,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

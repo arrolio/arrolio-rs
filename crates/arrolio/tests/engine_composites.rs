@@ -1,4 +1,4 @@
-use arrolio::common::{Alignment, Direction};
+use arrolio::common::{Alignment, Direction, WritingMode};
 use arrolio::engine::{layout_flowables, Flowable};
 use arrolio::flowables::{
     FigureFlowable, GroupFlowable, ImageFlowable, LineBreak, ListFlowable, ListItem, ListKind,
@@ -46,6 +46,7 @@ fn style() -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break: LineBreak::Greedy,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

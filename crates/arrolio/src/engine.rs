@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::common::{
     Alignment, CharacterGrid, DecorationKind, ImageRef, Length, PathCommand, PathOp, Point, Rect,
-    Size, Style,
+    Size, Style, WritingMode,
 };
 use crate::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
@@ -27,6 +27,7 @@ use crate::psm::{
     Region, Run, RunDecoration, RunDecorationKind, Stream, StructChild, StructNamespace,
     StructNode, TextBlock, TextDirection, TextRun,
 };
+use crate::textlayout::vertical::{layout_vertical, orientation_for_text, VerticalLayout};
 use crate::textlayout::{BaselineShift, ParagraphRun, RunDirection};
 
 pub use crate::flowables::Flowable;
@@ -384,6 +385,10 @@ struct PagedState {
     page_number: u32,
     page_top: f64,
     body: Rect,
+    /// Usable body region for flow on the current page. It starts as
+    /// `body` and shrinks horizontally as vertical text blocks claim a
+    /// strip along their block axis; a fresh page restores it.
+    flow_body: Rect,
     page_height: f64,
     sequence: SequenceState,
     character_grid: Option<CharacterGrid>,
@@ -402,6 +407,7 @@ impl PagedState {
             page_number: 1,
             page_top,
             body,
+            flow_body: body,
             page_height,
             sequence,
             character_grid,
@@ -415,6 +421,7 @@ impl PagedState {
         self.sequence.apply(&mut next);
         let previous = std::mem::replace(&mut self.current, next);
         self.pages.push(previous);
+        self.flow_body = self.body;
     }
 
     /// Switches the active page sequence: opens a new page when the
@@ -448,11 +455,11 @@ impl PagedState {
         if !flowable.keep_together() {
             return;
         }
-        let natural = flowable.height(self.body.width);
-        let remaining = self.current.remaining(self.body.y);
-        if natural > remaining + 1e-9 && natural <= self.body.height + 1e-9 {
+        let natural = flowable.height(self.flow_body.width);
+        let remaining = self.current.remaining(self.flow_body.y);
+        if natural > remaining + 1e-9 && natural <= self.flow_body.height + 1e-9 {
             self.open_page();
-        } else if natural > self.body.height + 1e-9 && flowable.splittable() {
+        } else if natural > self.flow_body.height + 1e-9 && flowable.splittable() {
             // The keep-together constraint cannot be honoured: no page can
             // hold the whole flowable, so the engine relaxes it and splits.
             let page = self.current.number;
@@ -488,11 +495,11 @@ impl PagedState {
         if !flowable.keep_with_next() || next_flowables.is_empty() {
             return;
         }
-        let width = self.body.width;
+        let width = self.flow_body.width;
         let mut chain_h = flowable.height(width);
-        let remaining = self.current.remaining(self.body.y);
+        let remaining = self.current.remaining(self.flow_body.y);
         if chain_h > remaining + 1e-9 {
-            if chain_h > self.body.height + 1e-9 {
+            if chain_h > self.flow_body.height + 1e-9 {
                 self.record_keep_relaxed(flowable, "keep-with-next");
             }
             return;
@@ -504,7 +511,7 @@ impl PagedState {
                 next_flowable.min_keep_height(width)
             };
             if chain_h > remaining + 1e-9 {
-                if chain_h > self.body.height + 1e-9 {
+                if chain_h > self.flow_body.height + 1e-9 {
                     // No page can hold the whole chain: the constraint is
                     // relaxed. Moving to another fresh page cannot help.
                     self.record_keep_relaxed(flowable, "keep-with-next");
@@ -553,9 +560,16 @@ impl PagedState {
     /// produced no head, so an oversized chunk overflows instead of
     /// looping.
     fn place(&mut self, flowable: &Flowable, moved_page: bool) {
-        let width = self.body.width;
+        if self.flow_body.width <= 1e-9 && !self.current.fresh {
+            self.open_page();
+        }
+        if let Some(text) = vertical_text(flowable) {
+            self.place_vertical(flowable, text);
+            return;
+        }
+        let width = self.flow_body.width;
         let natural = flowable.height(width);
-        let remaining = self.current.remaining(self.body.y);
+        let remaining = self.current.remaining(self.flow_body.y);
 
         if natural <= remaining + 1e-9 {
             self.emit_checked(flowable, "ARO-ENGINE-001");
@@ -592,14 +606,41 @@ impl PagedState {
         self.place(flowable, true);
     }
 
+    /// Places a vertical-writing text flowable. Its columns occupy the
+    /// block's horizontal extent at the active body's right edge
+    /// (`tb_rl`) or left edge (`tb_lr`) and the full body height; the
+    /// usable body width shrinks by the columns' extent for subsequent
+    /// flow on the page. A vertical block never splits: when the flow
+    /// cursor has already moved below the body top it starts on a fresh
+    /// page.
+    fn place_vertical(&mut self, flowable: &Flowable, text: &TextFlowable) {
+        if self.current.remaining(self.flow_body.y) + 1e-9 < self.flow_body.height {
+            self.open_page();
+        }
+        let layout = vertical_layout_for(text, self.flow_body.height);
+        let consumed_width = layout.width;
+        self.emit_checked(flowable, "ARO-ENGINE-001");
+        let remaining = (self.flow_body.width - consumed_width).max(0.0);
+        match text.style.writing_mode {
+            WritingMode::TbLr => {
+                self.flow_body.x += self.flow_body.width - remaining;
+                self.flow_body.width = remaining;
+            }
+            _ => self.flow_body.width = remaining,
+        }
+    }
+
     /// Emits `flowable` on the current page and records a diagnostic when
     /// the emitted boxes extend past the body region bottom.
     fn emit_checked(&mut self, flowable: &Flowable, code: &str) {
         let start = self.current.items.len();
-        emit_into(&mut self.current, flowable, &self.body, self.page_height);
-        let Some(overflow) =
-            emitted_overflow(&self.current.items[start..], &self.body, self.page_height)
-        else {
+        let body = self.flow_body;
+        emit_into(&mut self.current, flowable, &body, self.page_height);
+        let Some(overflow) = emitted_overflow(
+            &self.current.items[start..],
+            &self.flow_body,
+            self.page_height,
+        ) else {
             return;
         };
         let page = self.current.number;
@@ -634,6 +675,34 @@ impl PagedState {
             extra,
         );
     }
+}
+
+/// The text flowable when `flowable` uses a vertical writing mode
+/// (`tb_rl` / `tb_lr`).
+fn vertical_text(flowable: &Flowable) -> Option<&TextFlowable> {
+    match flowable {
+        Flowable::Text(text) if text.style.writing_mode.vertical() => Some(text),
+        Flowable::Heading(heading) if heading.style().writing_mode.vertical() => {
+            Some(heading.text())
+        }
+        _ => None,
+    }
+}
+
+/// Lays a vertical text flowable out into columns whose inline length is
+/// bounded by `column_length` (the body region height).
+fn vertical_layout_for(text: &TextFlowable, column_length: f64) -> VerticalLayout {
+    let style = &text.style;
+    let measurer = GlyphMeasurer::new(&style.font_name);
+    layout_vertical(
+        &text.runs,
+        &measurer,
+        style.writing_mode,
+        column_length,
+        style.line_height(&measurer),
+        style.align,
+        style.line_break,
+    )
 }
 
 fn flowable_kind(flowable: &Flowable) -> &'static str {
@@ -702,6 +771,15 @@ fn emitted_overflow(items: &[PageItem], body: &Rect, page_height: f64) -> Option
     }
 }
 
+/// Layout context threaded through the emit path: the active body region
+/// (PDF bottom-left coordinates) supplies the vertical column length and
+/// horizontal edges, and the page height maps to PSM coordinates.
+#[derive(Debug, Clone, Copy)]
+struct EmitContext<'a> {
+    body: &'a Rect,
+    page_height: f64,
+}
+
 fn emit_into(page: &mut PageBuilder, flowable: &Flowable, body: &Rect, page_height: f64) {
     let overlap = if page.fresh {
         0.0
@@ -709,7 +787,8 @@ fn emit_into(page: &mut PageBuilder, flowable: &Flowable, body: &Rect, page_heig
         margin_overlap(page.previous_space_after, flowable.space_before())
     };
     let y = page.cursor + overlap;
-    let consumed = emit_at(page, flowable, body.x, y, body.width, page_height);
+    let context = EmitContext { body, page_height };
+    let consumed = emit_at(page, flowable, body.x, y, body.width, context);
     page.cursor -= consumed - overlap;
     page.previous_space_after = flowable.space_after();
     page.fresh = false;
@@ -725,25 +804,25 @@ fn emit_at(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     match flowable {
-        Flowable::Text(text) => emit_text(page, text, x, y, width, page_height),
-        Flowable::Heading(heading) => emit_text(page, heading.text(), x, y, width, page_height),
-        Flowable::Image(image) => emit_image(page, image, x, y, width, page_height),
+        Flowable::Text(text) => emit_text(page, text, x, y, width, context),
+        Flowable::Heading(heading) => emit_text(page, heading.text(), x, y, width, context),
+        Flowable::Image(image) => emit_image(page, image, x, y, width, context),
         Flowable::Spacer(spacer) => spacer.emit(x, y, width).1,
         Flowable::PageBreak(page_break) => page_break.emit(x, y, width).1,
         Flowable::PageSequence(sequence) => sequence.emit(x, y, width).1,
         Flowable::FootnoteMarker(marker) => marker.emit(x, y, width).1,
-        Flowable::List(list) => emit_list(page, list, x, y, width, page_height),
-        Flowable::Note(note) => emit_note(page, note, x, y, width, page_height),
-        Flowable::Group(group) => emit_group(page, &group.parts, x, y, width, page_height),
-        Flowable::Figure(figure) => emit_group(page, figure.parts(), x, y, width, page_height),
-        Flowable::RotatedText(rotated) => emit_rotated(page, rotated, x, y, page_height),
-        Flowable::PositionedBlock(block) => emit_positioned(page, block, x, y, page_height),
-        Flowable::TwoColumnBlock(block) => emit_two_column(page, block, x, y, width, page_height),
-        Flowable::Table(table) => emit_table(page, table, x, y, width, page_height),
-        Flowable::TocLine(line) => emit_toc_line(page, line, x, y, width, page_height),
+        Flowable::List(list) => emit_list(page, list, x, y, width, context),
+        Flowable::Note(note) => emit_note(page, note, x, y, width, context),
+        Flowable::Group(group) => emit_group(page, &group.parts, x, y, width, context),
+        Flowable::Figure(figure) => emit_group(page, figure.parts(), x, y, width, context),
+        Flowable::RotatedText(rotated) => emit_rotated(page, rotated, x, y, context),
+        Flowable::PositionedBlock(block) => emit_positioned(page, block, x, y, context),
+        Flowable::TwoColumnBlock(block) => emit_two_column(page, block, x, y, width, context),
+        Flowable::Table(table) => emit_table(page, table, x, y, width, context),
+        Flowable::TocLine(line) => emit_toc_line(page, line, x, y, width, context),
     }
 }
 
@@ -753,13 +832,89 @@ fn emit_text(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
+    if flowable.style.writing_mode.vertical() {
+        return emit_vertical_text(page, flowable, x, y, width, context);
+    }
     let (block, consumed) = flowable.emit(x, y, width);
     if let Some(block) = block {
-        emit_placed_text(page, &block, &flowable.style, page_height);
+        emit_placed_text(page, &block, &flowable.style, context.page_height);
     }
     consumed
+}
+
+/// Emits a vertical-writing text flowable as a PSM [`TextBlock`] whose
+/// lines are columns: `tb_rl` columns progress from the region's right
+/// edge leftwards and `tb_lr` from the left edge rightwards. The block
+/// spans the full body height and consumes no vertical flow cursor (its
+/// flow extent is along the horizontal block axis).
+fn emit_vertical_text(
+    page: &mut PageBuilder,
+    flowable: &TextFlowable,
+    x: f64,
+    y: f64,
+    width: f64,
+    context: EmitContext<'_>,
+) -> f64 {
+    let layout = vertical_layout_for(flowable, context.body.height);
+    if layout.columns.is_empty() {
+        return 0.0;
+    }
+    if layout.width > width + 1e-6 {
+        report_vertical_overflow(page, layout.width - width);
+    }
+    let style = &flowable.style;
+    let block_x = match style.writing_mode {
+        WritingMode::TbLr => x,
+        _ => x + width - layout.width,
+    };
+    let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+    let (text_block, anchor) = to_psm_vertical_block(
+        &layout,
+        style,
+        &box_id,
+        block_x,
+        y,
+        flowable.anchor_id.as_deref(),
+        page.number,
+        context.page_height,
+        page.character_grid,
+    );
+    page.items.push(PageItem::Text(text_block));
+    if let Some(anchor) = anchor {
+        page.anchors.push(anchor);
+    }
+    0.0
+}
+
+/// Records `ARO-ENGINE-001` when a vertical text block's columns extend
+/// past the available body width.
+fn report_vertical_overflow(page: &mut PageBuilder, overflow: f64) {
+    let mut extra = serde_json::Map::new();
+    extra.insert(
+        "flowable".to_string(),
+        serde_json::Value::String("text".to_string()),
+    );
+    extra.insert(
+        "region".to_string(),
+        serde_json::Value::String("body".to_string()),
+    );
+    extra.insert(
+        "overflow_pt".to_string(),
+        serde_json::Value::from((overflow * 1000.0).round() / 1000.0),
+    );
+    push_diagnostic(
+        &mut page.diagnostics,
+        "ARO-ENGINE-001",
+        Severity::Error,
+        DiagnosticStage::Engine,
+        Some(page.number),
+        format!(
+            "content overflow: vertical text does not fit the destination region (overflow {overflow:.2}pt)"
+        ),
+        extra,
+    );
 }
 
 fn emit_placed_text(
@@ -789,12 +944,12 @@ fn emit_toc_line(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     let (boxes, consumed) = line.emit(x, y, width);
     for box_ in boxes {
         if let PlacedBox::Text(block) = box_ {
-            emit_placed_text(page, &block, &line.style, page_height);
+            emit_placed_text(page, &block, &line.style, context.page_height);
         }
     }
     consumed
@@ -806,7 +961,7 @@ fn emit_image(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     let (boxes, consumed) = image.emit(x, y, width);
     for box_ in boxes {
@@ -814,7 +969,7 @@ fn emit_image(
             let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
             let rect = Rect {
                 x: placed.x,
-                y: page_height - (placed.y + placed.height),
+                y: context.page_height - (placed.y + placed.height),
                 width: placed.width,
                 height: placed.height,
             };
@@ -841,7 +996,7 @@ fn emit_list(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     let mut consumed = 0.0;
     let mut cursor = y;
@@ -855,24 +1010,24 @@ fn emit_list(
                 let marker = list.default_marker(idx);
                 if !marker.is_empty() {
                     let marker_flowable = list.marker_flowable(marker);
-                    emit_text(page, &marker_flowable, marker_x, cursor, width, page_height);
+                    emit_text(page, &marker_flowable, marker_x, cursor, width, context);
                 }
             }
             ListMarker::Text(marker) => {
                 if !marker.is_empty() {
                     let marker_flowable = list.marker_flowable(marker.clone());
-                    emit_text(page, &marker_flowable, marker_x, cursor, width, page_height);
+                    emit_text(page, &marker_flowable, marker_x, cursor, width, context);
                 }
             }
             ListMarker::Flowable(marker) => {
-                emit_at(page, marker, marker_x, cursor, width, page_height);
+                emit_at(page, marker, marker_x, cursor, width, context);
             }
         }
 
         let mut item_h = 0.0;
         for flowable in &item.body {
             let fh = flowable.height(body_width);
-            emit_at(page, flowable, body_x, cursor, body_width, page_height);
+            emit_at(page, flowable, body_x, cursor, body_width, context);
             cursor -= fh;
             item_h += fh;
         }
@@ -891,31 +1046,24 @@ fn emit_note(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     match note.label_mode {
         NoteLabelMode::Hanging => match note.hanging_list() {
-            Some(list) => emit_list(page, list, x, y, width, page_height),
+            Some(list) => emit_list(page, list, x, y, width, context),
             None => 0.0,
         },
         NoteLabelMode::Block => {
             let mut consumed = 0.0;
             let mut cursor = y;
             if let Some(label) = note.block_label() {
-                let label_h = emit_text(page, label, x, cursor, width, page_height);
+                let label_h = emit_text(page, label, x, cursor, width, context);
                 cursor -= label_h + BLOCK_LABEL_GAP;
                 consumed += label_h + BLOCK_LABEL_GAP;
             }
             let indent = note.block_indent();
             for flowable in note.body() {
-                let fh = emit_at(
-                    page,
-                    flowable,
-                    x + indent,
-                    cursor,
-                    width - indent,
-                    page_height,
-                );
+                let fh = emit_at(page, flowable, x + indent, cursor, width - indent, context);
                 cursor -= fh;
                 consumed += fh;
             }
@@ -930,13 +1078,13 @@ fn emit_group(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     let mut consumed = 0.0;
     let mut cursor = y;
     for part in parts {
         let part_h = part.height(width);
-        emit_at(page, part, x, cursor, width, page_height);
+        emit_at(page, part, x, cursor, width, context);
         cursor -= part_h;
         consumed += part_h;
     }
@@ -948,7 +1096,7 @@ fn emit_positioned(
     block: &crate::flowables::PositionedBlock,
     x: f64,
     y: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     let page_top = y + y.abs();
     let block_y = page_top - block.top - block.height_value;
@@ -958,7 +1106,7 @@ fn emit_positioned(
     // document can expose a `float` stream fragment for it.
     let start = page.items.len() as u32;
     for child in &block.children {
-        let consumed = emit_at(page, child, block_x, cursor, block.width, page_height);
+        let consumed = emit_at(page, child, block_x, cursor, block.width, context);
         cursor -= consumed;
     }
     let end = page.items.len() as u32;
@@ -974,19 +1122,19 @@ fn emit_two_column(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     let left_w = width * block.left_ratio;
     let right_w = width * (1.0 - block.left_ratio);
     let right_x = x + left_w;
     let mut left_cursor = y;
     for flowable in &block.left_flowables {
-        let consumed = emit_at(page, flowable, x, left_cursor, left_w, page_height);
+        let consumed = emit_at(page, flowable, x, left_cursor, left_w, context);
         left_cursor -= consumed;
     }
     let mut right_cursor = y;
     for flowable in &block.right_flowables {
-        let consumed = emit_at(page, flowable, right_x, right_cursor, right_w, page_height);
+        let consumed = emit_at(page, flowable, right_x, right_cursor, right_w, context);
         right_cursor -= consumed;
     }
     (y - left_cursor).max(y - right_cursor)
@@ -998,7 +1146,7 @@ fn emit_table(
     x: f64,
     y: f64,
     width: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     let (boxes, consumed) = table.emit(x, y, width);
     for box_ in boxes {
@@ -1010,7 +1158,7 @@ fn emit_table(
                     &table.style,
                     &box_id,
                     page.number,
-                    page_height,
+                    context.page_height,
                     page.character_grid,
                 );
                 page.items.push(PageItem::Text(text_block));
@@ -1022,7 +1170,7 @@ fn emit_table(
                 page.items.push(PageItem::Path(to_psm_rect_path(
                     &rect,
                     &box_id,
-                    page_height,
+                    context.page_height,
                 )));
             }
             PlacedBox::Image(_) => {
@@ -1139,13 +1287,14 @@ fn emit_rotated(
     rotated: &crate::flowables::RotatedText,
     x: f64,
     y: f64,
-    page_height: f64,
+    context: EmitContext<'_>,
 ) -> f64 {
     let (boxes, consumed) = rotated.emit(x, y, 0.0);
     for box_ in boxes {
         if let PlacedBox::RotatedText(placed) = box_ {
             let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
-            let block = to_psm_rotated_block(&placed, &box_id, page_height, page.character_grid);
+            let block =
+                to_psm_rotated_block(&placed, &box_id, context.page_height, page.character_grid);
             page.items.push(PageItem::Text(block));
         }
     }
@@ -1303,6 +1452,131 @@ pub(crate) fn to_psm_block(
         id: Some(format!("anchor-{box_id}")),
         source: AnchorSource {
             node: node.clone(),
+            offset_range: [0, text_length as u32],
+        },
+        page: page_number,
+        box_id: box_id.to_string(),
+        glyph_range: Some([0, text_length as u32]),
+        kind: AnchorKind::Structure,
+    });
+    (text_block, anchor)
+}
+
+/// Projects a vertical text layout into a PSM [`TextBlock`]: each column
+/// becomes a PSM `Line` whose baseline sits at the column's top edge
+/// (canonical top-left coordinates), with `size` covering the column
+/// advance (`width`) by the column length (`height`). Runs carry
+/// `direction: Ttb` and their UAX #50 orientation; rotated runs are
+/// anchored at the bottom of their inline span so the renderer's rotated
+/// frame draws them inside the column, and are shifted right by the
+/// ascender so the glyph ink stays within the column box.
+#[allow(clippy::too_many_arguments)]
+fn to_psm_vertical_block(
+    layout: &VerticalLayout,
+    style: &TextStyle,
+    box_id: &str,
+    block_x: f64,
+    flow_top: f64,
+    anchor_id: Option<&str>,
+    page_number: u32,
+    page_height: f64,
+    character_grid: Option<CharacterGrid>,
+) -> (TextBlock, Option<Anchor>) {
+    let top_y = page_height - flow_top;
+    let measurer = GlyphMeasurer::new(&style.font_name);
+    let ascender = measurer.ascender(style.font_size);
+    let mut lines = Vec::new();
+    let mut text_length = 0usize;
+    for (column_index, column) in layout.columns.iter().enumerate() {
+        let column_x = block_x + column.x;
+        let inline_offset = column.line.x_offset();
+        let mut items = Vec::new();
+        for (run_index, placed) in column.line.placed_runs.iter().enumerate() {
+            let run = &placed.run;
+            let font = run.font.clone().unwrap_or_else(|| style.font_name.clone());
+            let size = run.font_size * run.font_size_scale;
+            let run_measurer = GlyphMeasurer::new(&font);
+            let text = run.text.clone();
+            text_length += text.chars().count();
+            let advances = formatted_advances(run, &text, size, &run_measurer, 0.0);
+            let run_advance: f64 = advances.iter().sum();
+            let orientation = orientation_for_text(&text).unwrap_or(Orientation::Upright);
+            let mut offset_x = 0.0;
+            let mut offset_y = inline_offset + placed.x_offset;
+            if orientation == Orientation::Rotated {
+                offset_x += ascender;
+                offset_y += run_advance;
+            }
+            let offsets = (offset_x != 0.0 || offset_y != 0.0).then(|| {
+                vec![Point {
+                    x: offset_x,
+                    y: offset_y,
+                }]
+            });
+            let decorations = paragraph_run_decorations(run);
+            let mut run_style = Style {
+                font: Some(font.clone()),
+                size: Some(Length::Float(size)),
+                align: Some(style.align),
+                color: run.fill_color.clone(),
+                decoration: single_decoration_kind(&decorations),
+                ..Style::default()
+            };
+            if let Some(href) = run.href.as_deref().filter(|href| !href.is_empty()) {
+                run_style.extra.insert(
+                    "href".to_string(),
+                    serde_json::Value::String(href.to_string()),
+                );
+            }
+            items.push(Run::TextRun(TextRun {
+                id: format!("{box_id}-c{column_index}-r{run_index}"),
+                font,
+                size,
+                text: Some(text),
+                glyphs: None,
+                advances: Some(advances),
+                offsets,
+                direction: TextDirection::Ttb,
+                orientation,
+                style: Some(run_style),
+                decorations: (!decorations.is_empty()).then_some(decorations),
+            }));
+        }
+        lines.push(Line {
+            kind: LineKind::Line,
+            id: format!("{box_id}-l{column_index}"),
+            baseline: Point {
+                x: column_x,
+                y: top_y,
+            },
+            size: Size {
+                width: column.width,
+                height: layout.height,
+            },
+            items,
+            align: Some(column.line.align),
+        });
+    }
+    let rect = Rect {
+        x: block_x,
+        y: top_y,
+        width: layout.width,
+        height: layout.height,
+    };
+    let mut block_style = style_from_text_style(style);
+    block_style.writing_mode = Some(style.writing_mode);
+    let text_block = TextBlock {
+        id: box_id.to_string(),
+        role: None,
+        rect,
+        lines,
+        style: Some(block_style),
+        character_grid,
+    };
+    let anchor = anchor_id.map(|node| Anchor {
+        id: Some(format!("anchor-{box_id}")),
+        source: AnchorSource {
+            node: node.to_string(),
             offset_range: [0, text_length as u32],
         },
         page: page_number,

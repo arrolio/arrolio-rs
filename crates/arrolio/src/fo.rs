@@ -344,6 +344,9 @@ impl FoStyle {
         if let Some(align) = self.align {
             style.align = align;
         }
+        if let Some(mode) = self.writing_mode {
+            style.writing_mode = mode;
+        }
         style.margin_top = self
             .space_before
             .resolved()

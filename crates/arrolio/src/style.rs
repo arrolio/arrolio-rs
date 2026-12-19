@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
+use crate::common::WritingMode;
 use crate::error::{ModelError, Result};
 
 /// A YAML-shaped scalar style attribute. Ruby symbols are represented as
@@ -270,6 +271,10 @@ pub struct Definition {
     /// Side line — 專名號 / 書名號 (`side_line: under | over | left |
     /// right | ...`), or `true` for the horizontal default `under`.
     pub side_line: Option<String>,
+    /// Writing mode (`writing_mode` / `writing-mode`): `lr_tb`, `rl_tb`,
+    /// `tb_rl`, `tb_lr` or the CSS spellings `horizontal-tb`,
+    /// `vertical-rl`, `vertical-lr`.
+    pub writing_mode: Option<WritingMode>,
     pub text_transform: Option<StyleValue>,
 }
 
@@ -306,6 +311,7 @@ impl Default for Definition {
             emphasis_dot: false,
             wavy: false,
             side_line: None,
+            writing_mode: None,
             text_transform: None,
         }
     }
@@ -322,7 +328,12 @@ impl Definition {
     pub fn from_map(attrs: &BTreeMap<String, StyleValue>) -> Self {
         let mut merged: BTreeMap<String, StyleValue> = default_map();
         for (key, value) in attrs {
-            merged.insert(key.clone(), value.clone());
+            let normalized = if key == "writing-mode" {
+                "writing_mode"
+            } else {
+                key.as_str()
+            };
+            merged.insert(normalized.to_string(), value.clone());
         }
         let get = |key: &str| merged.get(key).cloned().unwrap_or(StyleValue::Null);
         let float = |key: &str| float_value(&get(key));
@@ -365,6 +376,7 @@ impl Definition {
             emphasis_dot: flag("emphasis_dot"),
             wavy: flag("wavy"),
             side_line: side_line_value(&get("side_line")),
+            writing_mode: writing_mode_value(&get("writing_mode")),
             text_transform: optional("text_transform"),
         }
     }
@@ -485,10 +497,28 @@ impl Definition {
             },
         );
         map.insert(
+            "writing_mode".to_string(),
+            match self.writing_mode {
+                Some(mode) => StyleValue::Str(mode.as_str().to_string()),
+                None => StyleValue::Null,
+            },
+        );
+        map.insert(
             "text_transform".to_string(),
             self.text_transform.clone().unwrap_or(StyleValue::Null),
         );
         map
+    }
+}
+
+/// Normalizes the `writing_mode` style attribute (`writing_mode` or
+/// `writing-mode`): recognised mode names map to [`WritingMode`]; unknown
+/// or blank values yield `None`.
+fn writing_mode_value(value: &StyleValue) -> Option<WritingMode> {
+    match value {
+        StyleValue::Null => None,
+        StyleValue::Str(text) => WritingMode::from_name(text),
+        other => WritingMode::from_name(&string_value(other)),
     }
 }
 
@@ -565,7 +595,12 @@ impl Registry {
         let mut merged: BTreeMap<String, StyleValue> = BTreeMap::new();
         for attrs in chain.iter().rev() {
             for (key, value) in attrs.iter() {
-                merged.insert(key.clone(), value.clone());
+                let normalized = if key == "writing-mode" {
+                    "writing_mode"
+                } else {
+                    key.as_str()
+                };
+                merged.insert(normalized.to_string(), value.clone());
             }
         }
         merged.remove("parent");
