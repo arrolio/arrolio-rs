@@ -32,6 +32,16 @@ pub enum LineBreak {
     KnuthPlass,
 }
 
+impl LineBreak {
+    /// Parses a Ruby-style `line_break` name (`:greedy`, `:knuth_plass`).
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "knuth_plass" | "knuth-plass" => LineBreak::KnuthPlass,
+            _ => LineBreak::Greedy,
+        }
+    }
+}
+
 /// Overlap subtracted from the incoming flowable's consumption:
 /// `min(previous space_after, current space_before)`.
 pub fn margin_overlap(previous_space_after: f64, current_space_before: f64) -> f64 {
@@ -71,6 +81,29 @@ impl Default for TextStyle {
             page_break_before: false,
             page_break_after: false,
             line_break: LineBreak::Greedy,
+        }
+    }
+}
+
+impl From<&crate::style::Definition> for TextStyle {
+    /// Projects a Ruby `Style::Definition` onto the flowable style
+    /// surface. Alignment and line-break names are parsed; negative
+    /// widows clamp to zero.
+    fn from(definition: &crate::style::Definition) -> Self {
+        Self {
+            font_name: definition.font_name.clone(),
+            font_size: definition.font_size,
+            line_spacing: definition.line_spacing,
+            align: Alignment::from_name(&definition.align).unwrap_or(Alignment::Left),
+            margin_top: definition.margin_top,
+            margin_bottom: definition.margin_bottom,
+            margin_left: definition.margin_left,
+            widows: u32::try_from(definition.widows.max(0)).unwrap_or(u32::MAX),
+            keep_together: definition.keep_together,
+            keep_with_next: definition.keep_with_next,
+            page_break_before: definition.page_break_before,
+            page_break_after: definition.page_break_after,
+            line_break: LineBreak::from_name(&definition.line_break),
         }
     }
 }
@@ -740,6 +773,7 @@ pub struct ImageFlowable {
     pub natural_height: f64,
     pub display_width: Option<f64>,
     pub alt: Option<String>,
+    pub style: TextStyle,
 }
 
 impl ImageFlowable {
@@ -750,6 +784,7 @@ impl ImageFlowable {
             natural_height,
             display_width: None,
             alt: None,
+            style: TextStyle::default(),
         }
     }
 
@@ -760,6 +795,11 @@ impl ImageFlowable {
 
     pub fn with_alt(mut self, alt: impl Into<String>) -> Self {
         self.alt = Some(alt.into());
+        self
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
         self
     }
 
@@ -800,11 +840,11 @@ impl ImageFlowable {
     }
 
     pub fn space_before(&self) -> f64 {
-        0.0
+        self.style.margin_top
     }
 
     pub fn space_after(&self) -> f64 {
-        0.0
+        self.style.margin_bottom
     }
 }
 
@@ -2143,7 +2183,8 @@ impl Flowable {
             Flowable::TwoColumnBlock(block) => block.style.page_break_after,
             Flowable::Table(table) => table.style.page_break_after,
             Flowable::TocLine(line) => line.style.page_break_after,
-            Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageSequence(_) => false,
+            Flowable::Image(image) => image.style.page_break_after,
+            Flowable::Spacer(_) | Flowable::PageSequence(_) => false,
         }
     }
 
@@ -2161,7 +2202,8 @@ impl Flowable {
             Flowable::TwoColumnBlock(block) => block.style.page_break_before,
             Flowable::Table(table) => table.style.page_break_before,
             Flowable::TocLine(line) => line.style.page_break_before,
-            Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
+            Flowable::Image(image) => image.style.page_break_before,
+            Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
             Flowable::PageSequence(_) => false,
         }
     }
@@ -2203,10 +2245,8 @@ impl Flowable {
             Flowable::TwoColumnBlock(block) => block.style.keep_together,
             Flowable::Table(table) => table.style.keep_together,
             Flowable::TocLine(line) => line.style.keep_together,
-            Flowable::Image(_)
-            | Flowable::Spacer(_)
-            | Flowable::PageBreak(_)
-            | Flowable::PageSequence(_) => false,
+            Flowable::Image(image) => image.style.keep_together,
+            Flowable::Spacer(_) | Flowable::PageBreak(_) | Flowable::PageSequence(_) => false,
         }
     }
 
@@ -2225,10 +2265,8 @@ impl Flowable {
             Flowable::TwoColumnBlock(block) => block.style.keep_with_next,
             Flowable::Table(table) => table.style.keep_with_next,
             Flowable::TocLine(line) => line.style.keep_with_next,
-            Flowable::Image(_)
-            | Flowable::Spacer(_)
-            | Flowable::PageBreak(_)
-            | Flowable::PageSequence(_) => false,
+            Flowable::Image(image) => image.style.keep_with_next,
+            Flowable::Spacer(_) | Flowable::PageBreak(_) | Flowable::PageSequence(_) => false,
         }
     }
 

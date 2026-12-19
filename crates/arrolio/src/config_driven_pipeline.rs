@@ -1,0 +1,517 @@
+//! Config-driven flavor pipeline mirroring Ruby
+//! `Arrolio::ConfigDrivenPipeline`: load a flavor directory
+//! (`manifest.yml`, `layout_spec.yml`, `adapter_rules.yml`,
+//! `flow_rules.yml`), run the generic adapter and flow builder, lay out
+//! through the paged engine, populate the ToC on the preface page, lower
+//! PSM → PPS and render PDF bytes.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use crate::asset_resolver::AssetResolver;
+use crate::common::{Alignment, BoxEdges, Direction, Length, Size, Style};
+use crate::content_model::Metadata;
+use crate::engine::layout_flowables_with_context;
+use crate::error::{ModelError, Result};
+use crate::flavor::Manifest;
+use crate::flow_context::FlowContext;
+use crate::flowables::{PlacedBox, TextStyle};
+use crate::generic_adapter::GenericAdapter;
+use crate::generic_flow_builder::{FlowRules, GenericFlowBuilder};
+use crate::layout_spec::{self, LayoutSpec};
+use crate::layoutspec::{
+    Collision, Flow, LaneKind, LaneOrientation, Margins as SpecMargins, PageMaster, PageSize,
+    RegionSide, RegionSpec,
+};
+use crate::pps::lower_psm;
+use crate::psm::{
+    BoxItem, BoxRef, DocumentInfo, LayoutDocument, StructChild, StructNamespace, StructNode,
+};
+use crate::render_pdf::{render_document, DocumentMetadata, PdfPage};
+use crate::style;
+use crate::toc_builder;
+
+/// Loaded flavor configuration and pipeline options.
+#[derive(Debug, Clone)]
+pub struct ConfigDrivenPipeline {
+    pub flavor_dir: PathBuf,
+    pub layout_spec: LayoutSpec,
+    pub adapter_rules: Value,
+    pub flow_rules: Value,
+    pub manifest: Option<Manifest>,
+    pub input_path: Option<String>,
+    pub extra_image_dirs: Vec<String>,
+    pub logo_path: Option<String>,
+    pub strict: bool,
+}
+
+impl ConfigDrivenPipeline {
+    /// Loads the flavor directory: manifest (optional — a missing or invalid
+    /// manifest is ignored like Ruby's rescued `FlavorError`), layout spec
+    /// (relative `font_paths` resolved against the flavor directory), adapter
+    /// rules and flow rules.
+    pub fn new(flavor_dir: impl AsRef<Path>) -> Result<Self> {
+        let flavor_dir = absolute_path(flavor_dir.as_ref())?;
+        let manifest = Manifest::load(&flavor_dir).ok();
+        let layout_spec = load_layout_spec(&flavor_dir)?;
+        let adapter_rules = load_yaml_file(&flavor_dir, "adapter_rules.yml")?;
+        let flow_rules = load_yaml_file(&flavor_dir, "flow_rules.yml")?;
+        Ok(Self {
+            flavor_dir,
+            layout_spec,
+            adapter_rules,
+            flow_rules,
+            manifest,
+            input_path: None,
+            extra_image_dirs: Vec::new(),
+            logo_path: None,
+            strict: false,
+        })
+    }
+
+    pub fn with_input_path(mut self, input_path: impl Into<String>) -> Self {
+        self.input_path = Some(input_path.into());
+        self
+    }
+
+    pub fn with_extra_image_dirs<I, S>(mut self, dirs: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.extra_image_dirs = dirs.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn with_logo_path(mut self, logo_path: impl Into<String>) -> Self {
+        self.logo_path = Some(logo_path.into());
+        self
+    }
+
+    pub fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
+        self
+    }
+
+    /// Runs the layout pass and returns the typed Paged Stream Model.
+    pub fn layout_psm(&self, xml: &str, metadata: &Metadata) -> Result<LayoutDocument> {
+        let (document, _context, _metadata) = self.layout_pages(xml, metadata)?;
+        Ok(document)
+    }
+
+    /// Runs the full pipeline and returns multi-page PDF bytes.
+    pub fn render(&self, xml: &str, metadata: &Metadata) -> Result<Vec<u8>> {
+        let (psm, context, document_metadata) = self.layout_pages(xml, metadata)?;
+        let presentations = lower_psm(&psm);
+        let pdf_pages: Vec<PdfPage<'_>> = presentations
+            .iter()
+            .zip(psm.pages.iter())
+            .map(|(presentation, page)| PdfPage {
+                presentation,
+                width: page.media_box.width,
+                height: page.media_box.height,
+            })
+            .collect();
+        let document_metadata = DocumentMetadata {
+            title: metadata_string(&document_metadata, "title"),
+            author: metadata_string(&document_metadata, "author"),
+            ..DocumentMetadata::default()
+        };
+        render_document(
+            &pdf_pages,
+            Some(&document_metadata),
+            &context.heading_entries,
+        )
+    }
+
+    /// Resolves the renderer's font paths from `layout_spec.font_paths` and
+    /// the referenced style font names, keeping only paths that exist on
+    /// disk (`font::Resolver` existence semantics). The FontMetrics registry
+    /// and FontScanner/fontist discovery are not ported; the PDF renderer
+    /// currently draws standard-14 fonts only.
+    pub fn resolved_font_paths(&self) -> BTreeMap<String, String> {
+        let font_manifest = if self.layout_spec.font_manifest_config.is_empty() {
+            None
+        } else {
+            let mut map = Map::new();
+            for (key, value) in &self.layout_spec.font_manifest_config {
+                map.insert(key.clone(), value.clone());
+            }
+            Some(crate::font::Manifest::from_json(&Value::Object(map)))
+        };
+        let mut resolver =
+            crate::font::Resolver::new(font_manifest, self.layout_spec.font_paths.clone(), false);
+        let mut merged = BTreeMap::new();
+        for style_name in self.layout_spec.styles.names() {
+            let definition = self.layout_spec.resolve_style(&style_name);
+            if definition.font_name.is_empty() || merged.contains_key(&definition.font_name) {
+                continue;
+            }
+            if let Some(path) = resolver.resolve(&definition.font_name) {
+                if Path::new(&path).is_file() {
+                    merged.insert(definition.font_name, path);
+                }
+            }
+        }
+        for (name, path) in &self.layout_spec.font_paths {
+            if Path::new(path).is_file() {
+                merged.entry(name.clone()).or_insert_with(|| path.clone());
+            }
+        }
+        merged
+    }
+
+    fn layout_pages(
+        &self,
+        xml: &str,
+        metadata: &Metadata,
+    ) -> Result<(LayoutDocument, FlowContext, Metadata)> {
+        let adapter =
+            GenericAdapter::new(self.adapter_rules.clone(), Some(self.layout_spec.clone()))?;
+        let document = adapter.convert(xml)?;
+        let mut document_metadata = document.metadata.clone();
+        for (key, value) in metadata {
+            document_metadata.insert(key.clone(), value.clone());
+        }
+        // Font registration (FontMetrics::Registry + FontScanner/fontist) is
+        // not ported; standard-14 fonts render directly and
+        // `resolved_font_paths` exposes the existence-checked subset of
+        // layout_spec font paths.
+        let mut extra_dirs = self.extra_image_dirs.clone();
+        extra_dirs.push(self.flavor_dir.to_string_lossy().into_owned());
+        let resolver = AssetResolver::from_input_path(self.input_path.as_deref(), &extra_dirs);
+        let builder = GenericFlowBuilder::new(
+            self.layout_spec.clone(),
+            FlowRules::Value(self.flow_rules.clone()),
+            Some(resolver),
+        )?;
+        let flowables = builder.build(&document);
+
+        let page_master_name = self.layout_spec.default_page_template.clone();
+        let template = self.layout_spec.page_template(None)?;
+        let master = page_master_from_template(template);
+        let mut context = FlowContext::new();
+        let engine_layout_spec = engine_layout_spec(&self.layout_spec);
+        let mut psm = layout_flowables_with_context(
+            &master,
+            &page_master_name,
+            &flowables,
+            document_info(&document_metadata),
+            Some(&engine_layout_spec),
+            &mut context,
+        );
+        self.populate_toc(&mut psm, &context);
+        Ok((psm, context, document_metadata))
+    }
+
+    fn toc_styles(&self) -> BTreeMap<String, String> {
+        let mut styles = BTreeMap::new();
+        if let Some(map) = self
+            .flow_rules
+            .get("toc")
+            .and_then(Value::as_object)
+            .and_then(|toc| toc.get("styles"))
+            .and_then(Value::as_object)
+        {
+            for (key, value) in map {
+                styles.insert(key.clone(), value_string(value));
+            }
+        }
+        styles
+    }
+
+    fn toc_top_offset(&self) -> f64 {
+        self.flow_rules
+            .get("toc")
+            .and_then(Value::as_object)
+            .and_then(|toc| toc.get("top_offset"))
+            .filter(|value| !matches!(value, Value::Null | Value::Bool(false)))
+            .map(value_to_f)
+            .unwrap_or(40.0)
+    }
+
+    fn populate_toc(&self, psm: &mut LayoutDocument, context: &FlowContext) {
+        if context.heading_entries.is_empty() {
+            return;
+        }
+        let styles = self.toc_styles();
+        let layout_spec = &self.layout_spec;
+        let toc_flowables = toc_builder::build_flowables(&context.heading_entries, &styles, |id| {
+            TextStyle::from(&layout_spec.resolve_style(id))
+        });
+        if toc_flowables.is_empty() {
+            return;
+        }
+        let Some(toc_page_index) = context.pages.iter().position(|page| page.role == "preface")
+        else {
+            return;
+        };
+        let top_offset = self.toc_top_offset();
+        let Some(page) = psm.pages.get_mut(toc_page_index) else {
+            return;
+        };
+        let page_number = page.number;
+        let page_height = page.media_box.height;
+        let Some(body) = page.regions.iter_mut().find(|region| region.name == "body") else {
+            return;
+        };
+        let width = body.rect.width;
+        let x = body.rect.x;
+        let mut cursor_y = page_height - body.rect.y - top_offset;
+        let start_index = body.items.len();
+        let mut new_boxes = Vec::new();
+        for line in &toc_flowables {
+            let (boxes, consumed) = line.emit(x, cursor_y, width);
+            cursor_y -= consumed;
+            for box_ in boxes {
+                if let PlacedBox::Text(block) = box_ {
+                    let box_id = format!("pg{page_number}-body-b{}", start_index + new_boxes.len());
+                    let (text_block, _anchor) = crate::engine::to_psm_block(
+                        &block,
+                        &line.style,
+                        &box_id,
+                        page_number,
+                        page_height,
+                    );
+                    new_boxes.push(text_block);
+                }
+            }
+        }
+        if new_boxes.is_empty() {
+            return;
+        }
+        let total_items = start_index + new_boxes.len();
+        let new_ids: Vec<String> = new_boxes.iter().map(|block| block.id.clone()).collect();
+        body.items
+            .extend(new_boxes.into_iter().map(BoxItem::TextBlock));
+
+        for id in new_ids {
+            psm.structure.children.push(StructChild::Node(StructNode {
+                id: format!("struct-{id}"),
+                role: "P".to_string(),
+                namespace: StructNamespace::Ssn20,
+                children: vec![StructChild::BoxRef(BoxRef { box_id: id })],
+                alt: None,
+                actual_text: None,
+                lang: None,
+            }));
+        }
+        let item_range = [0, u32::try_from(total_items).unwrap_or(u32::MAX)];
+        for stream in &mut psm.streams {
+            if stream.flow != Flow::Body {
+                continue;
+            }
+            for fragment in &mut stream.fragments {
+                if fragment.page == page_number && fragment.region == "body" {
+                    fragment.item_range = item_range;
+                }
+            }
+        }
+    }
+}
+
+fn absolute_path(path: &Path) -> Result<PathBuf> {
+    std::path::absolute(path).map_err(|error| {
+        ModelError::Validation(format!(
+            "could not resolve flavor path {}: {error}",
+            path.display()
+        ))
+    })
+}
+
+fn load_yaml_file(flavor_dir: &Path, filename: &str) -> Result<Value> {
+    let path = flavor_dir.join(filename);
+    let source = std::fs::read_to_string(&path).map_err(|error| {
+        ModelError::Validation(format!("could not read {}: {error}", path.display()))
+    })?;
+    let value = style::parse_yaml(&source)?;
+    Ok(if value.is_null() {
+        Value::Object(Map::new())
+    } else {
+        value
+    })
+}
+
+fn load_layout_spec(flavor_dir: &Path) -> Result<LayoutSpec> {
+    let mut source = load_yaml_file(flavor_dir, "layout_spec.yml")?;
+    resolve_font_paths(&mut source, flavor_dir);
+    layout_spec::Loader::build_from_hash(&source)
+}
+
+fn resolve_font_paths(source: &mut Value, flavor_dir: &Path) {
+    let Some(font_paths) = source.get_mut("font_paths").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for path_value in font_paths.values_mut() {
+        let raw = value_string(path_value);
+        let resolved = if raw.starts_with('/') {
+            raw
+        } else {
+            flavor_dir.join(&raw).to_string_lossy().into_owned()
+        };
+        *path_value = Value::String(resolved);
+    }
+}
+
+/// Projects the flavor layout spec onto the schema-side `LayoutSpec` surface
+/// the paged engine consumes for footnote styling and annotation lanes.
+fn engine_layout_spec(flavor: &LayoutSpec) -> crate::layoutspec::LayoutSpec {
+    let footnote = flavor.resolve_style("footnote");
+    let mut styles = BTreeMap::new();
+    styles.insert(
+        "footnote".to_string(),
+        Style {
+            font: Some(footnote.font_name.clone()),
+            size: Some(Length::Float(footnote.font_size)),
+            align: Alignment::from_name(&footnote.align),
+            ..Style::default()
+        },
+    );
+    let mut annotation_lanes = BTreeMap::new();
+    for (kind, lane) in &flavor.annotation_lanes {
+        annotation_lanes.insert(
+            kind.clone(),
+            crate::layoutspec::LaneSpec {
+                lane: lane
+                    .lane
+                    .as_deref()
+                    .and_then(parse_lane_kind)
+                    .unwrap_or(LaneKind::Annotation),
+                size_ratio: lane.size_ratio,
+                gap: lane.gap.map(Length::Float),
+                orientation: lane.orientation.as_deref().and_then(parse_lane_orientation),
+                collision: lane.collision.as_deref().and_then(parse_collision),
+                allow_break: lane.allow_break,
+            },
+        );
+    }
+    crate::layoutspec::LayoutSpec {
+        schema: "arrolio.layoutspec".to_string(),
+        schema_version: "0.1.0".to_string(),
+        page_masters: BTreeMap::new(),
+        styles: Some(styles),
+        rules: None,
+        streams: None,
+        annotation_lanes: Some(annotation_lanes),
+        generated: None,
+        layers: None,
+        hierarchy: None,
+        publication: None,
+    }
+}
+
+fn parse_lane_kind(name: &str) -> Option<LaneKind> {
+    match name {
+        "over" => Some(LaneKind::Over),
+        "under" => Some(LaneKind::Under),
+        "inline_after" => Some(LaneKind::InlineAfter),
+        "margin" => Some(LaneKind::Margin),
+        "marks" => Some(LaneKind::Marks),
+        "interlinear" => Some(LaneKind::Interlinear),
+        "marker" => Some(LaneKind::Marker),
+        "side-line" | "side_line" => Some(LaneKind::SideLine),
+        "annotation" => Some(LaneKind::Annotation),
+        _ => None,
+    }
+}
+
+fn parse_lane_orientation(name: &str) -> Option<LaneOrientation> {
+    match name {
+        "upright" => Some(LaneOrientation::Upright),
+        "rotated" => Some(LaneOrientation::Rotated),
+        "auto" => Some(LaneOrientation::Auto),
+        _ => None,
+    }
+}
+
+fn parse_collision(name: &str) -> Option<Collision> {
+    match name {
+        "stack" => Some(Collision::Stack),
+        "shift" => Some(Collision::Shift),
+        "overlap" => Some(Collision::Overlap),
+        "drop" => Some(Collision::Drop),
+        _ => None,
+    }
+}
+
+fn page_master_from_template(template: &layout_spec::PageTemplate) -> PageMaster {
+    let mut regions = BTreeMap::new();
+    let extents = [
+        ("before", RegionSide::Before, template.region_extents.before),
+        ("after", RegionSide::After, template.region_extents.after),
+        ("start", RegionSide::Start, template.region_extents.start),
+        ("end", RegionSide::End, template.region_extents.end),
+    ];
+    for (name, side, extent) in extents {
+        regions.insert(
+            name.to_string(),
+            RegionSpec {
+                name: name.to_string(),
+                side: Some(side),
+                extent: Some(Length::Float(extent)),
+                margin: None,
+                alignment: None,
+            },
+        );
+    }
+    PageMaster {
+        size: PageSize::Custom(Size {
+            width: template.page_size.0,
+            height: template.page_size.1,
+        }),
+        margins: SpecMargins::Edges(BoxEdges {
+            top: Some(Length::Float(template.margins.top)),
+            right: Some(Length::Float(template.margins.right)),
+            bottom: Some(Length::Float(template.margins.bottom)),
+            left: Some(Length::Float(template.margins.left)),
+            start: None,
+            end: None,
+        }),
+        bleed: None,
+        regions,
+        columns: None,
+        character_grid: template.character_grid,
+    }
+}
+
+fn document_info(metadata: &Metadata) -> DocumentInfo {
+    let title = metadata_string(metadata, "title").unwrap_or_else(|| "Untitled".to_string());
+    let lang = metadata_string(metadata, "lang").unwrap_or_else(|| "en".to_string());
+    let direction = match metadata_string(metadata, "direction").as_deref() {
+        Some("rtl") => Direction::Rtl,
+        _ => Direction::Ltr,
+    };
+    DocumentInfo {
+        id: None,
+        title,
+        lang,
+        direction,
+    }
+}
+
+fn metadata_string(metadata: &Metadata, key: &str) -> Option<String> {
+    metadata
+        .get(key)
+        .filter(|value| !matches!(value, Value::Null | Value::Bool(false)))
+        .map(value_string)
+}
+
+fn value_string(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn value_to_f(value: &Value) -> f64 {
+    match value {
+        Value::Number(number) => number.as_f64().unwrap_or(0.0),
+        Value::String(text) => crate::style::ruby_to_f(text),
+        _ => 0.0,
+    }
+}

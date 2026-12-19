@@ -439,6 +439,8 @@ impl Context {
                 font_size_scale: 1.0,
                 character_spacing: 0.0,
                 word_spacing: 0.0,
+                baseline_shift: None,
+                href: None,
             };
             self.flowables.push(TextFlowable::new(vec![run], style));
         }
