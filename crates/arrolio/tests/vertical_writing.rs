@@ -370,23 +370,53 @@ fn engine_lays_out_tb_lr_text_left_to_right() {
 }
 
 #[test]
-fn engine_reports_horizontal_overflow_for_too_many_vertical_columns() {
+fn engine_splits_vertical_columns_across_pages_when_wider_than_body() {
+    let text = "漢".repeat(700);
     let flowable = Flowable::Text(TextFlowable::new(
-        vec![ParagraphRun::plain("漢".repeat(700), 10.0)],
+        vec![ParagraphRun::plain(text.clone(), 10.0)],
         vertical_style(WritingMode::TbRl),
     ));
     let document = layout_flowables(&narrow_master(), "body", &[flowable], document_info(), None);
-    assert_eq!(document.pages.len(), 1);
-    let block = body_block(&document);
-    assert!(block.lines.len() > 7, "{}", block.lines.len());
+    assert_eq!(document.pages.len(), 3);
     assert!(
-        document
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "ARO-ENGINE-001"),
-        "expected ARO-ENGINE-001 in {:?}",
+        document.diagnostics.is_empty(),
+        "unexpected diagnostics: {:?}",
         document.diagnostics
     );
+
+    let body = *narrow_master()
+        .geometry("body")
+        .body()
+        .expect("body region");
+    let mut reconstructed = String::new();
+    let mut columns_per_page = Vec::new();
+    for page in &document.pages {
+        let region = page
+            .regions
+            .iter()
+            .find(|region| region.name == "body")
+            .expect("body region");
+        let item = region.items.first().expect("body item");
+        let BoxItem::TextBlock(block) = item else {
+            panic!("expected text block, got {item:?}");
+        };
+        columns_per_page.push(block.lines.len());
+        let xs: Vec<f64> = block.lines.iter().map(|line| line.baseline.x).collect();
+        assert!(
+            xs.windows(2).all(|pair| pair[0] > pair[1]),
+            "columns must progress right-to-left: {xs:?}"
+        );
+        for line in &block.lines {
+            for run in &line.items {
+                if let Run::TextRun(run) = run {
+                    reconstructed.push_str(run.text.as_deref().unwrap_or_default());
+                }
+            }
+        }
+        assert!((block.rect.x + block.rect.width - (body.x + body.width)).abs() < 1e-6);
+    }
+    assert_eq!(columns_per_page, vec![7, 7, 7]);
+    assert_eq!(reconstructed, text);
 }
 
 #[test]

@@ -251,6 +251,13 @@ impl TextFlowable {
         self
     }
 
+    /// Replaces the runs of this flowable (builder style), keeping the
+    /// style, hanging indent, anchor id and measurer.
+    pub fn with_runs(mut self, runs: Vec<ParagraphRun>) -> Self {
+        self.runs = runs;
+        self
+    }
+
     pub fn space_before(&self) -> f64 {
         self.style.margin_top
     }

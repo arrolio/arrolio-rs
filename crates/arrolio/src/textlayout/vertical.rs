@@ -365,6 +365,63 @@ pub struct VerticalLayout {
     pub writing_mode: WritingMode,
 }
 
+impl VerticalLayout {
+    /// Returns the sub-layout spanning columns `start..end` in logical
+    /// reading order, with column block-axis offsets recomputed for the
+    /// subset and `width` covering only those columns. The column length
+    /// (`height`) and line height are preserved; an empty range yields an
+    /// empty layout with zero width and height. Out-of-range bounds are
+    /// clamped to the column list.
+    pub fn column_slice(&self, start: usize, end: usize) -> VerticalLayout {
+        let end = end.min(self.columns.len());
+        let start = start.min(end);
+        let slice = &self.columns[start..end];
+        let count = slice.len();
+        let total_width: f64 = slice.iter().map(|column| column.width).sum();
+        let columns = slice
+            .iter()
+            .enumerate()
+            .map(|(index, column)| {
+                let x = match self.writing_mode {
+                    WritingMode::TbLr => index as f64 * self.line_height,
+                    _ => (count - 1 - index) as f64 * self.line_height,
+                };
+                VerticalColumn {
+                    line: column.line.clone(),
+                    x,
+                    width: column.width,
+                }
+            })
+            .collect();
+        VerticalLayout {
+            columns,
+            width: if count == 0 { 0.0 } else { total_width },
+            height: if count == 0 { 0.0 } else { self.height },
+            line_height: self.line_height,
+            writing_mode: self.writing_mode,
+        }
+    }
+}
+
+/// Reconstructs the paragraph runs of `columns` in logical reading order
+/// by concatenating each column's placed runs.
+///
+/// Unlike horizontal line collection no space separator is inserted
+/// between columns: a vertical column break falls between characters of
+/// the same text, so the concatenation preserves the exact text content
+/// and order for continuation on the next page.
+pub fn collect_column_runs(columns: &[VerticalColumn]) -> Vec<ParagraphRun> {
+    let mut runs = Vec::new();
+    for column in columns {
+        for placed in &column.line.placed_runs {
+            if !placed.run.text.is_empty() {
+                runs.push(placed.run.clone());
+            }
+        }
+    }
+    runs
+}
+
 /// Lays `runs` out into vertical columns whose inline length is at most
 /// `column_length` points, using the default `mixed` text orientation
 /// and no tate-chu-yoko combination.
