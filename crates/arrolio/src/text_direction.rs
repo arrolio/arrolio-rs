@@ -51,10 +51,7 @@ pub fn rtl(character: char) -> bool {
 
 pub fn ltr(character: char) -> bool {
     let code = character as u32;
-    if code < 0x0041 || rtl(character) || neutral(character) {
-        return false;
-    }
-    true
+    !(code < 0x0041 || rtl(character) || neutral(character))
 }
 
 pub fn neutral(character: char) -> bool {
