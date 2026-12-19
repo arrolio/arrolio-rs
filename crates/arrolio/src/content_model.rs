@@ -1752,6 +1752,15 @@ impl Document {
     fn metadata_value(&self, key: &str) -> Option<&Value> {
         self.metadata.get(key).filter(|value| !value.is_null())
     }
+
+    /// Converts this runtime document into the v0 schema
+    /// [`crate::content::Content`].
+    ///
+    /// Delegates to [`crate::content_bridge::to_content`], which documents
+    /// the full mapping.
+    pub fn to_content(&self) -> Result<crate::content::Content> {
+        crate::content_bridge::to_content(self)
+    }
 }
 
 /// Ruby `Document#==` compares metadata, sections, preface, bibliography,
@@ -2259,4 +2268,12 @@ impl ParagraphBuilder {
     pub fn into_runs(self) -> Vec<InlineRun> {
         self.runs
     }
+}
+
+/// Converts a runtime [`Document`] into the v0 schema
+/// [`crate::content::Content`].
+///
+/// Delegates to [`crate::content_bridge::to_content`].
+pub fn to_content(document: &Document) -> Result<crate::content::Content> {
+    crate::content_bridge::to_content(document)
 }

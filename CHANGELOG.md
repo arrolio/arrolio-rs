@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (runtime content model → v0 Content schema bridge)
+
+- `arrolio::content_bridge::to_content(&content_model::Document) ->
+  Result<content::Content>` (also `content_model::to_content` and
+  `Document::to_content`): metadata, preface/sections/bibliography,
+  deterministic schema-valid ids, inline mapping (styles → spans, href →
+  links, sub/sup spans, footnote markers → NoteRef), tables
+  (header rows, colspan/rowspan), lists, notes/examples, definitions,
+  figures, preformatted text blocks, annotations (CHAM target parsing,
+  layers) and constructs for page breaks/index entries/form fields/
+  bibliography items.
+- Typed errors for malformed ids/targets/payloads; 13 tests in
+  `tests/content_bridge.rs` including schema validation and
+  GenericAdapter → content → HTML end-to-end; full suite at 573 tests.
+
 ### Added — 2026-12-20 (PDF/A-4, PDF/UA-2 and WTPDF conformance profiles)
 
 - `render_pdf::PdfConformance` (`None`, `PdfA4`, `PdfA4f`, `PdfA4e`,

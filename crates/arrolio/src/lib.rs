@@ -14,6 +14,7 @@ pub mod column_set;
 pub mod common;
 pub mod config_driven_pipeline;
 pub mod content;
+pub mod content_bridge;
 pub mod content_model;
 pub mod cross_reference;
 pub mod css;
