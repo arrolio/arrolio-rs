@@ -2,10 +2,11 @@
 //! Paged Stream Model (PSM). Mirrors the Ruby `Engine::Paged` +
 //! `Psm::Emitter` path.
 
-use crate::common::{ImageRef, Point, Rect, Size};
+use crate::common::{Alignment, ImageRef, Length, Point, Rect, Size, Style};
 use crate::flowables::{
-    margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, PlacedBox, PlacedTextBlock,
-    TextFlowable, TextStyle,
+    margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, ImageFlowable, ListFlowable,
+    ListMarker, NoteFlowable, NoteLabelMode, PlacedBox, PlacedRotatedText, PlacedTextBlock,
+    TextFlowable, TextStyle, BLOCK_LABEL_GAP,
 };
 use crate::fontmetrics::GlyphMeasurer;
 use crate::layoutspec::{Flow, LaneKind, LayoutSpec, PageMaster};
@@ -103,6 +104,18 @@ pub fn layout_flowables(
             let width = body.width;
             let natural = fl.height(width);
             let remaining = current.remaining(body.y);
+            if fl.keep_together()
+                && !current.fresh
+                && natural > remaining + 1e-9
+                && natural <= body.height + 1e-9
+            {
+                pages.push(std::mem::replace(&mut current, {
+                    page_number += 1;
+                    PageBuilder::new(page_number, body.y + body.height)
+                }));
+                pending = Some(fl);
+                continue;
+            }
             if natural <= remaining + 1e-9 || (current.fresh && !fl.splittable()) {
                 emit_into(&mut current, &fl, &body, page_height);
                 continue;
@@ -148,53 +161,50 @@ fn emit_into(page: &mut PageBuilder, flowable: &Flowable, body: &Rect, page_heig
         margin_overlap(page.previous_space_after, flowable.space_before())
     };
     let y = page.cursor + overlap;
-    let consumed = match flowable {
-        Flowable::Text(text) => emit_text(page, text, body, y, page_height),
-        Flowable::Heading(heading) => emit_text(page, heading.text(), body, y, page_height),
-        Flowable::Image(image) => {
-            let (boxes, consumed) = image.emit(body.x, y, body.width);
-            for box_ in boxes {
-                if let PlacedBox::Image(placed) = box_ {
-                    let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
-                    let rect = Rect {
-                        x: placed.x,
-                        y: page_height - (placed.y + placed.height),
-                        width: placed.width,
-                        height: placed.height,
-                    };
-                    page.items.push(PageItem::Image(Image {
-                        id: box_id,
-                        role: None,
-                        rect,
-                        image: ImageRef {
-                            resource: placed.src,
-                            alt: placed.alt,
-                            width: None,
-                            height: None,
-                        },
-                        style: None,
-                    }));
-                }
-            }
-            consumed
-        }
-        Flowable::Spacer(spacer) => spacer.emit(body.x, y, body.width).1,
-        Flowable::PageBreak(page_break) => page_break.emit(body.x, y, body.width).1,
-        Flowable::FootnoteMarker(marker) => marker.emit(body.x, y, body.width).1,
-    };
+    let consumed = emit_at(page, flowable, body.x, y, body.width, page_height);
     page.cursor -= consumed - overlap;
     page.previous_space_after = flowable.space_after();
     page.fresh = false;
 }
 
+/// Emits a flowable at an explicit `(x, y, width)` position, pushing its PSM
+/// items/anchors and returning the consumed height. Shared by the page loop
+/// and composite flowables so child boxes render through the same path as
+/// top-level ones.
+fn emit_at(
+    page: &mut PageBuilder,
+    flowable: &Flowable,
+    x: f64,
+    y: f64,
+    width: f64,
+    page_height: f64,
+) -> f64 {
+    match flowable {
+        Flowable::Text(text) => emit_text(page, text, x, y, width, page_height),
+        Flowable::Heading(heading) => emit_text(page, heading.text(), x, y, width, page_height),
+        Flowable::Image(image) => emit_image(page, image, x, y, width, page_height),
+        Flowable::Spacer(spacer) => spacer.emit(x, y, width).1,
+        Flowable::PageBreak(page_break) => page_break.emit(x, y, width).1,
+        Flowable::FootnoteMarker(marker) => marker.emit(x, y, width).1,
+        Flowable::List(list) => emit_list(page, list, x, y, width, page_height),
+        Flowable::Note(note) => emit_note(page, note, x, y, width, page_height),
+        Flowable::Group(group) => emit_group(page, &group.parts, x, y, width, page_height),
+        Flowable::Figure(figure) => emit_group(page, figure.parts(), x, y, width, page_height),
+        Flowable::RotatedText(rotated) => emit_rotated(page, rotated, x, y, page_height),
+        Flowable::PositionedBlock(block) => emit_positioned(page, block, x, y, page_height),
+        Flowable::TwoColumnBlock(block) => emit_two_column(page, block, x, y, width, page_height),
+    }
+}
+
 fn emit_text(
     page: &mut PageBuilder,
     flowable: &TextFlowable,
-    body: &Rect,
+    x: f64,
     y: f64,
+    width: f64,
     page_height: f64,
 ) -> f64 {
-    let (block, consumed) = flowable.emit(body.x, y, body.width);
+    let (block, consumed) = flowable.emit(x, y, width);
     if let Some(block) = block {
         let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
         let (text_block, anchor) =
@@ -202,6 +212,209 @@ fn emit_text(
         page.items.push(PageItem::Text(text_block));
         if let Some(anchor) = anchor {
             page.anchors.push(anchor);
+        }
+    }
+    consumed
+}
+
+fn emit_image(
+    page: &mut PageBuilder,
+    image: &ImageFlowable,
+    x: f64,
+    y: f64,
+    width: f64,
+    page_height: f64,
+) -> f64 {
+    let (boxes, consumed) = image.emit(x, y, width);
+    for box_ in boxes {
+        if let PlacedBox::Image(placed) = box_ {
+            let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+            let rect = Rect {
+                x: placed.x,
+                y: page_height - (placed.y + placed.height),
+                width: placed.width,
+                height: placed.height,
+            };
+            page.items.push(PageItem::Image(Image {
+                id: box_id,
+                role: None,
+                rect,
+                image: ImageRef {
+                    resource: placed.src,
+                    alt: placed.alt,
+                    width: None,
+                    height: None,
+                },
+                style: None,
+            }));
+        }
+    }
+    consumed
+}
+
+fn emit_list(
+    page: &mut PageBuilder,
+    list: &ListFlowable,
+    x: f64,
+    y: f64,
+    width: f64,
+    page_height: f64,
+) -> f64 {
+    let mut consumed = 0.0;
+    let mut cursor = y;
+    let marker_x = x + list.marker_indent;
+    let body_x = x + list.marker_indent + list.marker_width + list.body_indent;
+    let body_width = list.body_width(width);
+
+    for (idx, item) in list.items.iter().enumerate() {
+        match &item.marker {
+            ListMarker::Default => {
+                let marker = list.default_marker(idx);
+                if !marker.is_empty() {
+                    let marker_flowable = list.marker_flowable(marker);
+                    emit_text(page, &marker_flowable, marker_x, cursor, width, page_height);
+                }
+            }
+            ListMarker::Text(marker) => {
+                if !marker.is_empty() {
+                    let marker_flowable = list.marker_flowable(marker.clone());
+                    emit_text(page, &marker_flowable, marker_x, cursor, width, page_height);
+                }
+            }
+            ListMarker::Flowable(marker) => {
+                emit_at(page, marker, marker_x, cursor, width, page_height);
+            }
+        }
+
+        let mut item_h = 0.0;
+        for flowable in &item.body {
+            let fh = flowable.height(body_width);
+            emit_at(page, flowable, body_x, cursor, body_width, page_height);
+            cursor -= fh;
+            item_h += fh;
+        }
+        if idx + 1 < list.items.len() && list.item_spacing > 0.0 {
+            cursor -= list.item_spacing;
+            item_h += list.item_spacing;
+        }
+        consumed += item_h;
+    }
+    consumed
+}
+
+fn emit_note(
+    page: &mut PageBuilder,
+    note: &NoteFlowable,
+    x: f64,
+    y: f64,
+    width: f64,
+    page_height: f64,
+) -> f64 {
+    match note.label_mode {
+        NoteLabelMode::Hanging => match note.hanging_list() {
+            Some(list) => emit_list(page, list, x, y, width, page_height),
+            None => 0.0,
+        },
+        NoteLabelMode::Block => {
+            let mut consumed = 0.0;
+            let mut cursor = y;
+            if let Some(label) = note.block_label() {
+                let label_h = emit_text(page, label, x, cursor, width, page_height);
+                cursor -= label_h + BLOCK_LABEL_GAP;
+                consumed += label_h + BLOCK_LABEL_GAP;
+            }
+            let indent = note.block_indent();
+            for flowable in note.body() {
+                let fh = emit_at(
+                    page,
+                    flowable,
+                    x + indent,
+                    cursor,
+                    width - indent,
+                    page_height,
+                );
+                cursor -= fh;
+                consumed += fh;
+            }
+            consumed
+        }
+    }
+}
+
+fn emit_group(
+    page: &mut PageBuilder,
+    parts: &[Flowable],
+    x: f64,
+    y: f64,
+    width: f64,
+    page_height: f64,
+) -> f64 {
+    let mut consumed = 0.0;
+    let mut cursor = y;
+    for part in parts {
+        let part_h = part.height(width);
+        emit_at(page, part, x, cursor, width, page_height);
+        cursor -= part_h;
+        consumed += part_h;
+    }
+    consumed
+}
+
+fn emit_positioned(
+    page: &mut PageBuilder,
+    block: &crate::flowables::PositionedBlock,
+    x: f64,
+    y: f64,
+    page_height: f64,
+) -> f64 {
+    let page_top = y + y.abs();
+    let block_y = page_top - block.top - block.height_value;
+    let block_x = x + block.left;
+    let mut cursor = block_y + block.height_value;
+    for child in &block.children {
+        let consumed = emit_at(page, child, block_x, cursor, block.width, page_height);
+        cursor -= consumed;
+    }
+    0.0
+}
+
+fn emit_two_column(
+    page: &mut PageBuilder,
+    block: &crate::flowables::TwoColumnBlock,
+    x: f64,
+    y: f64,
+    width: f64,
+    page_height: f64,
+) -> f64 {
+    let left_w = width * block.left_ratio;
+    let right_w = width * (1.0 - block.left_ratio);
+    let right_x = x + left_w;
+    let mut left_cursor = y;
+    for flowable in &block.left_flowables {
+        let consumed = emit_at(page, flowable, x, left_cursor, left_w, page_height);
+        left_cursor -= consumed;
+    }
+    let mut right_cursor = y;
+    for flowable in &block.right_flowables {
+        let consumed = emit_at(page, flowable, right_x, right_cursor, right_w, page_height);
+        right_cursor -= consumed;
+    }
+    (y - left_cursor).max(y - right_cursor)
+}
+
+fn emit_rotated(
+    page: &mut PageBuilder,
+    rotated: &crate::flowables::RotatedText,
+    x: f64,
+    y: f64,
+    page_height: f64,
+) -> f64 {
+    let (boxes, consumed) = rotated.emit(x, y, 0.0);
+    for box_ in boxes {
+        if let PlacedBox::RotatedText(placed) = box_ {
+            let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+            let block = to_psm_rotated_block(&placed, &box_id, page_height);
+            page.items.push(PageItem::Text(block));
         }
     }
     consumed
@@ -301,6 +514,73 @@ fn to_psm_block(
         kind: AnchorKind::Structure,
     });
     (text_block, anchor)
+}
+
+fn style_from_text_style(style: &TextStyle) -> Style {
+    Style {
+        font: Some(style.font_name.clone()),
+        size: Some(Length::Float(style.font_size)),
+        align: Some(style.align),
+        ..Style::default()
+    }
+}
+
+fn to_psm_rotated_block(placed: &PlacedRotatedText, box_id: &str, page_height: f64) -> TextBlock {
+    let style = &placed.style;
+    let measurer = GlyphMeasurer::new(&style.font_name);
+    let ascender = measurer.ascender(style.font_size);
+    let baseline_y = page_height - (placed.y + placed.line_height - ascender);
+    let size = style.font_size;
+    let advances = placed
+        .text
+        .chars()
+        .map(|character| measurer.advance_width(character, size))
+        .collect();
+    let run = TextRun {
+        id: format!("{box_id}-r0"),
+        font: style.font_name.clone(),
+        size,
+        text: Some(placed.text.clone()),
+        glyphs: None,
+        advances: Some(advances),
+        offsets: None,
+        direction: TextDirection::Ltr,
+        orientation: Orientation::Rotated,
+        style: Some(style_from_text_style(style)),
+        decorations: None,
+    };
+    let line = Line {
+        id: format!("{box_id}-l0"),
+        baseline: Point {
+            x: placed.x,
+            y: baseline_y,
+        },
+        size: Size {
+            width: placed.width,
+            height: placed.line_height,
+        },
+        items: vec![Run::TextRun(run)],
+        align: Some(Alignment::Left),
+    };
+    let mut block_style = style_from_text_style(style);
+    block_style.extra.insert(
+        "rotation".to_string(),
+        serde_json::Value::from(placed.angle),
+    );
+    let rect = Rect {
+        x: placed.x,
+        y: page_height - (placed.y + placed.height),
+        width: placed.width,
+        height: placed.height,
+    };
+    TextBlock {
+        id: box_id.to_string(),
+        role: None,
+        rect,
+        lines: vec![line],
+        style: Some(block_style),
+        character_grid: None,
+    }
 }
 
 fn build_document(
