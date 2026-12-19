@@ -4,6 +4,18 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (MathML inline-run extractor)
+
+- `arrolio::math_ml`: MathML presentation walker mirroring Ruby
+  `Arrolio::MathML::InlineRunExtractor`. `BaselineShift`
+  (`Normal`/`Sub`/`Sup`), `InlineRun` (`text`, `style_id`, `href`,
+  `baseline_shift`, `font_size_scale`), and `InlineRunExtractor`
+  (`base_style`, `"math"` default) parsing through the `leptris` DOM;
+  `<mi>` emits `math_identifier` runs, token elements keep the parent
+  style, `<msub>`/`<msup>`/`<msubsup>`/`<munder>`/`<mover>`/
+  `<munderover>` emit shifted `0.7`-scaled scripts, `<mfrac>` emits
+  numerator + `/` + denominator, and parse failures return no runs.
+
 ### Added — 2026-12-19 (table layout subsystem)
 
 - `arrolio::table`: `Grid` (colspan/rowspan occupancy, `Placement`,
