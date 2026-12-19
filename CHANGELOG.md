@@ -4,6 +4,24 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (HTML/EPUB output: reflowable Content+CSS projection, fixed-layout, EPUB 3 packaging)
+
+- `render_html`: reflowable HTML5 projection from `content::Content`
+  (+ optional CSS, TOC nav) covering all 14 block kinds and all inline
+  kinds with escaping — no PSM geometry; fixed-layout document helpers
+  (`fixed_layout_pages_from_psm`, `render_fixed_layout_html*`) building
+  full HTML from PSM/PPS pages while keeping the existing per-page
+  fragment API.
+- `arrolio::epub`: EPUB 3 packaging — minimal deterministic ZIP writer
+  (stored entries, CRC-32, fixed timestamps), `mimetype` first/stored,
+  `META-INF/container.xml`, OPF metadata + manifest/spine +
+  accessibility metadata, nav document; reflowable
+  (`render_epub*`) and fixed-layout (`render_fixed_layout_epub*`,
+  `rendition:layout pre-paginated`, per-page viewport from PSM).
+- Module docs state the reflowable-vs-fixed-layout boundary;
+  10 tests in `tests/html_epub.rs` (544 total).
+- `typos.toml`: allow `opf`/`OPF`.
+
 ### Added — 2026-12-20 (native LayoutSpec DSL — loom dialect)
 
 - `arrolio::language::layoutspec` (`parse_layoutspec` / `print_layoutspec`):

@@ -21,6 +21,7 @@ pub mod diff;
 pub mod embedded_block_extractor;
 pub mod engine;
 pub mod envelope;
+pub mod epub;
 pub mod error;
 pub mod flavor;
 pub mod flow_context;
