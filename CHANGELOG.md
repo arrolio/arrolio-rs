@@ -4,6 +4,27 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (page sequences, running headers/footers, page furniture)
+
+- `arrolio::flowables::PageSequenceStart` (role, header/footer
+  templates, header/footer alignment, initial page number, title
+  template) and `Flowable::PageSequence`; zero height, unsplittable.
+- `arrolio::engine`: active page-sequence state (role, running
+  header/footer templates, alignments, title template) carried onto
+  every opened page; a sequence opens a new page only when the current
+  page has content. Finalize substitutes `%d` with the page number and
+  resolves header alignment (explicit, otherwise even left / odd right).
+- PSM emission: `before`/`after` regions carry header/footer
+  `TextBlock`s (page-master region extents, falling back to the page
+  margins), plus `running:header` / `running:footer` streams with
+  page fragments.
+- `arrolio::flow_context`: `PageFurniture` (number, role,
+  header/footer text and alignments, title text) on
+  `FlowContext::pages`.
+- `crates/arrolio/tests/engine_furniture.rs`: 8 tests covering page
+  sequence switching, `%d` substitution, parity/override alignment,
+  PSM regions and streams, margin fallback, and page furniture.
+
 ### Added — 2026-12-19 (multi-page tagged PDF document rendering)
 
 - `arrolio::render_pdf::render_document(pages, metadata, headings)` with
