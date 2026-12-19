@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod canonical;
+pub mod cham;
 pub mod common;
 pub mod content;
 pub mod diagnostics;
