@@ -4,6 +4,29 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (multi-page tagged PDF document rendering)
+
+- `arrolio::render_pdf::render_document(pages, metadata, headings)` with
+  `PdfPage` and `DocumentMetadata`: renders one multi-page PDF with a
+  `/Pages` tree, per-page content streams and link annotations, and a
+  shared font dictionary; `render_pdf` keeps its signature and delegates.
+- Tagged structure tree built from `BeginMarkedContent` ops:
+  `/StructTreeRoot` with one `/StructElem` per occurrence (`S` mapped
+  from PSM roles to standard PDF types, `Pg`, `K`, `P`), `/ParentTree`
+  number tree (`Nums` arrays indexed by MCID), page `/StructParents`
+  and catalog `/MarkInfo /Marked true`.
+- `/Outlines` from `HeadingEntry` records, nested by heading level
+  (Title, Parent, Prev/Next, Dest `[page /XYZ 0 height null]`, Count),
+  attached to the catalog.
+- Document metadata: trailer `/Info` dictionary (Title, Author,
+  Creator, Producer, optional dates) and catalog XMP `/Metadata` stream
+  (`dc:title`, `dc:creator`, `pdf:Producer`, `xmp:CreatorTool`,
+  optional dates) with deterministic `arrolio` defaults and no
+  timestamps unless provided.
+- `crates/arrolio/tests/pdf_document.rs`: 8 tests covering the page
+  tree, content streams, structure/ParentTree, nested outlines,
+  metadata/XMP determinism, UTF-16 text strings and validation.
+
 ### Added — 2026-12-19 (keep rules, FlowContext, cross-reference registry, ToC)
 
 - `arrolio::flowables::TextStyle` gains `keep_together`,
