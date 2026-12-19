@@ -10,7 +10,12 @@ fn style() -> TextStyle {
         align: Alignment::Left,
         margin_top: 2.0,
         margin_bottom: 3.0,
+        margin_left: 0.0,
         widows: 1,
+        keep_together: false,
+        keep_with_next: false,
+        page_break_before: false,
+        page_break_after: false,
         line_break: LineBreak::Greedy,
     }
 }

@@ -4,6 +4,30 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (keep rules, FlowContext, cross-reference registry, ToC)
+
+- `arrolio::flowables::TextStyle` gains `keep_together`,
+  `keep_with_next`, `page_break_before`, `page_break_after` and
+  `margin_left`; `Flowable` gains `keep_together`, `keep_with_next`,
+  `page_break_before`, `page_break_after` and `min_keep_height`
+  (text/heading first-line, list first item, table caption+header+
+  first welded group, whole flowable otherwise).
+- `arrolio::engine`: `page_break_before` opens a new page, keep-with-next
+  chains move to a fresh page when they do not fit, heading placements
+  are recorded, and `layout_flowables_with_context` fills a caller's
+  `FlowContext`. `layout_flowables` keeps its signature and delegates.
+- `arrolio::flow_context`: `FlowContext` (page number/count, citation
+  registry, heading entries, `total_pages`) and `HeadingEntry`.
+- `arrolio::cross_reference`: `CrossReferenceRegistry` with `Entry`,
+  `record`, `page_number_for`, `entry_for`, `toc_entries(max_level)`,
+  `is_empty` and `len`.
+- `arrolio::flowables`: `TocLineFlowable` (title, dot leader,
+  right-aligned page number, `margin_left` indent) and
+  `Flowable::TocLine`, emitted through the engine's text-block path.
+- `arrolio::toc_builder`: `style_id_for` and `build_flowables` building
+  `TocLineFlowable`s from heading entries (`sub`/`toc_entry_sub` for
+  level >= 2, `entry`/`toc_entry` otherwise).
+
 ### Added — 2026-12-19 (MathML inline-run extractor)
 
 - `arrolio::math_ml`: MathML presentation walker mirroring Ruby
