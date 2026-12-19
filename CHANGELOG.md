@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (CHAM JSON → Content adapter)
+
+- `arrolio::cham_adapter` (`convert`, `convert_with_registry`,
+  `from_str`, `from_slice`): projects a cham-js parsed document or
+  project bundle into `content::Content` — metadata/contributors,
+  hierarchy + nested text sections, blocks (stanzas/verse lines,
+  text blocks), multi-part pieces, all eight CHAM target syntaxes to
+  `Target` variants with marker-table resolution (`ARO-CONTENT-001/003`
+  diagnostics), open annotation kinds with `display_order`, params/
+  headword/value/skqs-variant image payload, annotation layers from
+  section metadata (contributor/role/dynasty/era/era_year/iso/nature)
+  and resources registry preservation.
+- Offsets documented as zero-based character offsets into marker-stripped
+  merged block text; outputs validate against
+  `schemas/content.schema.json`.
+- 9 tests in `tests/cham_adapter.rs`; full suite at 553 tests.
+
 ### Added — 2026-12-20 (HTML/EPUB output: reflowable Content+CSS projection, fixed-layout, EPUB 3 packaging)
 
 - `render_html`: reflowable HTML5 projection from `content::Content`

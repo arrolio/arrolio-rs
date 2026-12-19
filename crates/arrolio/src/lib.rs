@@ -8,6 +8,7 @@
 pub mod asset_resolver;
 pub mod canonical;
 pub mod cham;
+pub mod cham_adapter;
 pub mod color;
 pub mod column_set;
 pub mod common;
