@@ -6,15 +6,16 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use arrolio::error::ModelError;
-use arrolio::font_embed::{Embedder, TextEncoder};
+use arrolio::font_embed::{Embedder, TextEncoder, VerticalMetrics};
 use arrolio::font_scanner::{default_directories, read_font_info, FontScanner};
-use arrolio::fontmetrics::{GlyphMeasurer, Metrics, Registry, TrueTypeMetrics};
+use arrolio::fontmetrics::{standard_metrics, GlyphMeasurer, Metrics, Registry, TrueTypeMetrics};
 
 mod common;
 
-use common::font::{build_font, write_font, FontSpec};
+use common::font::{build_font, write_font, FontSpec, VariationSpec, VerticalSpec};
 
 fn temp_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -572,5 +573,258 @@ fn embedder_scales_descriptor_metrics_and_widths_by_units_per_em() {
     assert_eq!(embedded.cap_height, 341);
     assert_eq!(embedded.font_bbox, [0, -97, 341, 390]);
     assert_eq!(embedded.base_font_name, "Scaled");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn true_type_metrics_reads_vertical_metrics_and_falls_back() {
+    let advances = [1000u16, 500, 950, 1000, 850, 850, 850];
+    let spec = FontSpec {
+        vertical: Some(VerticalSpec {
+            ascender: 880,
+            descender: -120,
+            line_gap: 0,
+            number_of_v_metrics: 5,
+            advances: &advances,
+            vorg_default_y: None,
+            vorg_origins: &[],
+        }),
+        ..FontSpec::default()
+    };
+    let metrics =
+        TrueTypeMetrics::from_bytes("Vertical", &build_font(&spec)).expect("fixture parses");
+    assert!((metrics.vertical_ascender(10.0) - 8.8).abs() < 1e-9);
+    assert!((metrics.vertical_descender(10.0) + 1.2).abs() < 1e-9);
+    assert!((metrics.vertical_height(10.0) - 10.0).abs() < 1e-9);
+    assert!((metrics.vertical_advance(' ', 10.0) - 5.0).abs() < 1e-9);
+    assert!((metrics.vertical_advance('A', 10.0) - 9.5).abs() < 1e-9);
+    assert!((metrics.vertical_advance('a', 10.0) - 8.5).abs() < 1e-9);
+    // Glyph ids beyond numberOfVMetrics inherit the last vmtx advance.
+    assert!((metrics.vertical_advance('\u{00C1}', 10.0) - 8.5).abs() < 1e-9);
+    assert_eq!(metrics.vertical_advance('Z', 10.0), 0.0);
+    assert!((metrics.vertical_advance_by_gid(2, 10.0) - 9.5).abs() < 1e-9);
+    assert!((metrics.vertical_advance_by_gid(6, 10.0) - 8.5).abs() < 1e-9);
+
+    let metrics = Metrics::TrueType(Arc::new(metrics));
+    assert!((metrics.vertical_ascender(10.0) - 8.8).abs() < 1e-9);
+    assert!((metrics.vertical_descender(10.0) + 1.2).abs() < 1e-9);
+    assert!((metrics.vertical_height(10.0) - 10.0).abs() < 1e-9);
+    assert!((metrics.vertical_advance('A', 10.0) - 9.5).abs() < 1e-9);
+
+    // Absent vhea/vmtx: horizontal ascender/descender and the em advance.
+    let fallback = TrueTypeMetrics::from_bytes("Fallback", &build_font(&FontSpec::default()))
+        .expect("fixture parses");
+    assert!((fallback.vertical_ascender(10.0) - 8.0).abs() < 1e-9);
+    assert!((fallback.vertical_descender(10.0) + 2.0).abs() < 1e-9);
+    assert!((fallback.vertical_height(10.0) - 10.0).abs() < 1e-9);
+    assert!((fallback.vertical_advance('A', 10.0) - 10.0).abs() < 1e-9);
+
+    // AFM standard fonts fall back to horizontal metrics and em advance.
+    let afm = Metrics::Afm(standard_metrics("Times-Roman").expect("standard font"));
+    assert!((afm.vertical_ascender(10.0) - 6.83).abs() < 1e-9);
+    assert!((afm.vertical_descender(10.0) + 2.17).abs() < 1e-9);
+    assert!((afm.vertical_height(10.0) - 9.0).abs() < 1e-9);
+    assert!((afm.vertical_advance('A', 10.0) - 10.0).abs() < 1e-9);
+
+    let afm_measurer = GlyphMeasurer::new("Times-Roman");
+    assert!((afm_measurer.vertical_ascender(10.0) - 6.83).abs() < 1e-9);
+    assert!((afm_measurer.vertical_descender(10.0) + 2.17).abs() < 1e-9);
+    assert!((afm_measurer.vertical_height(10.0) - 9.0).abs() < 1e-9);
+    assert!((afm_measurer.vertical_advance('A', 10.0) - 10.0).abs() < 1e-9);
+    let unknown = GlyphMeasurer::new("Unknown-Vertical-Font");
+    assert!((unknown.vertical_ascender(10.0) - 8.0).abs() < 1e-9);
+    assert!((unknown.vertical_descender(10.0) + 2.0).abs() < 1e-9);
+    assert!((unknown.vertical_height(10.0) - 10.0).abs() < 1e-9);
+    assert!((unknown.vertical_advance('A', 10.0) - 10.0).abs() < 1e-9);
+}
+
+#[test]
+fn embedder_carries_vertical_metrics_vmtx_and_vorg() {
+    let advances = [1000u16, 500, 950, 1000, 850, 850, 850];
+    let origins = [(2u16, 880i16), (5, 850)];
+    let spec = FontSpec {
+        vertical: Some(VerticalSpec {
+            ascender: 880,
+            descender: -120,
+            line_gap: 0,
+            number_of_v_metrics: 5,
+            advances: &advances,
+            vorg_default_y: Some(900),
+            vorg_origins: &origins,
+        }),
+        ..FontSpec::default()
+    };
+    let (dir, path) = fixture_embedder("embed-vertical", &spec);
+    let mut embedder = Embedder::new(&path, Some("Vertical")).expect("embedder loads");
+    assert_eq!(embedder.vertical_advance(2), 950);
+    assert_eq!(embedder.vertical_advance(6), 850);
+
+    let embedded = embedder
+        .embed(&[u32::from('A'), u32::from('a')])
+        .expect("font embeds");
+    let vertical = &embedded.vertical_metrics;
+    assert_eq!(vertical.default_advance, 1000);
+    assert_eq!(vertical.default_origin_y, 900);
+    assert_eq!(vertical.vertical_advances, vec![(2, 950), (4, 850)]);
+    assert_eq!(vertical.vertical_origins, vec![(2, 880)]);
+    assert_eq!(vertical.advance(2), 950);
+    assert_eq!(vertical.advance(3), 1000);
+    assert_eq!(vertical.origin_y(2), 880);
+    assert_eq!(vertical.origin_y(4), 900);
+
+    // The subset keeps the vertical tables and glyph ids.
+    let face = ttf_parser::Face::parse(&embedded.subset_bytes, 0).expect("subset parses");
+    assert_eq!(face.vertical_ascender(), Some(880));
+    assert_eq!(face.vertical_descender(), Some(-120));
+    assert_eq!(face.glyph_ver_advance(ttf_parser::GlyphId(2)), Some(950));
+    assert_eq!(face.glyph_y_origin(ttf_parser::GlyphId(2)), Some(880));
+
+    // Fonts without vhea/vmtx/VORG fall back to horizontal ascent and em
+    // advances.
+    let (plain_dir, plain_path) = fixture_embedder("embed-no-vertical", &FontSpec::default());
+    let mut plain = Embedder::new(&plain_path, Some("Plain")).expect("embedder loads");
+    assert_eq!(plain.vertical_advance(2), 1000);
+    let embedded = plain.embed(&[u32::from('A')]).expect("font embeds");
+    assert_eq!(
+        embedded.vertical_metrics,
+        VerticalMetrics {
+            default_advance: 1000,
+            default_origin_y: 800,
+            vertical_advances: Vec::new(),
+            vertical_origins: Vec::new(),
+        }
+    );
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&plain_dir);
+}
+
+#[test]
+fn embedder_resolves_and_embeds_ideographic_variation_sequences() {
+    let spec = FontSpec {
+        number_of_h_metrics: 9,
+        extra_glyphs: 2,
+        variations: Some(VariationSpec {
+            non_default: &[(0x0041, 0xE0100, 7), (0x0042, 0xE0100, 8)],
+            default_ranges: &[(0xFE00, 0x0041, 1)],
+        }),
+        ..FontSpec::default()
+    };
+    let (dir, path) = fixture_embedder("embed-ivs", &spec);
+    let mut embedder = Embedder::new(&path, Some("IVS")).expect("embedder loads");
+
+    assert_eq!(embedder.glyph_id_for_variation('A', '\u{E0100}'), Some(7));
+    assert_eq!(embedder.glyph_id_for_variation('B', '\u{E0100}'), Some(8));
+    assert_eq!(embedder.glyph_id_for_variation('A', '\u{FE00}'), Some(2));
+    assert_eq!(embedder.glyph_id_for_variation('B', '\u{FE00}'), Some(3));
+    assert_eq!(embedder.glyph_id_for_variation('A', '\u{FE01}'), None);
+    assert_eq!(embedder.glyph_id_for_variation('A', '\u{E01EF}'), None);
+    assert_eq!(embedder.glyph_id_for_variation('Z', '\u{E0100}'), None);
+    assert_eq!(
+        embedder.glyph_id_for_codepoint_with_variation(u32::from('A'), Some(0xE0100)),
+        7
+    );
+    assert_eq!(
+        embedder.glyph_id_for_codepoint_with_variation(u32::from('A'), Some(0xFE00)),
+        2
+    );
+    assert_eq!(
+        embedder.glyph_id_for_codepoint_with_variation(u32::from('A'), Some(0xFE01)),
+        2
+    );
+    assert_eq!(
+        embedder.glyph_id_for_codepoint_with_variation(u32::from('A'), None),
+        2
+    );
+
+    let encoder = TextEncoder::new(&embedder);
+    // A base plus variation selector encodes to one glyph, not two.
+    assert_eq!(encoder.encode("A\u{E0100}"), vec![0x00, 0x07]);
+    assert_eq!(encoder.encode("B\u{E0100}"), vec![0x00, 0x08]);
+    assert_eq!(encoder.encode("A\u{FE00}"), vec![0x00, 0x02]);
+    assert_eq!(encoder.encode("A\u{E0100}A"), vec![0x00, 0x07, 0x00, 0x02]);
+    // Undefined sequences fall back to the base glyph (selector dropped).
+    assert_eq!(encoder.encode("A\u{E01EF}"), vec![0x00, 0x02]);
+    assert_eq!(encoder.encode("B\u{FE00}"), vec![0x00, 0x03]);
+
+    let embedded = embedder
+        .embed_with_variations(&[u32::from('A'), u32::from('a')], &[('A', '\u{E0100}')])
+        .expect("font embeds");
+    assert_eq!(
+        embedded.gid_map,
+        BTreeMap::<u16, u16>::from([(0, 0), (2, 2), (4, 4), (7, 7)])
+    );
+    assert_eq!(
+        embedded.subset_variation_to_gid,
+        BTreeMap::<(u32, u32), u16>::from([((0x0041, 0xE0100), 7), ((0x0041, 0xFE00), 2),])
+    );
+    // Variation glyphs map back to their base code point in ToUnicode.
+    assert_eq!(embedded.subset_gid_to_cp.get(&7), Some(&0x0041));
+    assert_eq!(embedded.widths.get(&7), Some(&650));
+    let cmap = String::from_utf8(embedded.to_unicode.clone()).expect("CMap is UTF-8");
+    assert!(cmap.contains("<0007> <0041>"));
+
+    // The subset is parseable and keeps the format 14 subtable.
+    let face = ttf_parser::Face::parse(&embedded.subset_bytes, 0).expect("subset parses");
+    assert_eq!(face.number_of_glyphs(), 9);
+    assert_eq!(face.glyph_index('A'), Some(ttf_parser::GlyphId(2)));
+    assert_eq!(
+        face.glyph_variation_index('A', '\u{E0100}'),
+        Some(ttf_parser::GlyphId(7))
+    );
+    assert_eq!(
+        face.glyph_variation_index('A', '\u{FE00}'),
+        Some(ttf_parser::GlyphId(2))
+    );
+    assert_eq!(
+        face.glyph_variation_index('B', '\u{E0100}'),
+        None,
+        "variation glyph for B was not retained"
+    );
+
+    assert_eq!(embedder.subset_gid_for_variation('A', '\u{E0100}'), Some(7));
+    assert_eq!(embedder.subset_gid_for_variation('A', '\u{FE00}'), Some(2));
+    assert_eq!(embedder.subset_gid_for_variation('B', '\u{FE00}'), None);
+    assert_eq!(
+        embedder.subset_gid_for_codepoint_with_variation(u32::from('A'), Some(0xE0100)),
+        7
+    );
+    let encoder = TextEncoder::new(&embedder);
+    assert_eq!(encoder.encode("A\u{E0100}"), vec![0x00, 0x07]);
+    assert_eq!(encoder.encode("A\u{FE00}"), vec![0x00, 0x02]);
+    assert_eq!(encoder.encode("A\u{E0100}A"), vec![0x00, 0x07, 0x00, 0x02]);
+
+    // A variation-only subset keeps the variant glyph and its UVS mapping.
+    let subset = embedder
+        .subset_with_variations(&[], &[('A', '\u{E0100}')])
+        .expect("subset builds");
+    assert_eq!(subset.gid_map, BTreeMap::<u16, u16>::from([(0, 0), (7, 7)]));
+    let subset_face = ttf_parser::Face::parse(&subset.bytes, 0).expect("subset parses");
+    assert_eq!(
+        subset_face.glyph_variation_index('A', '\u{E0100}'),
+        Some(ttf_parser::GlyphId(7))
+    );
+    assert_eq!(subset_face.glyph_index('A'), None);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn embedder_without_cmap_format_14_falls_back_to_base_glyph() {
+    let (dir, path) = fixture_embedder("embed-no-ivs", &FontSpec::default());
+    let mut embedder = Embedder::new(&path, Some("Plain")).expect("embedder loads");
+    assert_eq!(embedder.glyph_id_for_variation('A', '\u{E0100}'), None);
+    assert_eq!(
+        embedder.glyph_id_for_codepoint_with_variation(u32::from('A'), Some(0xE0100)),
+        2
+    );
+    let encoder = TextEncoder::new(&embedder);
+    assert_eq!(encoder.encode("A\u{E0100}"), vec![0x00, 0x02]);
+    assert_eq!(encoder.encode("A\u{FE00}"), vec![0x00, 0x02]);
+    assert_eq!(encoder.encode("A"), vec![0x00, 0x02]);
+    let embedded = embedder.embed(&[u32::from('A')]).expect("font embeds");
+    assert!(embedded.subset_variation_to_gid.is_empty());
+    assert_eq!(
+        embedded.gid_map,
+        BTreeMap::<u16, u16>::from([(0, 0), (2, 2)])
+    );
     let _ = fs::remove_dir_all(&dir);
 }

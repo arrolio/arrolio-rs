@@ -11,10 +11,63 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use ttf_parser::{head, hhea, loca, maxp, os2, GlyphId};
+use ttf_parser::{head, hhea, loca, maxp, os2, vorg, GlyphId};
 
 use crate::error::{ModelError, Result};
 use crate::font_tables;
+
+/// Whether `character` is a Unicode variation selector (VS1–VS16 in
+/// U+FE00–U+FE0F or VS17–VS256 in U+E0100–U+E01EF).
+pub fn is_variation_selector(character: char) -> bool {
+    matches!(u32::from(character), 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
+/// Vertical metrics for a PDF vertical font (`/DW2`, `/W2` and `/VORG` on
+/// a CIDFontType2), in 1000-unit PDF glyph space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerticalMetrics {
+    /// Default vertical advance (`DW2[0]`), the em advance.
+    pub default_advance: i64,
+    /// Default vertical origin Y (`DW2[1]` is `-default_origin_y`):
+    /// the `VORG` default when present, else the `vhea` ascender, else
+    /// the horizontal ascent.
+    pub default_origin_y: i64,
+    /// Sparse per-glyph vertical advances (`W2` `w1y`) from `vmtx`,
+    /// sorted by glyph id. Empty when the font has no `vmtx`.
+    pub vertical_advances: Vec<(u16, i64)>,
+    /// Sparse per-glyph vertical origin Y overrides (`VORG`), sorted by
+    /// glyph id. Empty when the font has no `VORG`.
+    pub vertical_origins: Vec<(u16, i64)>,
+}
+
+impl Default for VerticalMetrics {
+    fn default() -> Self {
+        Self {
+            default_advance: 1000,
+            default_origin_y: 0,
+            vertical_advances: Vec::new(),
+            vertical_origins: Vec::new(),
+        }
+    }
+}
+
+impl VerticalMetrics {
+    /// Vertical advance for `glyph_id`, falling back to the default.
+    pub fn advance(&self, glyph_id: u16) -> i64 {
+        self.vertical_advances
+            .binary_search_by_key(&glyph_id, |(gid, _)| *gid)
+            .map(|index| self.vertical_advances[index].1)
+            .unwrap_or(self.default_advance)
+    }
+
+    /// Vertical origin Y for `glyph_id`, falling back to the default.
+    pub fn origin_y(&self, glyph_id: u16) -> i64 {
+        self.vertical_origins
+            .binary_search_by_key(&glyph_id, |(gid, _)| *gid)
+            .map(|index| self.vertical_origins[index].1)
+            .unwrap_or(self.default_origin_y)
+    }
+}
 
 /// A run of consecutive glyph ids sharing a `/W` width array entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +97,9 @@ pub struct EmbeddedFont {
     /// Subset inverse cmap, preferring ASCII code points when several
     /// share a glyph.
     pub subset_gid_to_cp: BTreeMap<u16, u32>,
+    /// Subset UVS mappings `(base code point, variation selector) ->`
+    /// subset glyph id. Default UVS sequences resolve to the base glyph.
+    pub subset_variation_to_gid: BTreeMap<(u32, u32), u16>,
     /// Original glyph id → subset glyph id (identity for sparse subsets).
     pub gid_map: BTreeMap<u16, u16>,
     /// Subset glyph id → advance width in 1000-unit PDF glyph space.
@@ -54,6 +110,8 @@ pub struct EmbeddedFont {
     pub ascent: i64,
     pub descent: i64,
     pub cap_height: i64,
+    /// Vertical metrics for PDF vertical writing (`/DW2`, `/W2`, `/VORG`).
+    pub vertical_metrics: VerticalMetrics,
 }
 
 impl EmbeddedFont {
@@ -81,12 +139,14 @@ impl EmbeddedFont {
 #[derive(Debug, Clone)]
 struct SubsetMaps {
     cp_to_gid: BTreeMap<u32, u16>,
+    variation_to_gid: BTreeMap<(u32, u32), u16>,
 }
 
 struct SubsetBuild {
     closure: BTreeSet<u16>,
     bytes: Vec<u8>,
     gid_map: BTreeMap<u16, u16>,
+    variation_to_gid: BTreeMap<(u32, u32), u16>,
 }
 
 /// Parses a TrueType font and produces Type0/CIDFontType2 embedding data,
@@ -97,7 +157,12 @@ pub struct Embedder {
     base_font_name: String,
     data: Vec<u8>,
     unicode_to_gid: BTreeMap<u32, u16>,
+    variations: font_tables::VariationMappings,
     advances: Vec<u16>,
+    vertical_advances: Option<Vec<u16>>,
+    vertical_ascender: Option<i16>,
+    vorg_default_y: Option<i16>,
+    vorg_origins: BTreeMap<u16, i16>,
     units_per_em: u16,
     font_bbox: [i64; 4],
     ascent: i64,
@@ -121,7 +186,23 @@ impl Embedder {
             ModelError::Validation(format!("failed to parse font {}", font_path.display()))
         })?;
         let unicode_to_gid = font_tables::unicode_mappings(&data);
+        let variations = font_tables::variation_mappings(&data);
         let advances = font_tables::glyph_advances(&face).unwrap_or_default();
+        let vertical_advances = font_tables::vertical_glyph_advances(&face);
+        let vhea_table =
+            font_tables::table(&face, b"vhea").and_then(ttf_parser::vhea::Table::parse);
+        let vertical_ascender = vhea_table.map(|table| table.ascender);
+        let vorg_table = font_tables::table(&face, b"VORG").and_then(vorg::Table::parse);
+        let (vorg_default_y, vorg_origins) = match vorg_table {
+            Some(table) => {
+                let mut origins = BTreeMap::new();
+                for metric in table.metrics {
+                    origins.insert(metric.glyph_id.0, metric.y);
+                }
+                (Some(table.default_y), origins)
+            }
+            None => (None, BTreeMap::new()),
+        };
         let head_table = font_tables::table(&face, b"head").and_then(head::Table::parse);
         let units_per_em = head_table.map(|head| head.units_per_em).unwrap_or(1000);
         let font_bbox = match head_table {
@@ -159,7 +240,12 @@ impl Embedder {
             base_font_name,
             data,
             unicode_to_gid,
+            variations,
             advances,
+            vertical_advances,
+            vertical_ascender,
+            vorg_default_y,
+            vorg_origins,
             units_per_em,
             font_bbox,
             ascent,
@@ -197,9 +283,53 @@ impl Embedder {
         self.cap_height
     }
 
+    /// Vertical advance in font units for `glyph_id` from `vmtx`, or the
+    /// em advance (`units_per_em`) when the font has no vertical metrics.
+    pub fn vertical_advance(&self, glyph_id: u16) -> u16 {
+        self.vertical_advances
+            .as_ref()
+            .and_then(|advances| advances.get(usize::from(glyph_id)).copied())
+            .unwrap_or(self.units_per_em)
+    }
+
     /// The original `cmap` glyph id for `codepoint`, or 0 when absent.
     pub fn glyph_id_for_codepoint(&self, codepoint: u32) -> u16 {
         self.unicode_to_gid.get(&codepoint).copied().unwrap_or(0)
+    }
+
+    fn variation_gid(&self, base: u32, selector: u32) -> Option<u16> {
+        self.variations.gid(base, selector, &self.unicode_to_gid)
+    }
+
+    fn subset_variation_gid(&self, base: u32, selector: u32) -> Option<u16> {
+        match &self.subset_maps {
+            Some(maps) => maps.variation_to_gid.get(&(base, selector)).copied(),
+            None => self.variation_gid(base, selector),
+        }
+    }
+
+    /// The original glyph id for the Ideographic Variation Sequence
+    /// `base` + `selector`, or `None` when the font declares no UVS
+    /// mapping for the pair. Default UVS sequences resolve to the base
+    /// glyph.
+    pub fn glyph_id_for_variation(&self, base: char, selector: char) -> Option<u16> {
+        self.variation_gid(u32::from(base), u32::from(selector))
+    }
+
+    /// The glyph id for `codepoint`, applying `variation_selector` when
+    /// given. An undefined variation sequence falls back to the base
+    /// codepoint's glyph.
+    pub fn glyph_id_for_codepoint_with_variation(
+        &self,
+        codepoint: u32,
+        variation_selector: Option<u32>,
+    ) -> u16 {
+        match variation_selector {
+            Some(selector) => self
+                .variation_gid(codepoint, selector)
+                .unwrap_or_else(|| self.glyph_id_for_codepoint(codepoint)),
+            None => self.glyph_id_for_codepoint(codepoint),
+        }
     }
 
     /// The glyph id to encode `codepoint` with: the subset cmap after
@@ -211,10 +341,44 @@ impl Embedder {
         }
     }
 
+    /// The glyph id for the Ideographic Variation Sequence `base` +
+    /// `selector` in the subset maps after [`Embedder::embed`] /
+    /// [`Embedder::embed_with_variations`], else in the original font.
+    pub fn subset_gid_for_variation(&self, base: char, selector: char) -> Option<u16> {
+        self.subset_variation_gid(u32::from(base), u32::from(selector))
+    }
+
+    /// Subset-state counterpart of
+    /// [`Embedder::glyph_id_for_codepoint_with_variation`].
+    pub fn subset_gid_for_codepoint_with_variation(
+        &self,
+        codepoint: u32,
+        variation_selector: Option<u32>,
+    ) -> u16 {
+        match variation_selector {
+            Some(selector) => self
+                .subset_variation_gid(codepoint, selector)
+                .unwrap_or_else(|| self.subset_gid_for_codepoint(codepoint)),
+            None => self.subset_gid_for_codepoint(codepoint),
+        }
+    }
+
     /// Subsets the font to the glyphs used by `codepoints` plus `.notdef`
     /// and composite components, preserving glyph ids.
     pub fn subset(&self, codepoints: &[u32]) -> Result<SubsetFont> {
-        let build = self.build_subset(codepoints)?;
+        self.subset_with_variations(codepoints, &[])
+    }
+
+    /// Subsets the font to the glyphs used by `codepoints` and the
+    /// Ideographic Variation Sequences `(base, selector)` plus `.notdef`
+    /// and composite components, preserving glyph ids. Retained variation
+    /// sequences are rebuilt into a `cmap` format 14 subtable.
+    pub fn subset_with_variations(
+        &self,
+        codepoints: &[u32],
+        variations: &[(char, char)],
+    ) -> Result<SubsetFont> {
+        let build = self.build_subset(codepoints, variations)?;
         Ok(SubsetFont {
             bytes: build.bytes,
             gid_map: build.gid_map,
@@ -224,7 +388,20 @@ impl Embedder {
     /// Subsets the font and returns all Type0/CIDFontType2 embedding
     /// data. Also updates the subset cmap used by [`TextEncoder`].
     pub fn embed(&mut self, codepoints: &[u32]) -> Result<EmbeddedFont> {
-        let build = self.build_subset(codepoints)?;
+        self.embed_with_variations(codepoints, &[])
+    }
+
+    /// Like [`Embedder::embed`], also retaining the Ideographic Variation
+    /// Sequences `(base, selector)`. Variation glyphs are added to the
+    /// subset glyph closure and their `ToUnicode` entry maps back to the
+    /// base code point (unless a normal code point already owns the
+    /// glyph).
+    pub fn embed_with_variations(
+        &mut self,
+        codepoints: &[u32],
+        variations: &[(char, char)],
+    ) -> Result<EmbeddedFont> {
+        let build = self.build_subset(codepoints, variations)?;
         let cp_to_gid: BTreeMap<u32, u16> = self
             .unicode_to_gid
             .iter()
@@ -232,30 +409,40 @@ impl Embedder {
             .map(|(codepoint, gid)| (*codepoint, *gid))
             .collect();
         let ordered = invert_prefer_ascii(&cp_to_gid);
-        let gid_to_cp: BTreeMap<u16, u32> = ordered.iter().copied().collect();
+        let mut gid_to_cp: BTreeMap<u16, u32> = ordered.iter().copied().collect();
+        let mut to_unicode_order = ordered.clone();
+        // Variation glyphs map back to their base code point in ToUnicode
+        // unless a normal code point already owns the glyph.
+        for (&(base, _selector), &gid) in &build.variation_to_gid {
+            if let std::collections::btree_map::Entry::Vacant(entry) = gid_to_cp.entry(gid) {
+                entry.insert(base);
+                to_unicode_order.push((gid, base));
+            }
+        }
         let units_per_em = i64::from(self.units_per_em.max(1));
         let mut widths = BTreeMap::new();
-        for &(subset_gid, codepoint) in &ordered {
-            let Some(&original_gid) = self.unicode_to_gid.get(&codepoint) else {
-                continue;
-            };
+        for &(subset_gid, _) in &to_unicode_order {
             let advance = self
                 .advances
-                .get(original_gid as usize)
+                .get(usize::from(subset_gid))
                 .copied()
                 .unwrap_or(0);
             let width = (i64::from(advance) * 1000).div_euclid(units_per_em);
             widths.insert(subset_gid, width);
         }
-        let to_unicode = build_tounicode_stream(&ordered);
+        let retained_gids: Vec<u16> = to_unicode_order.iter().map(|(gid, _)| *gid).collect();
+        let vertical_metrics = self.build_vertical_metrics(&retained_gids);
+        let to_unicode = build_tounicode_stream(&to_unicode_order);
         self.subset_maps = Some(SubsetMaps {
             cp_to_gid: cp_to_gid.clone(),
+            variation_to_gid: build.variation_to_gid.clone(),
         });
         Ok(EmbeddedFont {
             base_font_name: self.base_font_name.clone(),
             subset_bytes: build.bytes,
             subset_cp_to_gid: cp_to_gid,
             subset_gid_to_cp: gid_to_cp,
+            subset_variation_to_gid: build.variation_to_gid,
             gid_map: build.gid_map,
             widths,
             to_unicode,
@@ -263,10 +450,47 @@ impl Embedder {
             ascent: self.ascent,
             descent: self.descent,
             cap_height: self.cap_height,
+            vertical_metrics,
         })
     }
 
-    fn build_subset(&self, codepoints: &[u32]) -> Result<SubsetBuild> {
+    fn build_vertical_metrics(&self, gids: &[u16]) -> VerticalMetrics {
+        let units_per_em = self.units_per_em.max(1);
+        let default_advance = scale_floor(i64::from(units_per_em), units_per_em);
+        let default_origin_y = match (self.vorg_default_y, self.vertical_ascender) {
+            (Some(y), _) => scale_floor(i64::from(y), units_per_em),
+            (None, Some(ascender)) => scale_floor(i64::from(ascender), units_per_em),
+            (None, None) => self.ascent,
+        };
+        let mut vertical_advances = Vec::new();
+        if let Some(advances) = &self.vertical_advances {
+            for &gid in gids {
+                let advance = advances
+                    .get(usize::from(gid))
+                    .copied()
+                    .unwrap_or(units_per_em);
+                vertical_advances.push((gid, scale_floor(i64::from(advance), units_per_em)));
+            }
+            vertical_advances.sort_unstable_by_key(|(gid, _)| *gid);
+            vertical_advances.dedup_by_key(|(gid, _)| *gid);
+        }
+        let mut vertical_origins = Vec::new();
+        for &gid in gids {
+            if let Some(&y) = self.vorg_origins.get(&gid) {
+                vertical_origins.push((gid, scale_floor(i64::from(y), units_per_em)));
+            }
+        }
+        vertical_origins.sort_unstable_by_key(|(gid, _)| *gid);
+        vertical_origins.dedup_by_key(|(gid, _)| *gid);
+        VerticalMetrics {
+            default_advance,
+            default_origin_y,
+            vertical_advances,
+            vertical_origins,
+        }
+    }
+
+    fn build_subset(&self, codepoints: &[u32], variations: &[(char, char)]) -> Result<SubsetBuild> {
         let face = font_tables::raw_face(&self.data).ok_or_else(|| {
             ModelError::Validation(format!("failed to parse font {}", self.font_path.display()))
         })?;
@@ -295,6 +519,11 @@ impl Embedder {
             .iter()
             .map(|codepoint| self.glyph_id_for_codepoint(*codepoint))
             .collect();
+        for &(base, selector) in variations {
+            if let Some(gid) = self.glyph_id_for_variation(base, selector) {
+                requested.insert(gid);
+            }
+        }
         requested.insert(0);
         for gid in &requested {
             if *gid >= num_glyphs {
@@ -350,7 +579,9 @@ impl Embedder {
         head_out[8..12].fill(0);
         head_out[50..52].copy_from_slice(&1i16.to_be_bytes());
         tables.insert(*b"head", head_out);
-        for tag in [b"hhea", b"maxp", b"hmtx", b"name", b"post"] {
+        for tag in [
+            b"hhea", b"maxp", b"hmtx", b"name", b"post", b"vhea", b"vmtx", b"VORG",
+        ] {
             if let Some(bytes) = font_tables::table(&face, tag) {
                 tables.insert(*tag, bytes.to_vec());
             }
@@ -361,7 +592,35 @@ impl Embedder {
             .filter(|(_, gid)| closure.contains(gid))
             .map(|(codepoint, gid)| (*codepoint, *gid))
             .collect();
-        tables.insert(*b"cmap", build_subset_cmap(&cp_to_gid));
+
+        // Retain UVS mappings whose glyphs survive in the subset.
+        let mut non_default_variations = BTreeMap::new();
+        for (&pair, &gid) in &self.variations.non_default {
+            if gid != 0 && closure.contains(&gid) {
+                non_default_variations.insert(pair, gid);
+            }
+        }
+        let mut default_variations = BTreeSet::new();
+        for &pair in &self.variations.default_sequences {
+            if let Some(&gid) = self.unicode_to_gid.get(&pair.0) {
+                if gid != 0 && closure.contains(&gid) {
+                    default_variations.insert(pair);
+                }
+            }
+        }
+        let mut variation_to_gid = BTreeMap::new();
+        for &(base, selector) in &default_variations {
+            if let Some(&gid) = self.unicode_to_gid.get(&base) {
+                variation_to_gid.insert((base, selector), gid);
+            }
+        }
+        for (&pair, &gid) in &non_default_variations {
+            variation_to_gid.insert(pair, gid);
+        }
+        tables.insert(
+            *b"cmap",
+            build_subset_cmap(&cp_to_gid, &default_variations, &non_default_variations),
+        );
         tables.insert(*b"loca", loca_out);
         tables.insert(*b"glyf", glyf_out);
         let bytes = build_sfnt(tables);
@@ -370,6 +629,7 @@ impl Embedder {
             closure,
             bytes,
             gid_map,
+            variation_to_gid,
         })
     }
 }
@@ -391,11 +651,34 @@ impl<'a> TextEncoder<'a> {
         self.embedder
     }
 
+    /// Encodes `text` as big-endian glyph ids. A base character followed
+    /// by a variation selector (`U+FE00`–`U+FE0F` or `U+E0100`–`U+E01EF`)
+    /// is emitted as a single glyph id resolved through the font's UVS
+    /// mapping (falling back to the base glyph when the sequence is
+    /// undefined); the selector itself is not encoded.
     pub fn encode(&self, text: &str) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(text.chars().count() * 2);
-        for character in text.chars() {
+        let characters: Vec<char> = text.chars().collect();
+        let mut bytes = Vec::with_capacity(characters.len() * 2);
+        let mut index = 0;
+        while index < characters.len() {
+            let character = characters[index];
+            if !is_variation_selector(character) {
+                if let Some(&selector) = characters
+                    .get(index + 1)
+                    .filter(|next| is_variation_selector(**next))
+                {
+                    let gid = self.embedder.subset_gid_for_codepoint_with_variation(
+                        u32::from(character),
+                        Some(u32::from(selector)),
+                    );
+                    bytes.extend_from_slice(&gid.to_be_bytes());
+                    index += 2;
+                    continue;
+                }
+            }
             let gid = self.embedder.subset_gid_for_codepoint(u32::from(character));
             bytes.extend_from_slice(&gid.to_be_bytes());
+            index += 1;
         }
         bytes
     }
@@ -484,7 +767,7 @@ fn build_tounicode_stream(gid_to_cp: &[(u16, u32)]) -> Vec<u8> {
     ];
     let entries: Vec<String> = gid_to_cp
         .iter()
-        .map(|(gid, codepoint)| format!("<{gid:04X}> <{codepoint:04X}>"))
+        .map(|(gid, codepoint)| format!("<{gid:04X}> <{}>", to_unicode_hex(*codepoint)))
         .collect();
     for chunk in entries.chunks(100) {
         lines.push(format!("{} beginbfchar", chunk.len()));
@@ -500,6 +783,22 @@ fn build_tounicode_stream(gid_to_cp: &[(u16, u32)]) -> Vec<u8> {
     stream.into_bytes()
 }
 
+/// Formats a code point as PDF ToUnicode UTF-16BE hex, using a surrogate
+/// pair for supplementary-plane code points.
+fn to_unicode_hex(codepoint: u32) -> String {
+    match char::from_u32(codepoint) {
+        Some(character) => {
+            let mut buffer = [0u16; 2];
+            character
+                .encode_utf16(&mut buffer)
+                .iter()
+                .map(|unit| format!("{unit:04X}"))
+                .collect()
+        }
+        None => format!("{codepoint:04X}"),
+    }
+}
+
 struct BmpSegment {
     start_cp: u16,
     end_cp: u16,
@@ -513,9 +812,14 @@ struct CmapGroup {
 }
 
 /// Rebuilds a `cmap` table for the subset, mirroring Fontisan's
-/// `Cmap::Builder`: a format 4 subtable for BMP code points and a
-/// format 12 subtable when supplementary-plane code points are present.
-fn build_subset_cmap(mappings: &BTreeMap<u32, u16>) -> Vec<u8> {
+/// `Cmap::Builder`: a format 4 subtable for BMP code points, a format 12
+/// subtable when supplementary-plane code points are present, and a
+/// format 14 subtable when UVS mappings are retained.
+fn build_subset_cmap(
+    mappings: &BTreeMap<u32, u16>,
+    default_variations: &BTreeSet<(u32, u32)>,
+    non_default_variations: &BTreeMap<(u32, u32), u16>,
+) -> Vec<u8> {
     let fallback: BTreeMap<u32, u16> = BTreeMap::from([(0u32, 0u16)]);
     let mappings = if mappings.is_empty() {
         &fallback
@@ -541,6 +845,11 @@ fn build_subset_cmap(mappings: &BTreeMap<u32, u16>) -> Vec<u8> {
         let index = subtables.len() - 1;
         records.push((3, 10, index));
         records.push((0, 4, index));
+    }
+    if !default_variations.is_empty() || !non_default_variations.is_empty() {
+        subtables.push(build_format_14(default_variations, non_default_variations));
+        let index = subtables.len() - 1;
+        records.push((0, 5, index));
     }
     let mut out = Vec::new();
     push_u16(&mut out, 0);
@@ -619,6 +928,83 @@ fn build_format_4(bmp: &BTreeMap<u32, u16>) -> Vec<u8> {
     out
 }
 
+fn build_format_14(
+    default_variations: &BTreeSet<(u32, u32)>,
+    non_default_variations: &BTreeMap<(u32, u32), u16>,
+) -> Vec<u8> {
+    let mut default_by_selector: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for &(base, selector) in default_variations {
+        default_by_selector.entry(selector).or_default().push(base);
+    }
+    let mut non_default_by_selector: BTreeMap<u32, Vec<(u32, u16)>> = BTreeMap::new();
+    for (&(base, selector), &gid) in non_default_variations {
+        non_default_by_selector
+            .entry(selector)
+            .or_default()
+            .push((base, gid));
+    }
+    let mut selectors: BTreeSet<u32> = default_by_selector.keys().copied().collect();
+    selectors.extend(non_default_by_selector.keys().copied());
+    let header_size = 10 + 11 * selectors.len();
+    let mut out = Vec::new();
+    push_u16(&mut out, 14);
+    push_u32(&mut out, 0);
+    push_u32(&mut out, selectors.len() as u32);
+    let mut body = Vec::new();
+    for selector in selectors {
+        let defaults = default_by_selector.remove(&selector).unwrap_or_default();
+        let mut non_defaults = non_default_by_selector
+            .remove(&selector)
+            .unwrap_or_default();
+        let mut default_offset = 0u32;
+        if !defaults.is_empty() {
+            default_offset = (header_size + body.len()) as u32;
+            let ranges = default_uvs_ranges(&defaults);
+            push_u32(&mut body, ranges.len() as u32);
+            for (start, additional) in ranges {
+                push_u24(&mut body, start);
+                body.push(additional);
+            }
+        }
+        let mut non_default_offset = 0u32;
+        if !non_defaults.is_empty() {
+            non_default_offset = (header_size + body.len()) as u32;
+            non_defaults.sort_unstable_by_key(|(base, _)| *base);
+            push_u32(&mut body, non_defaults.len() as u32);
+            for (base, gid) in non_defaults {
+                push_u24(&mut body, base);
+                push_u16(&mut body, gid);
+            }
+        }
+        push_u24(&mut out, selector);
+        push_u32(&mut out, default_offset);
+        push_u32(&mut out, non_default_offset);
+    }
+    out.extend_from_slice(&body);
+    let length = out.len() as u32;
+    out[2..6].copy_from_slice(&length.to_be_bytes());
+    out
+}
+
+fn default_uvs_ranges(bases: &[u32]) -> Vec<(u32, u8)> {
+    let mut sorted = bases.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut ranges: Vec<(u32, u8)> = Vec::new();
+    for base in sorted {
+        match ranges.last_mut() {
+            Some((start, additional))
+                if u64::from(*start) + u64::from(*additional) + 1 == u64::from(base)
+                    && *additional < u8::MAX =>
+            {
+                *additional += 1;
+            }
+            _ => ranges.push((base, 0)),
+        }
+    }
+    ranges
+}
+
 fn build_format_12(mappings: &BTreeMap<u32, u16>) -> Vec<u8> {
     let mut groups: Vec<CmapGroup> = Vec::new();
     for (&codepoint, &gid) in mappings {
@@ -655,6 +1041,10 @@ fn build_format_12(mappings: &BTreeMap<u32, u16>) -> Vec<u8> {
 
 fn push_u16(out: &mut Vec<u8>, value: u16) {
     out.extend_from_slice(&value.to_be_bytes());
+}
+
+fn push_u24(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_be_bytes()[1..]);
 }
 
 fn push_u32(out: &mut Vec<u8>, value: u32) {

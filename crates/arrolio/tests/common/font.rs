@@ -1,11 +1,32 @@
 //! Synthetic TrueType font builder shared by the font subsystem and PDF
 //! embedding integration tests.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 pub const NUM_GLYPHS: usize = 7;
 pub const ADVANCES: [u16; NUM_GLYPHS] = [500, 250, 600, 700, 550, 300, 600];
+const EXTRA_ADVANCES: [u16; 2] = [650, 675];
+
+#[derive(Clone, Copy, Debug)]
+pub struct VerticalSpec<'a> {
+    pub ascender: i16,
+    pub descender: i16,
+    pub line_gap: i16,
+    pub number_of_v_metrics: u16,
+    pub advances: &'a [u16],
+    pub vorg_default_y: Option<i16>,
+    pub vorg_origins: &'a [(u16, i16)],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct VariationSpec<'a> {
+    /// Non-default UVS mappings `(base, selector, gid)`.
+    pub non_default: &'a [(u32, u32, u16)],
+    /// Default UVS ranges `(selector, start, additional_count)`.
+    pub default_ranges: &'a [(u32, u32, u8)],
+}
 
 #[derive(Clone)]
 pub struct FontSpec<'a> {
@@ -16,6 +37,9 @@ pub struct FontSpec<'a> {
     pub number_of_h_metrics: u16,
     pub units_per_em: u16,
     pub cap_height: i16,
+    pub extra_glyphs: usize,
+    pub vertical: Option<VerticalSpec<'a>>,
+    pub variations: Option<VariationSpec<'a>>,
 }
 
 impl<'a> Default for FontSpec<'a> {
@@ -28,7 +52,24 @@ impl<'a> Default for FontSpec<'a> {
             number_of_h_metrics: NUM_GLYPHS as u16,
             units_per_em: 1000,
             cap_height: 700,
+            extra_glyphs: 0,
+            vertical: None,
+            variations: None,
         }
+    }
+}
+
+fn glyph_count(spec: &FontSpec<'_>) -> usize {
+    NUM_GLYPHS + spec.extra_glyphs
+}
+
+fn advance_for(glyph_index: usize) -> u16 {
+    match glyph_index {
+        index if index < NUM_GLYPHS => ADVANCES[index],
+        index => EXTRA_ADVANCES
+            .get(index - NUM_GLYPHS)
+            .copied()
+            .unwrap_or(600),
     }
 }
 
@@ -83,8 +124,8 @@ fn composite_glyph() -> Vec<u8> {
     glyph
 }
 
-fn glyf_and_loca() -> (Vec<u8>, Vec<u8>) {
-    let glyphs = [
+fn glyf_and_loca(spec: &FontSpec<'_>) -> (Vec<u8>, Vec<u8>) {
+    let mut glyphs = vec![
         simple_glyph(500, 700), // 0 .notdef
         Vec::new(),             // 1 space (empty)
         simple_glyph(600, 700), // 2 A
@@ -93,6 +134,9 @@ fn glyf_and_loca() -> (Vec<u8>, Vec<u8>) {
         simple_glyph(300, 300), // 5 acute
         composite_glyph(),      // 6 Aacute (A + acute)
     ];
+    for index in NUM_GLYPHS..glyph_count(spec) {
+        glyphs.push(simple_glyph(advance_for(index) as i16, 700));
+    }
     let mut glyf = Vec::new();
     let mut offsets = Vec::new();
     for glyph in &glyphs {
@@ -134,27 +178,66 @@ fn hhea_table(spec: &FontSpec<'_>) -> Vec<u8> {
     table
 }
 
-fn maxp_table() -> Vec<u8> {
+fn maxp_table(spec: &FontSpec<'_>) -> Vec<u8> {
     let mut table = vec![0u8; 32];
     table[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
-    table[4..6].copy_from_slice(&(NUM_GLYPHS as u16).to_be_bytes());
+    let count = glyph_count(spec) as u16;
+    table[4..6].copy_from_slice(&count.to_be_bytes());
     table
 }
 
 fn hmtx_table(spec: &FontSpec<'_>) -> Vec<u8> {
     let mut table = Vec::new();
-    let count = usize::from(spec.number_of_h_metrics).min(NUM_GLYPHS);
-    for advance in &ADVANCES[..count] {
-        push_u16(&mut table, *advance);
+    let count = usize::from(spec.number_of_h_metrics).min(glyph_count(spec));
+    for index in 0..count {
+        push_u16(&mut table, advance_for(index));
         push_i16(&mut table, 0);
     }
-    for _ in count..NUM_GLYPHS {
+    for _ in count..glyph_count(spec) {
         push_i16(&mut table, 0); // left side bearing
     }
     table
 }
 
-fn cmap_table() -> Vec<u8> {
+fn vhea_table(vertical: &VerticalSpec<'_>) -> Vec<u8> {
+    let mut table = vec![0u8; 36];
+    table[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+    table[4..6].copy_from_slice(&vertical.ascender.to_be_bytes());
+    table[6..8].copy_from_slice(&vertical.descender.to_be_bytes());
+    table[8..10].copy_from_slice(&vertical.line_gap.to_be_bytes());
+    table[34..36].copy_from_slice(&vertical.number_of_v_metrics.to_be_bytes());
+    table
+}
+
+fn vmtx_table(vertical: &VerticalSpec<'_>, glyph_count: usize) -> Vec<u8> {
+    let mut table = Vec::new();
+    let count = usize::from(vertical.number_of_v_metrics).min(glyph_count);
+    for index in 0..count {
+        let advance = vertical.advances.get(index).copied().unwrap_or(0);
+        push_u16(&mut table, advance);
+        push_i16(&mut table, 0);
+    }
+    for _ in count..glyph_count {
+        push_i16(&mut table, 0);
+    }
+    table
+}
+
+fn vorg_table(vertical: &VerticalSpec<'_>) -> Vec<u8> {
+    let mut origins = vertical.vorg_origins.to_vec();
+    origins.sort_unstable_by_key(|(gid, _)| *gid);
+    let mut table = Vec::new();
+    push_u32(&mut table, 0x0001_0000);
+    push_i16(&mut table, vertical.vorg_default_y.unwrap_or(0));
+    push_u16(&mut table, origins.len() as u16);
+    for (gid, y) in origins {
+        push_u16(&mut table, gid);
+        push_i16(&mut table, y);
+    }
+    table
+}
+
+fn build_format_4_subtable() -> Vec<u8> {
     let mappings: [(u16, u16); 7] = [
         (0x0020, 1), // space
         (0x0041, 2), // A
@@ -194,13 +277,95 @@ fn cmap_table() -> Vec<u8> {
     }
     let length = subtable.len() as u16;
     subtable[2..4].copy_from_slice(&length.to_be_bytes());
+    subtable
+}
+
+fn push_u24(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_be_bytes()[1..]);
+}
+
+#[derive(Default)]
+struct SelectorVariations {
+    defaults: Vec<(u32, u8)>,
+    non_defaults: Vec<(u32, u16)>,
+}
+
+fn build_format_14_subtable(variations: &VariationSpec<'_>) -> Vec<u8> {
+    let mut selectors: BTreeMap<u32, SelectorVariations> = BTreeMap::new();
+    for &(selector, start, additional) in variations.default_ranges {
+        selectors
+            .entry(selector)
+            .or_default()
+            .defaults
+            .push((start, additional));
+    }
+    for &(base, selector, gid) in variations.non_default {
+        selectors
+            .entry(selector)
+            .or_default()
+            .non_defaults
+            .push((base, gid));
+    }
+    let header_size = 10 + 11 * selectors.len();
+    let mut out = Vec::new();
+    push_u16(&mut out, 14);
+    push_u32(&mut out, 0);
+    push_u32(&mut out, selectors.len() as u32);
+    let mut body = Vec::new();
+    for (selector, mut selector_variations) in selectors {
+        let mut default_offset = 0u32;
+        if !selector_variations.defaults.is_empty() {
+            default_offset = (header_size + body.len()) as u32;
+            push_u32(&mut body, selector_variations.defaults.len() as u32);
+            for (start, additional) in selector_variations.defaults {
+                push_u24(&mut body, start);
+                body.push(additional);
+            }
+        }
+        let mut non_default_offset = 0u32;
+        if !selector_variations.non_defaults.is_empty() {
+            non_default_offset = (header_size + body.len()) as u32;
+            selector_variations
+                .non_defaults
+                .sort_unstable_by_key(|(base, _)| *base);
+            push_u32(&mut body, selector_variations.non_defaults.len() as u32);
+            for (base, gid) in selector_variations.non_defaults {
+                push_u24(&mut body, base);
+                push_u16(&mut body, gid);
+            }
+        }
+        push_u24(&mut out, selector);
+        push_u32(&mut out, default_offset);
+        push_u32(&mut out, non_default_offset);
+    }
+    out.extend_from_slice(&body);
+    let length = out.len() as u32;
+    out[2..6].copy_from_slice(&length.to_be_bytes());
+    out
+}
+
+fn cmap_table(spec: &FontSpec<'_>) -> Vec<u8> {
+    let mut subtables: Vec<(u16, u16, Vec<u8>)> = vec![(3, 1, build_format_4_subtable())];
+    if let Some(variations) = &spec.variations {
+        subtables.push((0, 5, build_format_14_subtable(variations)));
+    }
     let mut table = Vec::new();
     push_u16(&mut table, 0);
-    push_u16(&mut table, 1);
-    push_u16(&mut table, 3); // platformID
-    push_u16(&mut table, 1); // encodingID
-    push_u32(&mut table, 12); // offset
-    table.extend_from_slice(&subtable);
+    push_u16(&mut table, subtables.len() as u16);
+    let mut offset = 4 + 8 * subtables.len();
+    let mut offsets = Vec::new();
+    for (_, _, subtable) in &subtables {
+        offsets.push(offset);
+        offset += subtable.len();
+    }
+    for ((platform, encoding, _), subtable_offset) in subtables.iter().zip(offsets) {
+        push_u16(&mut table, *platform);
+        push_u16(&mut table, *encoding);
+        push_u32(&mut table, subtable_offset as u32);
+    }
+    for (_, _, subtable) in subtables {
+        table.extend_from_slice(&subtable);
+    }
     table
 }
 
@@ -312,19 +477,27 @@ fn assemble_sfnt(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
 }
 
 pub fn build_font(spec: &FontSpec<'_>) -> Vec<u8> {
-    let (glyf, loca) = glyf_and_loca();
-    let tables: Vec<([u8; 4], Vec<u8>)> = vec![
-        (*b"cmap", cmap_table()),
+    let (glyf, loca) = glyf_and_loca(spec);
+    let count = glyph_count(spec);
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
+        (*b"cmap", cmap_table(spec)),
         (*b"glyf", glyf),
         (*b"head", head_table(spec)),
         (*b"hhea", hhea_table(spec)),
         (*b"hmtx", hmtx_table(spec)),
         (*b"loca", loca),
-        (*b"maxp", maxp_table()),
+        (*b"maxp", maxp_table(spec)),
         (*b"name", name_table(spec)),
         (*b"OS/2", os2_table(spec)),
         (*b"post", post_table()),
     ];
+    if let Some(vertical) = &spec.vertical {
+        tables.push((*b"vhea", vhea_table(vertical)));
+        tables.push((*b"vmtx", vmtx_table(vertical, count)));
+        if vertical.vorg_default_y.is_some() || !vertical.vorg_origins.is_empty() {
+            tables.push((*b"VORG", vorg_table(vertical)));
+        }
+    }
     assemble_sfnt(tables)
 }
 

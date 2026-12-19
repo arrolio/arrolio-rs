@@ -114,6 +114,30 @@ impl AfmMetrics {
     pub fn line_height(&self, font_size: f64, line_spacing: f64) -> f64 {
         (self.ascender - self.descender) * font_size / UNITS_PER_EM * line_spacing
     }
+
+    /// AFM standard fonts carry no vertical metrics; fall back to the
+    /// horizontal ascender.
+    pub fn vertical_ascender(&self, font_size: f64) -> f64 {
+        self.ascender(font_size)
+    }
+
+    /// AFM standard fonts carry no vertical metrics; fall back to the
+    /// horizontal descender.
+    pub fn vertical_descender(&self, font_size: f64) -> f64 {
+        self.descender(font_size)
+    }
+
+    /// AFM standard fonts carry no vertical metrics; fall back to the
+    /// horizontal ascender minus descender.
+    pub fn vertical_height(&self, font_size: f64) -> f64 {
+        self.vertical_ascender(font_size) - self.vertical_descender(font_size)
+    }
+
+    /// AFM standard fonts carry no vertical metrics; the default em
+    /// advance applies.
+    pub fn vertical_advance(&self, _character: char, font_size: f64) -> f64 {
+        font_size
+    }
 }
 
 fn parse_char_metric(line: &str) -> Option<(u32, f64)> {
@@ -158,6 +182,9 @@ pub struct TrueTypeMetrics {
     ascender: Option<i16>,
     descender: Option<i16>,
     cap_height: Option<i16>,
+    vertical_advances: Option<Vec<u16>>,
+    vertical_ascender: Option<i16>,
+    vertical_descender: Option<i16>,
 }
 
 impl TrueTypeMetrics {
@@ -184,6 +211,8 @@ impl TrueTypeMetrics {
         let cap_height = font_tables::table(&face, b"OS/2")
             .and_then(ttf_parser::os2::Table::parse)
             .map(|os2| os2.capital_height().unwrap_or(700));
+        let vertical_advances = font_tables::vertical_glyph_advances(&face);
+        let vhea = font_tables::table(&face, b"vhea").and_then(ttf_parser::vhea::Table::parse);
         Ok(Self {
             font_name: font_name.to_string(),
             units_per_em,
@@ -192,6 +221,9 @@ impl TrueTypeMetrics {
             ascender: hhea.map(|table| table.ascender),
             descender: hhea.map(|table| table.descender),
             cap_height,
+            vertical_advances,
+            vertical_ascender: vhea.map(|table| table.ascender),
+            vertical_descender: vhea.map(|table| table.descender),
         })
     }
 
@@ -246,6 +278,50 @@ impl TrueTypeMetrics {
     /// derived from the ascender/descender ratio.
     pub fn line_height(&self, font_size: f64, line_spacing: f64) -> f64 {
         font_size * line_spacing
+    }
+
+    /// Vertical ascender scaled by `font_size`. Falls back to the
+    /// horizontal ascender (or 800 units) when the font has no `vhea`.
+    pub fn vertical_ascender(&self, font_size: f64) -> f64 {
+        let value = self
+            .vertical_ascender
+            .unwrap_or(self.ascender.unwrap_or(800));
+        (f64::from(value) / self.units_per_em()) * font_size
+    }
+
+    /// Vertical descender scaled by `font_size`. Falls back to the
+    /// horizontal descender (or -200 units) when the font has no `vhea`.
+    pub fn vertical_descender(&self, font_size: f64) -> f64 {
+        let value = self
+            .vertical_descender
+            .unwrap_or(self.descender.unwrap_or(-200));
+        (f64::from(value) / self.units_per_em()) * font_size
+    }
+
+    /// Vertical em height (`vhea` ascender minus descender), falling back
+    /// to the fallback vertical ascender/descender difference.
+    pub fn vertical_height(&self, font_size: f64) -> f64 {
+        self.vertical_ascender(font_size) - self.vertical_descender(font_size)
+    }
+
+    /// Vertical advance of `gid` scaled by `font_size`. Uses `vmtx` when
+    /// present and the em advance (`units_per_em`) otherwise.
+    pub fn vertical_advance_by_gid(&self, gid: u16, font_size: f64) -> f64 {
+        let advance = self
+            .vertical_advances
+            .as_ref()
+            .and_then(|advances| advances.get(usize::from(gid)).copied())
+            .unwrap_or(self.units_per_em);
+        f64::from(advance) * font_size / self.units_per_em()
+    }
+
+    /// Vertical advance of `character` scaled by `font_size` (0 when the
+    /// character is not in the font's cmap).
+    pub fn vertical_advance(&self, character: char, font_size: f64) -> f64 {
+        let Some(gid) = self.cmap.get(&(character as u32)).copied() else {
+            return 0.0;
+        };
+        self.vertical_advance_by_gid(gid, font_size)
     }
 }
 
@@ -310,6 +386,34 @@ impl Metrics {
         match self {
             Metrics::Afm(metrics) => metrics.line_height(font_size, line_spacing),
             Metrics::TrueType(metrics) => metrics.line_height(font_size, line_spacing),
+        }
+    }
+
+    pub fn vertical_ascender(&self, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.vertical_ascender(font_size),
+            Metrics::TrueType(metrics) => metrics.vertical_ascender(font_size),
+        }
+    }
+
+    pub fn vertical_descender(&self, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.vertical_descender(font_size),
+            Metrics::TrueType(metrics) => metrics.vertical_descender(font_size),
+        }
+    }
+
+    pub fn vertical_height(&self, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.vertical_height(font_size),
+            Metrics::TrueType(metrics) => metrics.vertical_height(font_size),
+        }
+    }
+
+    pub fn vertical_advance(&self, character: char, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.vertical_advance(character, font_size),
+            Metrics::TrueType(metrics) => metrics.vertical_advance(character, font_size),
         }
     }
 }
@@ -529,6 +633,34 @@ impl GlyphMeasurer {
         match &self.metrics {
             Some(metrics) => metrics.line_height(font_size, line_spacing),
             None => font_size * 1.2,
+        }
+    }
+
+    pub fn vertical_ascender(&self, font_size: f64) -> f64 {
+        match &self.metrics {
+            Some(metrics) => metrics.vertical_ascender(font_size),
+            None => font_size * 0.8,
+        }
+    }
+
+    pub fn vertical_descender(&self, font_size: f64) -> f64 {
+        match &self.metrics {
+            Some(metrics) => metrics.vertical_descender(font_size),
+            None => -font_size * 0.2,
+        }
+    }
+
+    pub fn vertical_height(&self, font_size: f64) -> f64 {
+        match &self.metrics {
+            Some(metrics) => metrics.vertical_height(font_size),
+            None => font_size,
+        }
+    }
+
+    pub fn vertical_advance(&self, character: char, font_size: f64) -> f64 {
+        match &self.metrics {
+            Some(metrics) => metrics.vertical_advance(character, font_size),
+            None => font_size,
         }
     }
 

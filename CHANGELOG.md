@@ -4,6 +4,24 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (vertical font metrics and IVS support)
+
+- `TrueTypeMetrics`/`Metrics`/`GlyphMeasurer`: vertical metrics —
+  `vertical_ascender`, `vertical_descender`, `vertical_height`,
+  `vertical_advance` (via `vhea`/`vmtx`), with horizontal/em fallbacks.
+- `font_embed`: `VerticalMetrics` (1000-unit PDF space advances and
+  `VORG` origins) on `EmbeddedFont`; subsets copy `vhea`/`vmtx`/`VORG`;
+  `Embedder::vertical_advance`.
+- Ideographic Variation Sequences: raw cmap format 14 parser in
+  `font_tables` (selector records, default/non-default UVS);
+  `Embedder::glyph_id_for_variation`,
+  `glyph_id_for_codepoint_with_variation`, variation-aware subsetting
+  and `embed_with_variations`, format 14 rebuilt in subset cmap,
+  `EmbeddedFont.subset_variation_to_gid`; `TextEncoder` consumes
+  base + variation selector as one glyph; surrogate-pair ToUnicode.
+- 4 tests added (synthetic vertical tables and cmap format 14); full
+  suite at 634 tests.
+
 ### Added — 2026-12-20 (annotation lane placement pass)
 
 - `arrolio::annotation_lanes::place_annotations` (re-exported as
