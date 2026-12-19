@@ -4,6 +4,16 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (PPS to PDF renderer)
+
+- `arrolio::render_pdf::render_pdf`: one-page PDF 2.0 from a
+  `PagePresentation` built on `claricle-pdf`'s COS model and serializer —
+  shapes (rect, ellipse, polygon, line) with fill/stroke styles, paths
+  (`M`/`L`/`C`/`Q`/`Z`), glyph text runs mapped to standard-14 Type1 base
+  fonts (Times/Helvetica/Courier, unknown → Helvetica) with baseline `Tm`
+  and per-glyph advances, `BDC`/`EMC` marked content, and link annotations;
+  image draws are skipped without failing.
+
 ### Added — 2026-12-19 (shared XML reader)
 
 - `arrolio::xml`: minimal XML reader used by the front ends (elements,

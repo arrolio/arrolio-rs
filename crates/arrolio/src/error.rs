@@ -21,6 +21,8 @@ pub enum ModelError {
         column: usize,
         message: String,
     },
+    #[error("pdf error: {0}")]
+    Pdf(#[from] claricle_pdf::Error),
 }
 
 pub type Result<T> = std::result::Result<T, ModelError>;
