@@ -39,10 +39,14 @@
 //! * link annotations — `BeginAnnotation` with a `rect` and a text/`href`
 //!   target become `/Subtype /Link` annotations on the page.
 //!
-//! Skipped without failing the render: missing or unparsable font/image
-//! files, JPEG2000 and SVG images whose rasterization is unavailable,
-//! glyph-id-only runs without `text`, per-glyph offsets, and non-link
-//! annotations.
+//! Constructs the renderer cannot express are skipped without failing the
+//! render (missing or unparsable font/image files, JPEG2000 and unavailable
+//! SVG rasterization, glyph-id-only runs without `text`, per-glyph offsets,
+//! and non-link annotations). They are reported as typed diagnostics in the
+//! [`RenderReport`] returned by [`render_pdf_with_report`],
+//! [`render_pdf_with_options_and_report`], [`render_document_with_report`]
+//! and [`render_document_with_options_and_report`]; the legacy functions
+//! return only the PDF bytes and discard the diagnostics.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -51,6 +55,9 @@ use std::process::Stdio;
 use claricle_pdf::model::{Document, Value};
 
 use crate::common::{DecorationKind, PathOp, Style};
+use crate::diagnostics::{
+    Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
+};
 use crate::error::{ModelError, Result};
 use crate::font_embed::{EmbeddedFont, Embedder, TextEncoder};
 use crate::pps::{
@@ -61,7 +68,38 @@ use crate::psm::{Orientation, TextDirection};
 
 mod document;
 
-pub use document::{render_document, render_document_with_options, DocumentMetadata, PdfPage};
+pub use document::{
+    render_document, render_document_with_options, render_document_with_options_and_report,
+    render_document_with_report, DocumentMetadata, PdfPage,
+};
+
+/// Rendered PDF bytes plus the typed diagnostics emitted while rendering.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderReport {
+    pub bytes: Vec<u8>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+fn push_renderer_diagnostic(
+    diagnostics: &mut Vec<Diagnostic>,
+    page: Option<u32>,
+    code: &str,
+    severity: Severity,
+    message: String,
+    path: Option<String>,
+    extra: serde_json::Map<String, serde_json::Value>,
+) {
+    let source = DiagnosticSource::Structured(DiagnosticSourceObject {
+        stage: Some(DiagnosticStage::Renderer),
+        path,
+        page,
+        extra,
+        ..DiagnosticSourceObject::default()
+    });
+    if let Ok(diagnostic) = Diagnostic::new(code, severity, message) {
+        diagnostics.push(diagnostic.with_source(source));
+    }
+}
 
 /// Options controlling font and image embedding in the PDF renderer.
 ///
@@ -86,7 +124,24 @@ pub struct RenderOptions {
 /// positive number, and [`ModelError::Pdf`] when the claricle serializer
 /// fails.
 pub fn render_pdf(page: &PagePresentation, width: f64, height: f64) -> Result<Vec<u8>> {
-    render_pdf_with_options(page, width, height, &RenderOptions::default())
+    Ok(render_pdf_with_report(page, width, height)?.bytes)
+}
+
+/// Render a `PagePresentation` as a one-page PDF, returning the bytes and
+/// the renderer diagnostics (e.g. `ARO-RENDERER-002` for a font that could
+/// not be embedded).
+///
+/// # Errors
+///
+/// Returns [`ModelError::Validation`] when the page size is not a finite
+/// positive number, and [`ModelError::Pdf`] when the claricle serializer
+/// fails.
+pub fn render_pdf_with_report(
+    page: &PagePresentation,
+    width: f64,
+    height: f64,
+) -> Result<RenderReport> {
+    render_pdf_with_options_and_report(page, width, height, &RenderOptions::default())
 }
 
 /// Render a `PagePresentation` as a one-page PDF with embedding options.
@@ -102,7 +157,24 @@ pub fn render_pdf_with_options(
     height: f64,
     options: &RenderOptions,
 ) -> Result<Vec<u8>> {
-    render_document_with_options(
+    Ok(render_pdf_with_options_and_report(page, width, height, options)?.bytes)
+}
+
+/// Render a `PagePresentation` as a one-page PDF with embedding options,
+/// returning the bytes and the renderer diagnostics.
+///
+/// # Errors
+///
+/// Returns [`ModelError::Validation`] when the page size is not a finite
+/// positive number, and [`ModelError::Pdf`] when the claricle serializer
+/// fails.
+pub fn render_pdf_with_options_and_report(
+    page: &PagePresentation,
+    width: f64,
+    height: f64,
+    options: &RenderOptions,
+) -> Result<RenderReport> {
+    render_document_with_options_and_report(
         &[PdfPage {
             presentation: page,
             width,
@@ -183,10 +255,12 @@ impl EmbeddedFontSet {
 /// name (the PPS font resource's `name`) and embedding each font present in
 /// `font_paths` that has codepoints (Ruby
 /// `Renderer::Pdf::FontEmbedding#prepare_embedded_fonts`). Missing or
-/// unparsable fonts are skipped so the standard-14 path takes over.
+/// unparsable fonts are reported as `ARO-RENDERER-002` diagnostics and the
+/// standard-14 substitute path takes over.
 fn prepare_embedded_fonts(
     pages: &[PdfPage<'_>],
     font_paths: &BTreeMap<String, String>,
+    diagnostics: &mut Vec<Diagnostic>,
 ) -> EmbeddedFontSet {
     let mut set = EmbeddedFontSet::new();
     if font_paths.is_empty() {
@@ -220,14 +294,78 @@ fn prepare_embedded_fonts(
         let Some(cps) = codepoints.get(font_name) else {
             continue;
         };
-        if cps.is_empty() || !Path::new(path).is_file() {
+        if cps.is_empty() {
             continue;
         }
-        let Ok(mut embedder) = Embedder::new(path, Some(font_name)) else {
+        let substitute = standard_base_font(font_name).to_string();
+        let mut extra = serde_json::Map::new();
+        extra.insert(
+            "font".to_string(),
+            serde_json::Value::String(font_name.clone()),
+        );
+        extra.insert(
+            "substitute".to_string(),
+            serde_json::Value::String(substitute.clone()),
+        );
+        if !Path::new(path).is_file() {
+            extra.insert(
+                "reason".to_string(),
+                serde_json::Value::String("missing".to_string()),
+            );
+            push_renderer_diagnostic(
+                diagnostics,
+                None,
+                "ARO-RENDERER-002",
+                Severity::Warning,
+                format!(
+                    "font `{font_name}` could not be embedded from `{path}`: file not found; substitute `{substitute}` used"
+                ),
+                Some(path.clone()),
+                extra,
+            );
             continue;
+        }
+        let mut embedder = match Embedder::new(path, Some(font_name)) {
+            Ok(embedder) => embedder,
+            Err(error) => {
+                extra.insert(
+                    "reason".to_string(),
+                    serde_json::Value::String("parse".to_string()),
+                );
+                push_renderer_diagnostic(
+                    diagnostics,
+                    None,
+                    "ARO-RENDERER-002",
+                    Severity::Warning,
+                    format!(
+                        "font `{font_name}` could not be embedded from `{path}`: {error}; substitute `{substitute}` used"
+                    ),
+                    Some(path.clone()),
+                    extra,
+                );
+                continue;
+            }
         };
-        let Ok(embedded) = embedder.embed(cps) else {
-            continue;
+        let embedded = match embedder.embed(cps) {
+            Ok(embedded) => embedded,
+            Err(error) => {
+                extra.insert(
+                    "reason".to_string(),
+                    serde_json::Value::String("embed".to_string()),
+                );
+                push_renderer_diagnostic(
+                    diagnostics,
+                    None,
+                    "ARO-RENDERER-002",
+                    Severity::Warning,
+                    format!(
+                        "font `{font_name}` could not be embedded from `{path}`: {error}; substitute `{substitute}` used"
+                    ),
+                    Some(path.clone()),
+                    extra,
+                );
+                continue;
+            }
         };
         let resource = format!("EF{}", set.records.len() + 1);
         let index = set.records.len();
@@ -510,6 +648,8 @@ struct Renderer<'a> {
     embedded: &'a EmbeddedFontSet,
     annotations: Vec<LinkAnnotation>,
     xobjects: BTreeSet<String>,
+    diagnostics: &'a mut Vec<Diagnostic>,
+    reported_images: BTreeSet<String>,
 }
 
 impl<'a> Renderer<'a> {
@@ -519,6 +659,7 @@ impl<'a> Renderer<'a> {
         fonts: &'a mut FontRegistry,
         images: &'a mut ImageRegistry,
         embedded: &'a EmbeddedFontSet,
+        diagnostics: &'a mut Vec<Diagnostic>,
     ) -> Self {
         Renderer {
             page,
@@ -529,7 +670,27 @@ impl<'a> Renderer<'a> {
             embedded,
             annotations: Vec::new(),
             xobjects: BTreeSet::new(),
+            diagnostics,
+            reported_images: BTreeSet::new(),
         }
+    }
+
+    fn report(
+        &mut self,
+        code: &str,
+        message: String,
+        extra: serde_json::Map<String, serde_json::Value>,
+    ) {
+        let page = self.page.page.number;
+        push_renderer_diagnostic(
+            self.diagnostics,
+            Some(page),
+            code,
+            Severity::Warning,
+            message,
+            None,
+            extra,
+        );
     }
 
     fn render(&mut self) {
@@ -581,6 +742,16 @@ impl<'a> Renderer<'a> {
             .as_ref()
             .and_then(|images| images.get(&draw.image))
         else {
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "image".to_string(),
+                serde_json::Value::String(draw.image.clone()),
+            );
+            self.report(
+                "ARO-RENDERER-003",
+                format!("image resource `{}` not found; draw skipped", draw.image),
+                extra,
+            );
             return;
         };
         let rect = normalize_rect(draw.rect);
@@ -589,9 +760,50 @@ impl<'a> Renderer<'a> {
             || rect.width <= 0.0
             || rect.height <= 0.0
         {
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "image".to_string(),
+                serde_json::Value::String(resource.image_ref.clone()),
+            );
+            extra.insert(
+                "reason".to_string(),
+                serde_json::Value::String("invalid_geometry".to_string()),
+            );
+            self.report(
+                "ARO-RENDERER-003",
+                format!(
+                    "image `{}` has invalid draw geometry; draw skipped",
+                    resource.image_ref
+                ),
+                extra,
+            );
             return;
         }
         let Some(name) = self.images.register(resource) else {
+            if self.reported_images.insert(resource.image_ref.clone()) {
+                let reason = match resource.format {
+                    ImageFormat::Jpeg2000 => "JPEG2000 images are not supported",
+                    ImageFormat::Svg => "SVG could not be rasterized",
+                    _ => "image could not be loaded or decoded",
+                };
+                let mut extra = serde_json::Map::new();
+                extra.insert(
+                    "image".to_string(),
+                    serde_json::Value::String(resource.image_ref.clone()),
+                );
+                extra.insert(
+                    "reason".to_string(),
+                    serde_json::Value::String(reason.to_string()),
+                );
+                self.report(
+                    "ARO-RENDERER-003",
+                    format!(
+                        "image `{}` could not be embedded: {reason}; draw skipped",
+                        resource.image_ref
+                    ),
+                    extra,
+                );
+            }
             return;
         };
         let x = rect.x;
@@ -866,6 +1078,22 @@ impl<'a> Renderer<'a> {
 
     fn glyph_text(&mut self, run: &GlyphRun) {
         let Some(text) = run.text.as_deref() else {
+            if run.glyphs.as_ref().is_some_and(|glyphs| !glyphs.is_empty()) {
+                let mut extra = serde_json::Map::new();
+                extra.insert(
+                    "font".to_string(),
+                    serde_json::Value::String(run.font.clone()),
+                );
+                extra.insert(
+                    "reason".to_string(),
+                    serde_json::Value::String("glyph_ids_without_text".to_string()),
+                );
+                self.report(
+                    "ARO-RENDERER-004",
+                    "glyph-id-only text run has no text; the run was skipped".to_string(),
+                    extra,
+                );
+            }
             return;
         };
         if text.is_empty() {
@@ -873,7 +1101,8 @@ impl<'a> Renderer<'a> {
         }
         let font_name = resolve_font_name(self.page, &run.font);
         let embedded = self.embedded;
-        let (resource, encoder) = match embedded.get(&font_name) {
+        let record = embedded.get(&font_name);
+        let (resource, encoder) = match record {
             Some(record) => (
                 record.resource.clone(),
                 Some(TextEncoder::new(&record.embedder)),
@@ -883,6 +1112,73 @@ impl<'a> Renderer<'a> {
                 (self.fonts.register(base), None)
             }
         };
+        if let Some(record) = record {
+            let mut missing: Vec<char> = Vec::new();
+            for character in text.chars() {
+                if record
+                    .embedder
+                    .subset_gid_for_codepoint(u32::from(character))
+                    == 0
+                    && !missing.contains(&character)
+                {
+                    missing.push(character);
+                }
+            }
+            if !missing.is_empty() {
+                let listed: Vec<String> = missing
+                    .iter()
+                    .map(|character| {
+                        format!(
+                            "'{}' U+{:04X}",
+                            character.escape_default(),
+                            u32::from(*character)
+                        )
+                    })
+                    .collect();
+                let mut extra = serde_json::Map::new();
+                extra.insert(
+                    "font".to_string(),
+                    serde_json::Value::String(font_name.clone()),
+                );
+                extra.insert(
+                    "codepoints".to_string(),
+                    serde_json::Value::Array(
+                        missing
+                            .iter()
+                            .map(|character| serde_json::Value::from(u32::from(*character)))
+                            .collect(),
+                    ),
+                );
+                self.report(
+                    "ARO-RENDERER-001",
+                    format!(
+                        "glyph missing from embedded font `{font_name}`: {}",
+                        listed.join(", ")
+                    ),
+                    extra,
+                );
+            }
+        }
+        if let Some(offsets) = run.offsets.as_deref() {
+            if offsets.iter().any(|point| point.x != 0.0 || point.y != 0.0) {
+                let mut extra = serde_json::Map::new();
+                extra.insert(
+                    "font".to_string(),
+                    serde_json::Value::String(font_name.clone()),
+                );
+                extra.insert(
+                    "offset_count".to_string(),
+                    serde_json::Value::from(offsets.len() as u64),
+                );
+                self.report(
+                    "ARO-RENDERER-005",
+                    format!(
+                        "per-glyph offsets in text run for font `{font_name}` are not applied by the PDF renderer"
+                    ),
+                    extra,
+                );
+            }
+        }
         let size = run
             .size
             .filter(|value| value.is_finite() && *value > 0.0)
@@ -1040,15 +1336,55 @@ impl<'a> Renderer<'a> {
         target: &Option<AnnotationTarget>,
     ) {
         if kind != AnnotationOpKind::Link {
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "annotation_kind".to_string(),
+                serde_json::Value::String("field".to_string()),
+            );
+            self.report(
+                "ARO-RENDERER-006",
+                "annotation kind `field` has no PDF representation; annotation skipped".to_string(),
+                extra,
+            );
             return;
         }
         let Some(rect) = rect else {
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "reason".to_string(),
+                serde_json::Value::String("missing_rect".to_string()),
+            );
+            self.report(
+                "ARO-RENDERER-006",
+                "link annotation has no rect; annotation skipped".to_string(),
+                extra,
+            );
             return;
         };
         let Some(href) = annotation_href(target) else {
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "reason".to_string(),
+                serde_json::Value::String("missing_target".to_string()),
+            );
+            self.report(
+                "ARO-RENDERER-006",
+                "link annotation has no href target; annotation skipped".to_string(),
+                extra,
+            );
             return;
         };
         if href.is_empty() {
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "reason".to_string(),
+                serde_json::Value::String("missing_target".to_string()),
+            );
+            self.report(
+                "ARO-RENDERER-006",
+                "link annotation has an empty href target; annotation skipped".to_string(),
+                extra,
+            );
             return;
         }
         let (x1, y1) = self.pdf_point(rect.x, rect.y);
@@ -1089,13 +1425,14 @@ fn render_page(
     fonts: &mut FontRegistry,
     images: &mut ImageRegistry,
     embedded: &EmbeddedFontSet,
+    diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<RenderedPage> {
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
         return Err(ModelError::Validation(format!(
             "invalid PDF page size {width} x {height}"
         )));
     }
-    let mut renderer = Renderer::new(page, height, fonts, images, embedded);
+    let mut renderer = Renderer::new(page, height, fonts, images, embedded, diagnostics);
     renderer.render();
     Ok(RenderedPage {
         width,

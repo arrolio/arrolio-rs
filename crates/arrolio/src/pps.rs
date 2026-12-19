@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::common::{DecorationKind, PathCommand, Point, Rect, Style};
+use crate::diagnostics::{
+    Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
+};
+use crate::envelope::{SchemaEnvelope, PPS_SCHEMA};
+use crate::error::Result;
 use crate::psm::{Orientation, TextDirection};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -17,6 +22,26 @@ pub struct PagePresentation {
     pub page: PageRef,
     pub ops: Vec<Op>,
     pub resources: Resources,
+}
+
+impl PagePresentation {
+    /// Validate `schema`/`schema_version` against the PPS schema id and the
+    /// supported version range.
+    pub fn validate_envelope(&self) -> Result<()> {
+        <Self as SchemaEnvelope>::validate_envelope(self)
+    }
+}
+
+impl SchemaEnvelope for PagePresentation {
+    const EXPECTED_SCHEMA: &'static str = PPS_SCHEMA;
+
+    fn schema(&self) -> &str {
+        &self.schema
+    }
+
+    fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -181,7 +206,19 @@ pub enum AnnotationTarget {
 
 /// Pure lowering of a PSM document into PPS pages: no measurement, no
 /// line breaking, no layout decisions.
+///
+/// PSM constructs with no PPS lowering are skipped; use
+/// [`lower_psm_with_diagnostics`] to receive the `ARO-PPS-001` diagnostics
+/// for them.
 pub fn lower_psm(document: &crate::psm::LayoutDocument) -> Vec<PagePresentation> {
+    lower_psm_with_diagnostics(document).0
+}
+
+/// Like [`lower_psm`], also returning the `ARO-PPS-001` diagnostics emitted
+/// for PSM constructs the lowering has no PPS op for.
+pub fn lower_psm_with_diagnostics(
+    document: &crate::psm::LayoutDocument,
+) -> (Vec<PagePresentation>, Vec<Diagnostic>) {
     let mut context = LoweringContext {
         struct_ids: index_structure(&document.structure),
         ..LoweringContext::default()
@@ -223,11 +260,47 @@ pub fn lower_psm(document: &crate::psm::LayoutDocument) -> Vec<PagePresentation>
         ),
         colours: None,
     };
-    document
+    let mut diagnostics = Vec::new();
+    let pages = document
         .pages
         .iter()
-        .map(|page| lower_page(page, &context, &resources, &document.schema_version))
-        .collect()
+        .map(|page| {
+            lower_page(
+                page,
+                &context,
+                &resources,
+                &document.schema_version,
+                &mut diagnostics,
+            )
+        })
+        .collect();
+    (pages, diagnostics)
+}
+
+fn push_pps_lowering_diagnostic(
+    diagnostics: &mut Vec<Diagnostic>,
+    page: u32,
+    kind: &str,
+    box_id: Option<&str>,
+) {
+    let mut extra = serde_json::Map::new();
+    extra.insert("kind".to_string(), Value::String(kind.to_string()));
+    if let Some(box_id) = box_id {
+        extra.insert("box".to_string(), Value::String(box_id.to_string()));
+    }
+    let source = DiagnosticSource::Structured(DiagnosticSourceObject {
+        stage: Some(DiagnosticStage::Pps),
+        page: Some(page),
+        extra,
+        ..DiagnosticSourceObject::default()
+    });
+    if let Ok(diagnostic) = Diagnostic::new(
+        "ARO-PPS-001",
+        Severity::Error,
+        format!("PSM construct `{kind}` has no PPS lowering; skipped"),
+    ) {
+        diagnostics.push(diagnostic.with_source(source));
+    }
 }
 
 #[derive(Default)]
@@ -339,12 +412,13 @@ fn lower_page(
     context: &LoweringContext,
     resources: &Resources,
     schema_version: &str,
+    diagnostics: &mut Vec<Diagnostic>,
 ) -> PagePresentation {
     let mut ops = Vec::new();
     let mut mcid = 0u32;
     for region in &page.regions {
         for item in &region.items {
-            mcid = lower_item(item, &mut ops, context, mcid);
+            mcid = lower_item(item, &mut ops, context, mcid, page.number, diagnostics);
         }
     }
     PagePresentation {
@@ -364,10 +438,12 @@ fn lower_item(
     ops: &mut Vec<Op>,
     context: &LoweringContext,
     mcid: u32,
+    page: u32,
+    diagnostics: &mut Vec<Diagnostic>,
 ) -> u32 {
     use crate::psm::BoxItem;
     match item {
-        BoxItem::TextBlock(block) => lower_text_block(block, ops, context, mcid),
+        BoxItem::TextBlock(block) => lower_text_block(block, ops, context, mcid, page, diagnostics),
         BoxItem::Image(image) => lower_image(image, ops, context, mcid),
         BoxItem::Path(path) => {
             ops.push(Op::Draw {
@@ -379,9 +455,32 @@ fn lower_item(
             mcid
         }
         BoxItem::Group(group) => group.children.iter().fold(mcid, |current, child| {
-            lower_item(child, ops, context, current)
+            lower_item(child, ops, context, current, page, diagnostics)
         }),
-        _ => mcid,
+        BoxItem::TextRun(run) => {
+            push_pps_lowering_diagnostic(diagnostics, page, "text_run", Some(&run.id));
+            mcid
+        }
+        BoxItem::Line(line) => {
+            push_pps_lowering_diagnostic(diagnostics, page, "line", Some(&line.id));
+            mcid
+        }
+        BoxItem::InlineBox(inline) => {
+            push_pps_lowering_diagnostic(diagnostics, page, "inline_box", Some(&inline.id));
+            mcid
+        }
+        BoxItem::PathRun(run) => {
+            push_pps_lowering_diagnostic(diagnostics, page, "path_run", Some(&run.id));
+            mcid
+        }
+        BoxItem::ImageRun(run) => {
+            push_pps_lowering_diagnostic(diagnostics, page, "image_run", Some(&run.id));
+            mcid
+        }
+        BoxItem::Table(table) => {
+            push_pps_lowering_diagnostic(diagnostics, page, "table", Some(&table.id));
+            mcid
+        }
     }
 }
 
@@ -390,6 +489,8 @@ fn lower_text_block(
     ops: &mut Vec<Op>,
     context: &LoweringContext,
     mut mcid: u32,
+    page: u32,
+    diagnostics: &mut Vec<Diagnostic>,
 ) -> u32 {
     use crate::psm::Run;
     let struct_id = context.struct_ids.get(&block.id);
@@ -403,61 +504,72 @@ fn lower_text_block(
     }
     for line in &block.lines {
         for run in &line.items {
-            if let Run::TextRun(text) = run {
-                let (baseline, offsets) = shifted_baseline(line.baseline, text);
-                let mut style = text.style.clone();
-                if let Some(decorations) = &text.decorations {
-                    if decorations.iter().any(|decoration| {
-                        decoration.kind == crate::psm::RunDecorationKind::Underline
-                    }) {
-                        let target = style.get_or_insert_with(Style::default);
-                        if target.decoration.is_none() {
-                            target.decoration = Some(DecorationKind::Underline);
+            match run {
+                Run::TextRun(text) => {
+                    let (baseline, offsets) = shifted_baseline(line.baseline, text);
+                    let mut style = text.style.clone();
+                    if let Some(decorations) = &text.decorations {
+                        if decorations.iter().any(|decoration| {
+                            decoration.kind == crate::psm::RunDecorationKind::Underline
+                        }) {
+                            let target = style.get_or_insert_with(Style::default);
+                            if target.decoration.is_none() {
+                                target.decoration = Some(DecorationKind::Underline);
+                            }
                         }
                     }
-                }
-                let link = text
-                    .style
-                    .as_ref()
-                    .and_then(|style| style.extra.get("href"))
-                    .and_then(|value| value.as_str())
-                    .filter(|href| !href.is_empty())
-                    .map(str::to_string);
-                let annotation_id = link.as_ref().map(|_| format!("link-{}", text.id));
-                if let Some(href) = link {
-                    let char_count = text
-                        .text
-                        .as_deref()
-                        .map_or(0, |value| value.chars().count());
-                    ops.push(Op::BeginAnnotation {
-                        kind: AnnotationOpKind::Link,
-                        id: annotation_id.clone(),
-                        rect: Some(Rect {
-                            x: baseline.x,
-                            y: baseline.y - text.size,
-                            width: char_count as f64 * text.size * 0.5,
-                            height: text.size + 2.0,
-                        }),
-                        struct_parent: None,
-                        target: Some(AnnotationTarget::Text(href)),
+                    let link = text
+                        .style
+                        .as_ref()
+                        .and_then(|style| style.extra.get("href"))
+                        .and_then(|value| value.as_str())
+                        .filter(|href| !href.is_empty())
+                        .map(str::to_string);
+                    let annotation_id = link.as_ref().map(|_| format!("link-{}", text.id));
+                    if let Some(href) = link {
+                        let char_count = text
+                            .text
+                            .as_deref()
+                            .map_or(0, |value| value.chars().count());
+                        ops.push(Op::BeginAnnotation {
+                            kind: AnnotationOpKind::Link,
+                            id: annotation_id.clone(),
+                            rect: Some(Rect {
+                                x: baseline.x,
+                                y: baseline.y - text.size,
+                                width: char_count as f64 * text.size * 0.5,
+                                height: text.size + 2.0,
+                            }),
+                            struct_parent: None,
+                            target: Some(AnnotationTarget::Text(href)),
+                        });
+                    }
+                    ops.push(Op::GlyphText {
+                        run: GlyphRun {
+                            font: context.fonts.get(&text.font).cloned().unwrap_or_default(),
+                            glyphs: text.glyphs.clone(),
+                            text: text.text.clone(),
+                            advances: text.advances.clone().unwrap_or_default(),
+                            offsets,
+                            direction: text.direction,
+                            orientation: text.orientation,
+                            baseline,
+                            size: Some(text.size),
+                            style,
+                        },
                     });
+                    if let Some(id) = annotation_id {
+                        ops.push(Op::EndAnnotation { id: Some(id) });
+                    }
                 }
-                ops.push(Op::GlyphText {
-                    run: GlyphRun {
-                        font: context.fonts.get(&text.font).cloned().unwrap_or_default(),
-                        glyphs: text.glyphs.clone(),
-                        text: text.text.clone(),
-                        advances: text.advances.clone().unwrap_or_default(),
-                        offsets,
-                        direction: text.direction,
-                        orientation: text.orientation,
-                        baseline,
-                        size: Some(text.size),
-                        style,
-                    },
-                });
-                if let Some(id) = annotation_id {
-                    ops.push(Op::EndAnnotation { id: Some(id) });
+                Run::InlineBox(inline) => {
+                    push_pps_lowering_diagnostic(diagnostics, page, "inline_box", Some(&inline.id));
+                }
+                Run::PathRun(path) => {
+                    push_pps_lowering_diagnostic(diagnostics, page, "path_run", Some(&path.id));
+                }
+                Run::ImageRun(image) => {
+                    push_pps_lowering_diagnostic(diagnostics, page, "image_run", Some(&image.id));
                 }
             }
         }

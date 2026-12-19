@@ -206,6 +206,38 @@
         "04-rendering-model.md"
       ]
     },
+    "ARO-RENDERER-003": {
+      "severity": "warning",
+      "stage": "renderer",
+      "summary": "Image could not be embedded; the draw was skipped.",
+      "docs": [
+        "04-rendering-model.md"
+      ]
+    },
+    "ARO-RENDERER-004": {
+      "severity": "warning",
+      "stage": "renderer",
+      "summary": "Glyph-id-only text run has no text; the run was skipped.",
+      "docs": [
+        "04-rendering-model.md"
+      ]
+    },
+    "ARO-RENDERER-005": {
+      "severity": "warning",
+      "stage": "renderer",
+      "summary": "Per-glyph text run offsets are not applied by the PDF renderer.",
+      "docs": [
+        "04-rendering-model.md"
+      ]
+    },
+    "ARO-RENDERER-006": {
+      "severity": "warning",
+      "stage": "renderer",
+      "summary": "Annotation has no PDF representation; the annotation was skipped.",
+      "docs": [
+        "04-rendering-model.md"
+      ]
+    },
     "ARO-PSM-003": {
       "severity": "error",
       "stage": "psm",

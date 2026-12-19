@@ -7,13 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use claricle_pdf::model::{Document, Object, Value};
 
+use crate::diagnostics::Diagnostic;
 use crate::error::Result;
 use crate::flow_context::HeadingEntry;
 use crate::pps::PagePresentation;
 
 use super::{
     assemble, prepare_embedded_fonts, render_page, EmbeddedFontRecord, FontRegistry, ImageRegistry,
-    LinkAnnotation, RenderOptions, RenderedPage,
+    LinkAnnotation, RenderOptions, RenderReport, RenderedPage,
 };
 
 const DEFAULT_PRODUCER: &str = "arrolio";
@@ -58,7 +59,23 @@ pub fn render_document(
     metadata: Option<&DocumentMetadata>,
     headings: &[HeadingEntry],
 ) -> Result<Vec<u8>> {
-    render_document_with_options(pages, metadata, headings, &RenderOptions::default())
+    Ok(render_document_with_report(pages, metadata, headings)?.bytes)
+}
+
+/// Render a sequence of PPS pages as one multi-page PDF document, returning
+/// the bytes and the renderer diagnostics emitted for skipped constructs.
+///
+/// # Errors
+///
+/// Returns [`crate::error::ModelError::Validation`] when any page size is
+/// not a finite positive number, and [`crate::error::ModelError::Pdf`] when
+/// the claricle serializer fails.
+pub fn render_document_with_report(
+    pages: &[PdfPage<'_>],
+    metadata: Option<&DocumentMetadata>,
+    headings: &[HeadingEntry],
+) -> Result<RenderReport> {
+    render_document_with_options_and_report(pages, metadata, headings, &RenderOptions::default())
 }
 
 /// Render a sequence of PPS pages as one multi-page PDF document with
@@ -80,7 +97,25 @@ pub fn render_document_with_options(
     headings: &[HeadingEntry],
     options: &RenderOptions,
 ) -> Result<Vec<u8>> {
-    let embedded = prepare_embedded_fonts(pages, &options.font_paths);
+    Ok(render_document_with_options_and_report(pages, metadata, headings, options)?.bytes)
+}
+
+/// Render a sequence of PPS pages as one multi-page PDF document with
+/// embedding options, returning the bytes and the renderer diagnostics.
+///
+/// # Errors
+///
+/// Returns [`crate::error::ModelError::Validation`] when any page size is
+/// not a finite positive number, and [`crate::error::ModelError::Pdf`] when
+/// the claricle serializer fails.
+pub fn render_document_with_options_and_report(
+    pages: &[PdfPage<'_>],
+    metadata: Option<&DocumentMetadata>,
+    headings: &[HeadingEntry],
+    options: &RenderOptions,
+) -> Result<RenderReport> {
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    let embedded = prepare_embedded_fonts(pages, &options.font_paths, &mut diagnostics);
     let mut fonts = FontRegistry::new();
     let mut images = ImageRegistry::new();
     let mut rendered: Vec<RenderedPage> = Vec::with_capacity(pages.len());
@@ -92,6 +127,7 @@ pub fn render_document_with_options(
             &mut fonts,
             &mut images,
             &embedded,
+            &mut diagnostics,
         )?);
     }
 
@@ -251,7 +287,8 @@ pub fn render_document_with_options(
         (name("Info"), reference(info_oid)),
         (name("Size"), Value::Integer(size)),
     ]));
-    assemble(&document)
+    let bytes = assemble(&document)?;
+    Ok(RenderReport { bytes, diagnostics })
 }
 
 /// Sequential indirect-object table.

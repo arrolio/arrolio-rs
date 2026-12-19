@@ -56,19 +56,19 @@ pub mod toc_builder;
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
 pub use content::Content;
 pub use diagnostics::{
-    Diagnostic, DiagnosticCodeEntry, DiagnosticCodeRegistry, DiagnosticSource, DiagnosticStage,
-    DiagnosticsDocument, Severity,
+    Diagnostic, DiagnosticCodeEntry, DiagnosticCodeRegistry, DiagnosticSource,
+    DiagnosticSourceObject, DiagnosticStage, DiagnosticsDocument, Severity,
 };
 pub use diff::{diff_json, DiffKind, DiffResult, Difference};
 pub use envelope::{
     content_schema, diagnostics_schema, layoutspec_schema, pps_schema, psm_schema, schema_version,
-    SchemaEnvelope, CONTENT_SCHEMA, DIAGNOSTICS_SCHEMA, LAYOUTSPEC_SCHEMA, PPS_SCHEMA, PSM_SCHEMA,
-    SCHEMA_VERSION,
+    validate as validate_envelope, SchemaEnvelope, CONTENT_SCHEMA, DIAGNOSTICS_SCHEMA,
+    KNOWN_SCHEMAS, LAYOUTSPEC_SCHEMA, PPS_SCHEMA, PSM_SCHEMA, SCHEMA_VERSION,
 };
 pub use error::{ModelError, Result};
 pub use fontmetrics::GlyphMeasurer;
 pub use geometry::{length_to_pt, page_size_pt, PageGeometry};
 pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
-pub use pps::{lower_psm, PagePresentation};
-pub use psm::LayoutDocument;
+pub use pps::{lower_psm, lower_psm_with_diagnostics, PagePresentation};
+pub use psm::{validate_psm, LayoutDocument};
 pub use registry::AnnotationKindRegistry;

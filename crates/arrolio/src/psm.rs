@@ -4,13 +4,21 @@
 //! Canonical geometry: points (1/72 in), origin top-left of the media box,
 //! x right, y down.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::common::{
     CharacterGrid, ContentRef, Direction, Id, ImageRef, IndexRange, PathCommand, Point, Rect, Size,
     Style,
 };
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{
+    Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, DiagnosticsDocument,
+    Severity,
+};
+use crate::envelope::{SchemaEnvelope, PSM_SCHEMA};
+use crate::error::Result;
 use crate::layoutspec::Flow;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -391,4 +399,341 @@ impl RunDecoration {
             style: None,
         }
     }
+}
+
+impl LayoutDocument {
+    /// Validate `schema`/`schema_version` against the PSM schema id and the
+    /// supported version range.
+    pub fn validate_envelope(&self) -> Result<()> {
+        <Self as SchemaEnvelope>::validate_envelope(self)
+    }
+
+    /// The `diagnostics.json` artifact for this document's loss ledger.
+    pub fn diagnostics_document(&self) -> DiagnosticsDocument {
+        DiagnosticsDocument::from_diagnostics(self.diagnostics.clone())
+    }
+
+    /// Validate PSM invariants: anchors and structure references must name
+    /// existing boxes, and every laid-out box must carry resolved geometry.
+    pub fn validate_psm(&self) -> Vec<Diagnostic> {
+        validate_psm(self)
+    }
+}
+
+impl SchemaEnvelope for LayoutDocument {
+    const EXPECTED_SCHEMA: &'static str = PSM_SCHEMA;
+
+    fn schema(&self) -> &str {
+        &self.schema
+    }
+
+    fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
+}
+
+/// Validate a PSM document, returning typed diagnostics for every violation:
+///
+/// * `ARO-PSM-002` — an anchor's `box` or a structure `BoxRef` names a box id
+///   that does not exist in any page region.
+/// * `ARO-PSM-001` — a laid-out box carries non-finite (unresolved) geometry.
+///
+/// A valid document returns an empty list. PSM has no unresolved length type
+/// (all geometry is `f64`), so `ARO-PSM-001` fires only when a coordinate,
+/// advance or offset is not a finite number.
+pub fn validate_psm(document: &LayoutDocument) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    let mut box_ids: BTreeSet<&str> = BTreeSet::new();
+    for page in &document.pages {
+        for region in &page.regions {
+            for item in &region.items {
+                collect_box_ids(item, &mut box_ids);
+            }
+        }
+    }
+    for anchor in &document.anchors {
+        if !box_ids.contains(anchor.box_id.as_str()) {
+            let mut extra = serde_json::Map::new();
+            extra.insert("box".to_string(), Value::String(anchor.box_id.clone()));
+            if let Some(id) = &anchor.id {
+                extra.insert("anchor".to_string(), Value::String(id.clone()));
+            }
+            push_psm_diagnostic(
+                &mut diagnostics,
+                "ARO-PSM-002",
+                format!("anchor references missing box id `{}`", anchor.box_id),
+                Some(anchor.page),
+                extra,
+            );
+        }
+    }
+    check_structure(&document.structure, &box_ids, &mut diagnostics);
+    for page in &document.pages {
+        for region in &page.regions {
+            for item in &region.items {
+                check_item_geometry(item, page.number, &mut diagnostics);
+            }
+        }
+    }
+    diagnostics
+}
+
+fn push_psm_diagnostic(
+    diagnostics: &mut Vec<Diagnostic>,
+    code: &str,
+    message: String,
+    page: Option<u32>,
+    extra: serde_json::Map<String, Value>,
+) {
+    let source = DiagnosticSource::Structured(DiagnosticSourceObject {
+        stage: Some(DiagnosticStage::Psm),
+        page,
+        extra,
+        ..DiagnosticSourceObject::default()
+    });
+    if let Ok(diagnostic) = Diagnostic::new(code, Severity::Error, message) {
+        diagnostics.push(diagnostic.with_source(source));
+    }
+}
+
+fn collect_box_ids<'a>(item: &'a BoxItem, ids: &mut BTreeSet<&'a str>) {
+    match item {
+        BoxItem::TextBlock(block) => {
+            ids.insert(&block.id);
+            for line in &block.lines {
+                ids.insert(&line.id);
+                for run in &line.items {
+                    collect_run_ids(run, ids);
+                }
+            }
+        }
+        BoxItem::Line(line) => {
+            ids.insert(&line.id);
+            for run in &line.items {
+                collect_run_ids(run, ids);
+            }
+        }
+        BoxItem::TextRun(run) => {
+            ids.insert(&run.id);
+        }
+        BoxItem::InlineBox(inline) => {
+            ids.insert(&inline.id);
+            if let Some(children) = &inline.children {
+                for child in children {
+                    collect_box_ids(child, ids);
+                }
+            }
+        }
+        BoxItem::PathRun(run) => {
+            ids.insert(&run.id);
+        }
+        BoxItem::ImageRun(run) => {
+            ids.insert(&run.id);
+        }
+        BoxItem::Image(image) => {
+            ids.insert(&image.id);
+        }
+        BoxItem::Path(path) => {
+            ids.insert(&path.id);
+        }
+        BoxItem::Table(table) => {
+            ids.insert(&table.id);
+            for row in &table.rows {
+                ids.insert(&row.id);
+                for cell in &row.cells {
+                    ids.insert(&cell.id);
+                    if let Some(items) = &cell.items {
+                        for child in items {
+                            collect_box_ids(child, ids);
+                        }
+                    }
+                }
+            }
+        }
+        BoxItem::Group(group) => {
+            ids.insert(&group.id);
+            for child in &group.children {
+                collect_box_ids(child, ids);
+            }
+        }
+    }
+}
+
+fn collect_run_ids<'a>(run: &'a Run, ids: &mut BTreeSet<&'a str>) {
+    match run {
+        Run::TextRun(run) => {
+            ids.insert(&run.id);
+        }
+        Run::InlineBox(inline) => {
+            ids.insert(&inline.id);
+            if let Some(children) = &inline.children {
+                for child in children {
+                    collect_box_ids(child, ids);
+                }
+            }
+        }
+        Run::PathRun(run) => {
+            ids.insert(&run.id);
+        }
+        Run::ImageRun(run) => {
+            ids.insert(&run.id);
+        }
+    }
+}
+
+fn check_structure(node: &StructNode, box_ids: &BTreeSet<&str>, diagnostics: &mut Vec<Diagnostic>) {
+    for child in &node.children {
+        match child {
+            StructChild::Node(child_node) => check_structure(child_node, box_ids, diagnostics),
+            StructChild::BoxRef(box_ref) => {
+                if !box_ids.contains(box_ref.box_id.as_str()) {
+                    let mut extra = serde_json::Map::new();
+                    extra.insert("box".to_string(), Value::String(box_ref.box_id.clone()));
+                    extra.insert("node".to_string(), Value::String(node.id.clone()));
+                    push_psm_diagnostic(
+                        diagnostics,
+                        "ARO-PSM-002",
+                        format!(
+                            "structure node `{}` references missing box id `{}`",
+                            node.id, box_ref.box_id
+                        ),
+                        None,
+                        extra,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn check_item_geometry(item: &BoxItem, page: u32, diagnostics: &mut Vec<Diagnostic>) {
+    match item {
+        BoxItem::TextBlock(block) => {
+            if !rect_finite(&block.rect) {
+                push_unresolved_box(diagnostics, &block.id, page);
+            }
+            for line in &block.lines {
+                check_line_geometry(line, page, diagnostics);
+            }
+        }
+        BoxItem::Line(line) => check_line_geometry(line, page, diagnostics),
+        BoxItem::TextRun(run) => check_text_run_geometry(run, page, diagnostics),
+        BoxItem::InlineBox(inline) => check_inline_box_geometry(inline, page, diagnostics),
+        BoxItem::PathRun(run) => check_path_run_geometry(run, page, diagnostics),
+        BoxItem::ImageRun(run) => {
+            if !rect_finite(&run.rect) {
+                push_unresolved_box(diagnostics, &run.id, page);
+            }
+        }
+        BoxItem::Image(image) => {
+            if !rect_finite(&image.rect) {
+                push_unresolved_box(diagnostics, &image.id, page);
+            }
+        }
+        BoxItem::Path(path) => {
+            if path.rect.is_some_and(|rect| !rect_finite(&rect)) {
+                push_unresolved_box(diagnostics, &path.id, page);
+            }
+        }
+        BoxItem::Table(table) => {
+            if !rect_finite(&table.rect) {
+                push_unresolved_box(diagnostics, &table.id, page);
+            }
+            for row in &table.rows {
+                for cell in &row.cells {
+                    if !rect_finite(&cell.rect) {
+                        push_unresolved_box(diagnostics, &cell.id, page);
+                    }
+                    if let Some(items) = &cell.items {
+                        for child in items {
+                            check_item_geometry(child, page, diagnostics);
+                        }
+                    }
+                }
+            }
+        }
+        BoxItem::Group(group) => {
+            if !rect_finite(&group.rect) {
+                push_unresolved_box(diagnostics, &group.id, page);
+            }
+            for child in &group.children {
+                check_item_geometry(child, page, diagnostics);
+            }
+        }
+    }
+}
+
+fn check_line_geometry(line: &Line, page: u32, diagnostics: &mut Vec<Diagnostic>) {
+    if !point_finite(&line.baseline) || !size_finite(&line.size) {
+        push_unresolved_box(diagnostics, &line.id, page);
+    }
+    for run in &line.items {
+        match run {
+            Run::TextRun(run) => check_text_run_geometry(run, page, diagnostics),
+            Run::InlineBox(inline) => check_inline_box_geometry(inline, page, diagnostics),
+            Run::PathRun(run) => check_path_run_geometry(run, page, diagnostics),
+            Run::ImageRun(run) => {
+                if !rect_finite(&run.rect) {
+                    push_unresolved_box(diagnostics, &run.id, page);
+                }
+            }
+        }
+    }
+}
+
+fn check_inline_box_geometry(inline: &InlineBox, page: u32, diagnostics: &mut Vec<Diagnostic>) {
+    if !rect_finite(&inline.rect) {
+        push_unresolved_box(diagnostics, &inline.id, page);
+    }
+    if let Some(children) = &inline.children {
+        for child in children {
+            check_item_geometry(child, page, diagnostics);
+        }
+    }
+}
+
+fn check_path_run_geometry(run: &PathRun, page: u32, diagnostics: &mut Vec<Diagnostic>) {
+    if run.rect.is_some_and(|rect| !rect_finite(&rect)) {
+        push_unresolved_box(diagnostics, &run.id, page);
+    }
+}
+
+fn check_text_run_geometry(run: &TextRun, page: u32, diagnostics: &mut Vec<Diagnostic>) {
+    let advances_ok = run
+        .advances
+        .as_ref()
+        .is_none_or(|values| values.iter().all(|value| value.is_finite()));
+    let offsets_ok = run
+        .offsets
+        .as_ref()
+        .is_none_or(|values| values.iter().all(point_finite));
+    if !advances_ok || !offsets_ok {
+        push_unresolved_box(diagnostics, &run.id, page);
+    }
+}
+
+fn push_unresolved_box(diagnostics: &mut Vec<Diagnostic>, box_id: &str, page: u32) {
+    let mut extra = serde_json::Map::new();
+    extra.insert("box".to_string(), Value::String(box_id.to_string()));
+    push_psm_diagnostic(
+        diagnostics,
+        "ARO-PSM-001",
+        format!("unresolved geometry in laid-out box `{box_id}`: non-finite coordinate"),
+        Some(page),
+        extra,
+    );
+}
+
+fn rect_finite(rect: &Rect) -> bool {
+    [rect.x, rect.y, rect.width, rect.height]
+        .iter()
+        .all(|value| value.is_finite())
+}
+
+fn point_finite(point: &Point) -> bool {
+    point.x.is_finite() && point.y.is_finite()
+}
+
+fn size_finite(size: &Size) -> bool {
+    size.width.is_finite() && size.height.is_finite()
 }
