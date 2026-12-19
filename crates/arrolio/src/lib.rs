@@ -16,6 +16,7 @@ pub mod engine;
 pub mod envelope;
 pub mod error;
 pub mod flowables;
+pub mod fo;
 pub mod fontmetrics;
 pub mod geometry;
 pub mod language;
