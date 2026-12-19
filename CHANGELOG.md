@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (annotation lane details: marker, 雙行小注, marks, annotation stream, design #27)
+
+- `annotation_lanes::render_annotations`: numbered marker glyphs for the
+  `marker` lane (horizontal superscript, vertical right-side; explicit
+  marker ids or deterministic ordinals); vertical `inline_after`
+  annotations split into two sub-column blocks (`ann-{id}-c1`/`c2`,
+  `annotation_column_text_block_id`); `marks` lane per-glyph mark blocks
+  (`params.mark`, default `○`); `annotation` lane bodies appended to the
+  page annotation/footnote region with collision stacking.
+- PPS lowering associates sub-column blocks with their placed
+  annotation (Note spans/layers); hanology goldens regenerated for split
+  sub-column blocks.
+- 5 tests added to `tests/annotation_rendering.rs`; full suite at 764
+  passed, 1 ignored.
+
 ### Added — 2026-12-20 (CLI output formats, diff, PPS command, differential harness, design #24/#44/#46)
 
 - `arrolio render --format pdf|svg|html|epub` (svg page previews,

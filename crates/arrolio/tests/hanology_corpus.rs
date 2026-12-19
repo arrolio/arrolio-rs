@@ -982,85 +982,122 @@ fn corpus_lays_out_vertically_right_to_left_with_placed_annotations() {
             item.name
         );
 
-        // Rendered annotation text blocks: one per placed annotation, carrying
-        // its rect, layer and role; vertical column lanes are `ttb` runs with
-        // real per-character advances, page-level lanes stay horizontal.
+        // Rendered annotation text blocks: one `ann-{id}` block per placed
+        // annotation, or two vertical sub-column blocks (`ann-{id}-c1` /
+        // `ann-{id}-c2`) for a long `inline_after` annotation. Each block
+        // carries its rect, layer and role; vertical column lanes are `ttb`
+        // runs with real per-character advances, page-level lanes stay
+        // horizontal.
         let rendered: BTreeMap<&str, &TextBlock> = annotation_blocks(document)
             .into_iter()
             .map(|block| (block.id.as_str(), block))
             .collect();
-        assert_eq!(
-            rendered.len(),
-            item.annotation_count,
-            "{}: one annotation text block per placed annotation",
-            item.name
-        );
+        let mut rendered_count = 0usize;
         for placed in &document.annotations {
-            let block_id = arrolio::annotation_lanes::annotation_text_block_id(&placed.annotation);
-            let block = rendered
-                .get(block_id.as_str())
-                .unwrap_or_else(|| panic!("{}: missing annotation block {block_id}", item.name));
+            let base_id = arrolio::annotation_lanes::annotation_text_block_id(&placed.annotation);
+            let mut blocks: Vec<(String, &TextBlock)> = Vec::new();
+            if let Some(block) = rendered.get(base_id.as_str()) {
+                blocks.push((base_id.clone(), block));
+            }
+            for column in [1u32, 2] {
+                let column_id = arrolio::annotation_lanes::annotation_column_text_block_id(
+                    &placed.annotation,
+                    column,
+                );
+                if let Some(block) = rendered.get(column_id.as_str()) {
+                    blocks.push((column_id, block));
+                }
+            }
+            assert!(
+                !blocks.is_empty(),
+                "{}: missing annotation block {base_id}",
+                item.name
+            );
+            rendered_count += blocks.len();
             let annotation = content_annotations
                 .get(placed.annotation.as_str())
                 .expect("content annotation");
-            assert_eq!(block.role.as_deref(), Some("annotation"));
-            assert_eq!(block.rect, placed.rect);
-            assert_eq!(block.layer, placed.layer);
-            assert!(!block.lines.is_empty(), "{}: empty {block_id}", item.name);
             let expected_text = annotation_plain_text(annotation).unwrap_or_else(|| {
                 panic!(
                     "{}: annotation {} has no text",
                     item.name, placed.annotation
                 )
             });
-            assert_eq!(
-                block_text(block),
-                expected_text,
-                "{}: annotation text for {}",
-                item.name,
-                placed.annotation
-            );
-            let vertical = matches!(
-                placed.lane.as_str(),
-                "over" | "under" | "interlinear" | "inline_after" | "marker"
-            );
-            for line in &block.lines {
-                assert!(line.baseline.x.is_finite() && line.baseline.y.is_finite());
-                assert!(line.size.width.is_finite() && line.size.height.is_finite());
-                for run in &line.items {
-                    let Run::TextRun(run) = run else {
-                        panic!("{}: expected a text run in {block_id}", item.name);
-                    };
-                    let text = run.text.as_deref().expect("annotation run text");
-                    assert!(!text.is_empty(), "{}: empty run in {block_id}", item.name);
-                    assert_eq!(
-                        run.direction,
-                        if vertical {
-                            TextDirection::Ttb
-                        } else {
-                            TextDirection::Ltr
-                        },
-                        "{}: direction of {} ({}) in {block_id}",
-                        item.name,
-                        placed.annotation,
-                        placed.lane
-                    );
-                    assert_eq!(
-                        run.advances.as_ref().map(Vec::len),
-                        Some(text.chars().count()),
-                        "{}: per-character advances for {text:?} in {block_id}",
-                        item.name
-                    );
+            let split = blocks.len() > 1;
+            let mut actual_text = String::new();
+            for (block_id, block) in &blocks {
+                assert_eq!(block.role.as_deref(), Some("annotation"));
+                if split {
+                    let rect = block.rect;
+                    let lane = placed.rect;
                     assert!(
-                        run.advances.as_ref().is_some_and(|advances| advances
-                            .iter()
-                            .all(|advance| advance.is_finite() && *advance > 0.0)),
-                        "{}: positive advances for {text:?} in {block_id}",
-                        item.name
+                        rect.x >= lane.x - 1e-6
+                            && rect.y >= lane.y - 1e-6
+                            && rect.x + rect.width <= lane.x + lane.width + 1e-6
+                            && rect.y + rect.height <= lane.y + lane.height + 1e-6,
+                        "{}: split sub-column {block_id} for {} leaves the lane rect: {rect:?} vs {lane:?}",
+                        item.name,
+                        placed.annotation
                     );
+                } else {
+                    assert_eq!(block.rect, placed.rect);
+                }
+                assert_eq!(block.layer, placed.layer);
+                assert!(!block.lines.is_empty(), "{}: empty {block_id}", item.name);
+                actual_text.push_str(&block_text(block));
+                let vertical = matches!(
+                    placed.lane.as_str(),
+                    "over" | "under" | "interlinear" | "inline_after" | "marker"
+                );
+                for line in &block.lines {
+                    assert!(line.baseline.x.is_finite() && line.baseline.y.is_finite());
+                    assert!(line.size.width.is_finite() && line.size.height.is_finite());
+                    for run in &line.items {
+                        let Run::TextRun(run) = run else {
+                            panic!("{}: expected a text run in {block_id}", item.name);
+                        };
+                        let text = run.text.as_deref().expect("annotation run text");
+                        assert!(!text.is_empty(), "{}: empty run in {block_id}", item.name);
+                        assert_eq!(
+                            run.direction,
+                            if vertical {
+                                TextDirection::Ttb
+                            } else {
+                                TextDirection::Ltr
+                            },
+                            "{}: direction of {} ({}) in {block_id}",
+                            item.name,
+                            placed.annotation,
+                            placed.lane
+                        );
+                        assert_eq!(
+                            run.advances.as_ref().map(Vec::len),
+                            Some(text.chars().count()),
+                            "{}: per-character advances for {text:?} in {block_id}",
+                            item.name
+                        );
+                        assert!(
+                            run.advances.as_ref().is_some_and(|advances| advances
+                                .iter()
+                                .all(|advance| advance.is_finite() && *advance > 0.0)),
+                            "{}: positive advances for {text:?} in {block_id}",
+                            item.name
+                        );
+                    }
                 }
             }
+            assert_eq!(
+                actual_text, expected_text,
+                "{}: annotation text for {}",
+                item.name, placed.annotation
+            );
         }
+        assert_eq!(
+            rendered.len(),
+            rendered_count,
+            "{}: every rendered annotation block belongs to a placed annotation",
+            item.name
+        );
     }
 }
 
@@ -1167,10 +1204,20 @@ fn pdf_and_svg_render_deterministically_with_scholar_layers() {
                 )
             })
             .count();
+        let rendered_annotation_blocks = annotation_blocks(&first.document);
+        let layered_annotation_blocks = rendered_annotation_blocks
+            .iter()
+            .filter(|block| {
+                block
+                    .layer
+                    .as_deref()
+                    .is_some_and(|layer| !layer.is_empty())
+            })
+            .count();
         assert_eq!(
             note_annotations,
-            first.document.annotations.len(),
-            "{}: every placed annotation lowers to a note annotation span",
+            rendered_annotation_blocks.len(),
+            "{}: every rendered annotation block lowers to a note annotation span",
             item.name
         );
         let begin_layers = first
@@ -1192,8 +1239,7 @@ fn pdf_and_svg_render_deterministically_with_scholar_layers() {
         );
         let layer_markers = content.matches("/OC /MC").count();
         assert_eq!(
-            layer_markers,
-            first.document.annotations.len(),
+            layer_markers, layered_annotation_blocks,
             "{}: every placed annotation renders inside its layer",
             item.name
         );

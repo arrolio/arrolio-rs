@@ -1694,16 +1694,16 @@
               "type": "text_block"
             },
             {
-              "id": "ann-ann-13",
+              "id": "ann-ann-13-c1",
               "layer": "laozi-translation",
               "lines": [
                 {
                   "align": "left",
                   "baseline": {
-                    "x": 504.23662989999997,
+                    "x": 456.23662989999997,
                     "y": 98.37007875999996
                   },
-                  "id": "ann-ann-13-l0",
+                  "id": "ann-ann-13-c1-l0",
                   "items": [
                     {
                       "advances": [
@@ -1712,7 +1712,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-13-c0-r0",
+                      "id": "ann-ann-13-c1-c0-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -1729,14 +1729,35 @@
                     "width": 8.0
                   },
                   "type": "line"
-                },
+                }
+              ],
+              "rect": {
+                "height": 16.0,
+                "width": 8.0,
+                "x": 456.23662989999997,
+                "y": 98.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 8.0,
+                "text_orientation": "mixed",
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-13-c2",
+              "layer": "laozi-translation",
+              "lines": [
                 {
                   "align": "left",
                   "baseline": {
                     "x": 496.23662989999997,
                     "y": 98.37007875999996
                   },
-                  "id": "ann-ann-13-l1",
+                  "id": "ann-ann-13-c2-l0",
                   "items": [
                     {
                       "advances": [
@@ -1745,7 +1766,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-13-c1-r0",
+                      "id": "ann-ann-13-c2-c0-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -1769,7 +1790,7 @@
                     "x": 488.23662989999997,
                     "y": 98.37007875999996
                   },
-                  "id": "ann-ann-13-l2",
+                  "id": "ann-ann-13-c2-l1",
                   "items": [
                     {
                       "advances": [
@@ -1777,7 +1798,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-13-c2-r0",
+                      "id": "ann-ann-13-c2-c1-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -1801,7 +1822,7 @@
                     "x": 480.23662989999997,
                     "y": 98.37007875999996
                   },
-                  "id": "ann-ann-13-l3",
+                  "id": "ann-ann-13-c2-l2",
                   "items": [
                     {
                       "advances": [
@@ -1810,7 +1831,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-13-c3-r0",
+                      "id": "ann-ann-13-c2-c2-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -1834,7 +1855,7 @@
                     "x": 472.23662989999997,
                     "y": 98.37007875999996
                   },
-                  "id": "ann-ann-13-l4",
+                  "id": "ann-ann-13-c2-l3",
                   "items": [
                     {
                       "advances": [
@@ -1843,7 +1864,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-13-c4-r0",
+                      "id": "ann-ann-13-c2-c3-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -1867,7 +1888,7 @@
                     "x": 464.23662989999997,
                     "y": 98.37007875999996
                   },
-                  "id": "ann-ann-13-l5",
+                  "id": "ann-ann-13-c2-l4",
                   "items": [
                     {
                       "advances": [
@@ -1876,7 +1897,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-13-c5-r0",
+                      "id": "ann-ann-13-c2-c4-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -1900,7 +1921,7 @@
                     "x": 456.23662989999997,
                     "y": 98.37007875999996
                   },
-                  "id": "ann-ann-13-l6",
+                  "id": "ann-ann-13-c2-l5",
                   "items": [
                     {
                       "advances": [
@@ -1909,7 +1930,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-13-c6-r0",
+                      "id": "ann-ann-13-c2-c5-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -1933,7 +1954,7 @@
                     "x": 448.23662989999997,
                     "y": 98.37007875999996
                   },
-                  "id": "ann-ann-13-l7",
+                  "id": "ann-ann-13-c2-l6",
                   "items": [
                     {
                       "advances": [
@@ -1942,7 +1963,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-13-c7-r0",
+                      "id": "ann-ann-13-c2-c6-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -1963,7 +1984,7 @@
               ],
               "rect": {
                 "height": 16.0,
-                "width": 16.0,
+                "width": 8.0,
                 "x": 448.23662989999997,
                 "y": 98.37007875999996
               },
@@ -1978,95 +1999,27 @@
               "type": "text_block"
             },
             {
-              "id": "ann-ann-14",
+              "id": "ann-ann-14-c1",
               "layer": "laozi-translation",
               "lines": [
-                {
-                  "align": "left",
-                  "baseline": {
-                    "x": 400.23662989999997,
-                    "y": 114.37007875999996
-                  },
-                  "id": "ann-ann-14-l0",
-                  "items": [
-                    {
-                      "advances": [
-                        8.0,
-                        8.0,
-                        8.0
-                      ],
-                      "direction": "ttb",
-                      "font": "Han-Corpus",
-                      "id": "ann-ann-14-c0-r0",
-                      "orientation": "upright",
-                      "size": 8.0,
-                      "style": {
-                        "align": "left",
-                        "font": "Han-Corpus",
-                        "size": 8.0
-                      },
-                      "text": "沒有名",
-                      "type": "text_run"
-                    }
-                  ],
-                  "size": {
-                    "height": 32.0,
-                    "width": 8.0
-                  },
-                  "type": "line"
-                },
-                {
-                  "align": "left",
-                  "baseline": {
-                    "x": 392.23662989999997,
-                    "y": 114.37007875999996
-                  },
-                  "id": "ann-ann-14-l1",
-                  "items": [
-                    {
-                      "advances": [
-                        8.0,
-                        8.0,
-                        8.0,
-                        8.0
-                      ],
-                      "direction": "ttb",
-                      "font": "Han-Corpus",
-                      "id": "ann-ann-14-c1-r0",
-                      "orientation": "upright",
-                      "size": 8.0,
-                      "style": {
-                        "align": "left",
-                        "font": "Han-Corpus",
-                        "size": 8.0
-                      },
-                      "text": "稱，是天",
-                      "type": "text_run"
-                    }
-                  ],
-                  "size": {
-                    "height": 32.0,
-                    "width": 8.0
-                  },
-                  "type": "line"
-                },
                 {
                   "align": "left",
                   "baseline": {
                     "x": 384.23662989999997,
                     "y": 114.37007875999996
                   },
-                  "id": "ann-ann-14-l2",
+                  "id": "ann-ann-14-c1-l0",
                   "items": [
                     {
                       "advances": [
+                        8.0,
                         8.0,
                         8.0,
                         8.0
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-14-c2-r0",
+                      "id": "ann-ann-14-c1-c0-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -2074,7 +2027,63 @@
                         "font": "Han-Corpus",
                         "size": 8.0
                       },
-                      "text": "地的開",
+                      "text": "沒有名稱",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 32.0,
+                    "width": 8.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 32.0,
+                "width": 8.0,
+                "x": 384.23662989999997,
+                "y": 114.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 8.0,
+                "text_orientation": "mixed",
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-14-c2",
+              "layer": "laozi-translation",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 384.23662989999997,
+                    "y": 114.37007875999996
+                  },
+                  "id": "ann-ann-14-c2-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        8.0,
+                        8.0,
+                        8.0,
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-14-c2-c0-r0",
+                      "orientation": "upright",
+                      "size": 8.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 8.0
+                      },
+                      "text": "，是天地",
                       "type": "text_run"
                     }
                   ],
@@ -2090,16 +2099,18 @@
                     "x": 376.23662989999997,
                     "y": 114.37007875999996
                   },
-                  "id": "ann-ann-14-l3",
+                  "id": "ann-ann-14-c2-l1",
                   "items": [
                     {
                       "advances": [
+                        8.0,
+                        8.0,
                         8.0,
                         8.0
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-14-c3-r0",
+                      "id": "ann-ann-14-c2-c1-r0",
                       "orientation": "upright",
                       "size": 8.0,
                       "style": {
@@ -2107,7 +2118,7 @@
                         "font": "Han-Corpus",
                         "size": 8.0
                       },
-                      "text": "始。",
+                      "text": "的開始。",
                       "type": "text_run"
                     }
                   ],
@@ -2120,7 +2131,7 @@
               ],
               "rect": {
                 "height": 32.0,
-                "width": 16.0,
+                "width": 8.0,
                 "x": 376.23662989999997,
                 "y": 114.37007875999996
               },
@@ -2199,16 +2210,16 @@
               "type": "text_block"
             },
             {
-              "id": "ann-ann-16",
+              "id": "ann-ann-16-c1",
               "layer": "laozi-translation",
               "lines": [
                 {
                   "align": "left",
                   "baseline": {
-                    "x": 532.2366299,
+                    "x": 492.23662989999997,
                     "y": 102.37007875999996
                   },
-                  "id": "ann-ann-16-l0",
+                  "id": "ann-ann-16-c1-l0",
                   "items": [
                     {
                       "advances": [
@@ -2217,7 +2228,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-16-c0-r0",
+                      "id": "ann-ann-16-c1-c0-r0",
                       "orientation": "upright",
                       "size": 10.0,
                       "style": {
@@ -2234,14 +2245,35 @@
                     "width": 10.0
                   },
                   "type": "line"
-                },
+                }
+              ],
+              "rect": {
+                "height": 20.0,
+                "width": 10.0,
+                "x": 492.23662989999997,
+                "y": 102.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 10.0,
+                "text_orientation": "mixed",
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-16-c2",
+              "layer": "laozi-translation",
+              "lines": [
                 {
                   "align": "left",
                   "baseline": {
                     "x": 522.2366299,
                     "y": 102.37007875999996
                   },
-                  "id": "ann-ann-16-l1",
+                  "id": "ann-ann-16-c2-l0",
                   "items": [
                     {
                       "advances": [
@@ -2250,7 +2282,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-16-c1-r0",
+                      "id": "ann-ann-16-c2-c0-r0",
                       "orientation": "upright",
                       "size": 10.0,
                       "style": {
@@ -2274,7 +2306,7 @@
                     "x": 512.2366299,
                     "y": 102.37007875999996
                   },
-                  "id": "ann-ann-16-l2",
+                  "id": "ann-ann-16-c2-l1",
                   "items": [
                     {
                       "advances": [
@@ -2283,7 +2315,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-16-c2-r0",
+                      "id": "ann-ann-16-c2-c1-r0",
                       "orientation": "upright",
                       "size": 10.0,
                       "style": {
@@ -2307,7 +2339,7 @@
                     "x": 502.23662989999997,
                     "y": 102.37007875999996
                   },
-                  "id": "ann-ann-16-l3",
+                  "id": "ann-ann-16-c2-l2",
                   "items": [
                     {
                       "advances": [
@@ -2316,7 +2348,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-16-c3-r0",
+                      "id": "ann-ann-16-c2-c2-r0",
                       "orientation": "upright",
                       "size": 10.0,
                       "style": {
@@ -2340,7 +2372,7 @@
                     "x": 492.23662989999997,
                     "y": 102.37007875999996
                   },
-                  "id": "ann-ann-16-l4",
+                  "id": "ann-ann-16-c2-l3",
                   "items": [
                     {
                       "advances": [
@@ -2349,7 +2381,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-16-c4-r0",
+                      "id": "ann-ann-16-c2-c3-r0",
                       "orientation": "upright",
                       "size": 10.0,
                       "style": {
@@ -2373,7 +2405,7 @@
                     "x": 482.23662989999997,
                     "y": 102.37007875999996
                   },
-                  "id": "ann-ann-16-l5",
+                  "id": "ann-ann-16-c2-l4",
                   "items": [
                     {
                       "advances": [
@@ -2382,7 +2414,7 @@
                       ],
                       "direction": "ttb",
                       "font": "Han-Corpus",
-                      "id": "ann-ann-16-c5-r0",
+                      "id": "ann-ann-16-c2-c4-r0",
                       "orientation": "upright",
                       "size": 10.0,
                       "style": {
@@ -2403,7 +2435,7 @@
               ],
               "rect": {
                 "height": 20.0,
-                "width": 20.0,
+                "width": 10.0,
                 "x": 482.23662989999997,
                 "y": 102.37007875999996
               },
