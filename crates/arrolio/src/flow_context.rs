@@ -4,6 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::common::Alignment;
+
 /// A heading recorded during layout, in document order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeadingEntry {
@@ -36,14 +38,31 @@ impl HeadingEntry {
     }
 }
 
-/// Layout-pass state: page number/count, first-seen citation pages and
-/// the recorded heading entries (used to build the ToC).
+/// Per-page page furniture computed at finalize time: the active page
+/// sequence role, formatted header/footer text, resolved alignments and
+/// the page title template. Mirrors the header/footer/title fields of
+/// Ruby `Output::Page`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageFurniture {
+    pub number: u32,
+    pub role: String,
+    pub header_text: Option<String>,
+    pub footer_text: Option<String>,
+    pub header_align: Alignment,
+    pub footer_align: Alignment,
+    pub title_text: Option<String>,
+}
+
+/// Layout-pass state: page number/count, first-seen citation pages,
+/// the recorded heading entries (used to build the ToC) and the
+/// per-page furniture of the completed layout pass.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FlowContext {
     pub page_number: u32,
     pub page_count: Option<u32>,
     pub citations: BTreeMap<String, u32>,
     pub heading_entries: Vec<HeadingEntry>,
+    pub pages: Vec<PageFurniture>,
 }
 
 impl Default for FlowContext {
@@ -53,6 +72,7 @@ impl Default for FlowContext {
             page_count: None,
             citations: BTreeMap::new(),
             heading_entries: Vec::new(),
+            pages: Vec::new(),
         }
     }
 }

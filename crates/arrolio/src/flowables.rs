@@ -443,6 +443,92 @@ impl PageBreak {
     }
 }
 
+/// Switches the active page sequence: role plus running header/footer
+/// templates apply to subsequent pages until the next
+/// `PageSequenceStart`. Consumes zero flow height and forces a page
+/// break when the current page already has content (engine-handled).
+/// Mirrors Ruby `Flowables::PageSequenceStart`.
+#[derive(Debug, Clone)]
+pub struct PageSequenceStart {
+    pub role: String,
+    pub header_template: Option<String>,
+    pub footer_template: Option<String>,
+    /// `None` means "no flavor opinion": the engine picks left/right
+    /// from page parity (odd pages right, even pages left).
+    pub header_align: Option<Alignment>,
+    pub footer_align: Alignment,
+    pub initial_page_number: Option<u32>,
+    pub title_template: Option<String>,
+}
+
+impl PageSequenceStart {
+    pub fn new(role: impl Into<String>) -> Self {
+        Self {
+            role: role.into(),
+            header_template: None,
+            footer_template: None,
+            header_align: None,
+            footer_align: Alignment::Center,
+            initial_page_number: None,
+            title_template: None,
+        }
+    }
+
+    pub fn with_header_template(mut self, template: impl Into<String>) -> Self {
+        self.header_template = Some(template.into());
+        self
+    }
+
+    pub fn with_footer_template(mut self, template: impl Into<String>) -> Self {
+        self.footer_template = Some(template.into());
+        self
+    }
+
+    pub fn with_header_align(mut self, align: Alignment) -> Self {
+        self.header_align = Some(align);
+        self
+    }
+
+    pub fn with_footer_align(mut self, align: Alignment) -> Self {
+        self.footer_align = align;
+        self
+    }
+
+    pub fn with_initial_page_number(mut self, page_number: u32) -> Self {
+        self.initial_page_number = Some(page_number);
+        self
+    }
+
+    pub fn with_title_template(mut self, template: impl Into<String>) -> Self {
+        self.title_template = Some(template.into());
+        self
+    }
+
+    pub fn height(&self, _width: f64) -> f64 {
+        0.0
+    }
+
+    pub fn emit(&self, _x: f64, _y: f64, _width: f64) -> (Vec<PlacedBox>, f64) {
+        (Vec::new(), 0.0)
+    }
+
+    pub fn page_break_after(&self) -> bool {
+        false
+    }
+
+    pub fn splittable(&self) -> bool {
+        false
+    }
+
+    pub fn space_before(&self) -> f64 {
+        0.0
+    }
+
+    pub fn space_after(&self) -> f64 {
+        0.0
+    }
+}
+
 /// A section heading: optional number + title text, anchored by `id`.
 /// Mirrors Ruby `Flowables::HeadingFlowable < TextFlowable`.
 #[derive(Debug, Clone)]
@@ -1965,6 +2051,7 @@ pub enum Flowable {
     Image(ImageFlowable),
     Spacer(Spacer),
     PageBreak(PageBreak),
+    PageSequence(PageSequenceStart),
     FootnoteMarker(FootnoteMarkerFlowable),
     List(ListFlowable),
     Note(NoteFlowable),
@@ -1985,6 +2072,7 @@ impl Flowable {
             Flowable::Image(image) => image.height(width),
             Flowable::Spacer(spacer) => spacer.height(width),
             Flowable::PageBreak(_) => 0.0,
+            Flowable::PageSequence(_) => 0.0,
             Flowable::FootnoteMarker(marker) => marker.height(width),
             Flowable::List(list) => list.height(width),
             Flowable::Note(note) => note.height(width),
@@ -2005,6 +2093,7 @@ impl Flowable {
             Flowable::Image(image) => image.space_before(),
             Flowable::Spacer(spacer) => spacer.space_before(),
             Flowable::PageBreak(_) => 0.0,
+            Flowable::PageSequence(_) => 0.0,
             Flowable::FootnoteMarker(marker) => marker.space_before(),
             Flowable::List(list) => list.space_before(),
             Flowable::Note(note) => note.space_before(),
@@ -2025,6 +2114,7 @@ impl Flowable {
             Flowable::Image(image) => image.space_after(),
             Flowable::Spacer(spacer) => spacer.space_after(),
             Flowable::PageBreak(_) => 0.0,
+            Flowable::PageSequence(_) => 0.0,
             Flowable::FootnoteMarker(marker) => marker.space_after(),
             Flowable::List(list) => list.space_after(),
             Flowable::Note(note) => note.space_after(),
@@ -2053,7 +2143,7 @@ impl Flowable {
             Flowable::TwoColumnBlock(block) => block.style.page_break_after,
             Flowable::Table(table) => table.style.page_break_after,
             Flowable::TocLine(line) => line.style.page_break_after,
-            Flowable::Image(_) | Flowable::Spacer(_) => false,
+            Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageSequence(_) => false,
         }
     }
 
@@ -2072,6 +2162,7 @@ impl Flowable {
             Flowable::Table(table) => table.style.page_break_before,
             Flowable::TocLine(line) => line.style.page_break_before,
             Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
+            Flowable::PageSequence(_) => false,
         }
     }
 
@@ -2082,6 +2173,7 @@ impl Flowable {
             Flowable::Image(image) => image.splittable(),
             Flowable::Spacer(spacer) => spacer.splittable(),
             Flowable::PageBreak(page_break) => page_break.splittable(),
+            Flowable::PageSequence(sequence) => sequence.splittable(),
             Flowable::FootnoteMarker(marker) => marker.splittable(),
             Flowable::List(list) => list.splittable(),
             Flowable::Note(note) => note.splittable(),
@@ -2111,7 +2203,10 @@ impl Flowable {
             Flowable::TwoColumnBlock(block) => block.style.keep_together,
             Flowable::Table(table) => table.style.keep_together,
             Flowable::TocLine(line) => line.style.keep_together,
-            Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
+            Flowable::Image(_)
+            | Flowable::Spacer(_)
+            | Flowable::PageBreak(_)
+            | Flowable::PageSequence(_) => false,
         }
     }
 
@@ -2130,7 +2225,10 @@ impl Flowable {
             Flowable::TwoColumnBlock(block) => block.style.keep_with_next,
             Flowable::Table(table) => table.style.keep_with_next,
             Flowable::TocLine(line) => line.style.keep_with_next,
-            Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
+            Flowable::Image(_)
+            | Flowable::Spacer(_)
+            | Flowable::PageBreak(_)
+            | Flowable::PageSequence(_) => false,
         }
     }
 
@@ -2162,6 +2260,7 @@ impl Flowable {
             Flowable::Image(image) => image.emit(x, y, width),
             Flowable::Spacer(spacer) => spacer.emit(x, y, width),
             Flowable::PageBreak(page_break) => page_break.emit(x, y, width),
+            Flowable::PageSequence(sequence) => sequence.emit(x, y, width),
             Flowable::FootnoteMarker(marker) => marker.emit(x, y, width),
             Flowable::List(list) => list.emit(x, y, width),
             Flowable::Note(note) => note.emit(x, y, width),
@@ -2211,6 +2310,7 @@ impl Flowable {
             }
             Flowable::Image(_)
             | Flowable::PageBreak(_)
+            | Flowable::PageSequence(_)
             | Flowable::FootnoteMarker(_)
             | Flowable::RotatedText(_)
             | Flowable::PositionedBlock(_)
@@ -2247,6 +2347,12 @@ impl From<Spacer> for Flowable {
 impl From<PageBreak> for Flowable {
     fn from(flowable: PageBreak) -> Self {
         Flowable::PageBreak(flowable)
+    }
+}
+
+impl From<PageSequenceStart> for Flowable {
+    fn from(flowable: PageSequenceStart) -> Self {
+        Flowable::PageSequence(flowable)
     }
 }
 

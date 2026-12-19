@@ -3,19 +3,22 @@
 //! `Psm::Emitter` path.
 
 use crate::common::{Alignment, ImageRef, Length, PathCommand, PathOp, Point, Rect, Size, Style};
-use crate::flow_context::{FlowContext, HeadingEntry};
+use crate::flow_context::{FlowContext, HeadingEntry, PageFurniture};
 use crate::flowables::{
     margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, ImageFlowable, ListFlowable,
-    ListMarker, NoteFlowable, NoteLabelMode, PlacedBox, PlacedRect, PlacedRotatedText,
-    PlacedTextBlock, TableFlowable, TextFlowable, TextStyle, TocLineFlowable, BLOCK_LABEL_GAP,
+    ListMarker, NoteFlowable, NoteLabelMode, PageSequenceStart, PlacedBox, PlacedRect,
+    PlacedRotatedText, PlacedTextBlock, TableFlowable, TextFlowable, TextStyle, TocLineFlowable,
+    BLOCK_LABEL_GAP,
 };
 use crate::fontmetrics::GlyphMeasurer;
+use crate::geometry::PageGeometry;
 use crate::layoutspec::{Flow, LaneKind, LayoutSpec, PageMaster};
 use crate::psm::{
     Anchor, AnchorKind, AnchorSource, BoxItem, BoxRef, BreakKind, DocumentInfo, Fragment, Image,
     LayoutDocument, Line, Orientation, Page, Path, PlacedAnnotation, Region, Run, Stream,
     StructChild, StructNamespace, StructNode, TextBlock, TextDirection, TextRun,
 };
+use crate::textlayout::ParagraphRun;
 
 pub use crate::flowables::Flowable;
 
@@ -33,6 +36,12 @@ struct PageBuilder {
     cursor: f64,
     fresh: bool,
     previous_space_after: f64,
+    role: String,
+    header_template: Option<String>,
+    footer_template: Option<String>,
+    header_align: Option<Alignment>,
+    footer_align: Alignment,
+    title_template: Option<String>,
 }
 
 impl PageBuilder {
@@ -45,11 +54,86 @@ impl PageBuilder {
             cursor: top,
             fresh: true,
             previous_space_after: 0.0,
+            role: "body".to_string(),
+            header_template: None,
+            footer_template: None,
+            header_align: None,
+            footer_align: Alignment::Center,
+            title_template: None,
         }
     }
 
     fn remaining(&self, bottom: f64) -> f64 {
         self.cursor - bottom
+    }
+
+    /// Finalized page furniture for the completed page (header/footer
+    /// templates formatted with the page number, parity-resolved header
+    /// alignment and the active role/title).
+    fn furniture(&self) -> PageFurniture {
+        PageFurniture {
+            number: self.number,
+            role: self.role.clone(),
+            header_text: format_template(self.header_template.as_deref(), self.number),
+            footer_text: format_template(self.footer_template.as_deref(), self.number),
+            header_align: header_align_for(self.number, self.header_align),
+            footer_align: self.footer_align,
+            title_text: self.title_template.clone(),
+        }
+    }
+}
+
+/// Active page-sequence state applied to every page opened while the
+/// sequence is current. Mirrors Ruby `Engine::Paged`'s `@current_*`
+/// fields (initial role `body`, no header/footer, footer centered).
+#[derive(Debug, Clone)]
+struct SequenceState {
+    role: String,
+    header_template: Option<String>,
+    footer_template: Option<String>,
+    header_align: Option<Alignment>,
+    footer_align: Alignment,
+    title_template: Option<String>,
+}
+
+impl Default for SequenceState {
+    fn default() -> Self {
+        Self {
+            role: "body".to_string(),
+            header_template: None,
+            footer_template: None,
+            header_align: None,
+            footer_align: Alignment::Center,
+            title_template: None,
+        }
+    }
+}
+
+impl SequenceState {
+    fn apply(&self, page: &mut PageBuilder) {
+        page.role = self.role.clone();
+        page.header_template = self.header_template.clone();
+        page.footer_template = self.footer_template.clone();
+        page.header_align = self.header_align;
+        page.footer_align = self.footer_align;
+        page.title_template = self.title_template.clone();
+    }
+}
+
+/// `%d` in a header/footer template is substituted with the page number
+/// (Ruby `format_text` uses `gsub('%d', current.to_s)`).
+fn format_template(template: Option<&str>, page_number: u32) -> Option<String> {
+    template.map(|text| text.replace("%d", &page_number.to_string()))
+}
+
+/// Explicit header alignment when the sequence supplies one; otherwise
+/// page parity: even pages left, odd pages right (Ruby
+/// `header_align_for`).
+fn header_align_for(page_number: u32, explicit: Option<Alignment>) -> Alignment {
+    match explicit {
+        Some(align) => align,
+        None if page_number.is_multiple_of(2) => Alignment::Left,
+        None => Alignment::Right,
     }
 }
 
@@ -98,7 +182,6 @@ pub fn layout_flowables_with_context(
 ) -> LayoutDocument {
     let geometry = master.geometry(page_master_name);
     let body = *geometry.body().expect("body region");
-    let page_width = geometry.media_box.width;
     let page_height = geometry.media_box.height;
 
     let mut state = PagedState::new(body, page_height);
@@ -108,6 +191,11 @@ pub fn layout_flowables_with_context(
         match flowable {
             Flowable::PageBreak(_) => {
                 state.open_page();
+                context.page_number = state.page_number;
+                continue;
+            }
+            Flowable::PageSequence(sequence) => {
+                state.apply_sequence(sequence);
                 context.page_number = state.page_number;
                 continue;
             }
@@ -143,22 +231,24 @@ pub fn layout_flowables_with_context(
 
     let page_number = state.page_number;
     let pages = state.into_pages();
+    let furniture: Vec<PageFurniture> = pages.iter().map(PageBuilder::furniture).collect();
     context.page_number = page_number;
     context.page_count = Some(pages.len() as u32);
+    context.pages = furniture.clone();
 
     build_document(
         pages,
+        &furniture,
         page_master_name,
         body,
-        page_width,
-        page_height,
+        &geometry,
         document,
         layout_spec,
     )
 }
 
 /// Page-flow state for one layout pass: the current page builder, the
-/// finished pages and the body geometry.
+/// finished pages, the body geometry and the active page sequence.
 struct PagedState {
     pages: Vec<PageBuilder>,
     current: PageBuilder,
@@ -166,26 +256,52 @@ struct PagedState {
     page_top: f64,
     body: Rect,
     page_height: f64,
+    sequence: SequenceState,
 }
 
 impl PagedState {
     fn new(body: Rect, page_height: f64) -> Self {
         let page_top = body.y + body.height;
+        let sequence = SequenceState::default();
+        let mut current = PageBuilder::new(1, page_top);
+        sequence.apply(&mut current);
         Self {
             pages: Vec::new(),
-            current: PageBuilder::new(1, page_top),
+            current,
             page_number: 1,
             page_top,
             body,
             page_height,
+            sequence,
         }
     }
 
     fn open_page(&mut self) {
         self.page_number += 1;
-        let next = PageBuilder::new(self.page_number, self.page_top);
+        let mut next = PageBuilder::new(self.page_number, self.page_top);
+        self.sequence.apply(&mut next);
         let previous = std::mem::replace(&mut self.current, next);
         self.pages.push(previous);
+    }
+
+    /// Switches the active page sequence: opens a new page when the
+    /// current page already has content, then applies the new role and
+    /// header/footer state to the fresh (or current) page.
+    fn apply_sequence(&mut self, sequence: &PageSequenceStart) {
+        self.sequence = SequenceState {
+            role: sequence.role.clone(),
+            header_template: sequence.header_template.clone(),
+            footer_template: sequence.footer_template.clone(),
+            header_align: sequence.header_align,
+            footer_align: sequence.footer_align,
+            title_template: sequence.title_template.clone(),
+        };
+        if !(self.current.fresh && self.current.items.is_empty()) {
+            self.open_page();
+        }
+        let state = self.sequence.clone();
+        state.apply(&mut self.current);
+        self.current.previous_space_after = 0.0;
     }
 
     fn into_pages(mut self) -> Vec<PageBuilder> {
@@ -311,6 +427,7 @@ fn emit_at(
         Flowable::Image(image) => emit_image(page, image, x, y, width, page_height),
         Flowable::Spacer(spacer) => spacer.emit(x, y, width).1,
         Flowable::PageBreak(page_break) => page_break.emit(x, y, width).1,
+        Flowable::PageSequence(sequence) => sequence.emit(x, y, width).1,
         Flowable::FootnoteMarker(marker) => marker.emit(x, y, width).1,
         Flowable::List(list) => emit_list(page, list, x, y, width, page_height),
         Flowable::Note(note) => emit_note(page, note, x, y, width, page_height),
@@ -833,13 +950,15 @@ fn to_psm_rotated_block(placed: &PlacedRotatedText, box_id: &str, page_height: f
 
 fn build_document(
     pages: Vec<PageBuilder>,
+    furniture: &[PageFurniture],
     page_master_name: &str,
     body: Rect,
-    page_width: f64,
-    page_height: f64,
+    geometry: &PageGeometry,
     document: DocumentInfo,
     layout_spec: Option<&LayoutSpec>,
 ) -> LayoutDocument {
+    let page_width = geometry.media_box.width;
+    let page_height = geometry.media_box.height;
     let body_canonical = Rect {
         x: body.x,
         y: page_height - (body.y + body.height),
@@ -854,7 +973,9 @@ fn build_document(
     let page_count = pages.len();
     let mut fragments = Vec::new();
     let mut footnote_fragments = Vec::new();
-    for (index, builder) in pages.into_iter().enumerate() {
+    let mut header_fragments = Vec::new();
+    let mut footer_fragments = Vec::new();
+    for (index, (builder, page_furniture)) in pages.into_iter().zip(furniture.iter()).enumerate() {
         let PageBuilder {
             number,
             items,
@@ -898,6 +1019,64 @@ fn build_document(
             rect: body_canonical,
             items: body_items,
         }];
+
+        if let Some(header_text) = &page_furniture.header_text {
+            if !header_text.is_empty() {
+                let region_pdf = before_region_rect(geometry);
+                let box_id = format!("pg{number}-header-b0");
+                if let Some(block) = furniture_text_block(
+                    header_text,
+                    page_furniture.header_align,
+                    &region_pdf,
+                    false,
+                    &box_id,
+                    number,
+                    page_height,
+                ) {
+                    regions.push(Region {
+                        name: "before".to_string(),
+                        rect: canonical_rect(&region_pdf, page_height),
+                        items: vec![BoxItem::TextBlock(block)],
+                    });
+                    header_fragments.push(Fragment {
+                        id: Some(format!("frag-header-{number}")),
+                        page: number,
+                        region: "before".to_string(),
+                        item_range: [0, 1],
+                        break_kind: BreakKind::Page,
+                    });
+                }
+            }
+        }
+
+        if let Some(footer_text) = &page_furniture.footer_text {
+            if !footer_text.is_empty() {
+                let region_pdf = after_region_rect(geometry);
+                let box_id = format!("pg{number}-footer-b0");
+                if let Some(block) = furniture_text_block(
+                    footer_text,
+                    page_furniture.footer_align,
+                    &region_pdf,
+                    true,
+                    &box_id,
+                    number,
+                    page_height,
+                ) {
+                    regions.push(Region {
+                        name: "after".to_string(),
+                        rect: canonical_rect(&region_pdf, page_height),
+                        items: vec![BoxItem::TextBlock(block)],
+                    });
+                    footer_fragments.push(Fragment {
+                        id: Some(format!("frag-footer-{number}")),
+                        page: number,
+                        region: "after".to_string(),
+                        item_range: [0, 1],
+                        break_kind: BreakKind::Page,
+                    });
+                }
+            }
+        }
 
         if !footnotes.is_empty() {
             let footnote_page = FootnotePage {
@@ -1015,6 +1194,12 @@ fn build_document(
     if let Some(last) = footnote_fragments.last_mut() {
         last.break_kind = BreakKind::None;
     }
+    if let Some(last) = header_fragments.last_mut() {
+        last.break_kind = BreakKind::None;
+    }
+    if let Some(last) = footer_fragments.last_mut() {
+        last.break_kind = BreakKind::None;
+    }
     let structure = StructNode {
         id: "struct-root".to_string(),
         role: "Document".to_string(),
@@ -1038,6 +1223,22 @@ fn build_document(
             fragments: footnote_fragments,
         });
     }
+    if !header_fragments.is_empty() {
+        streams.push(Stream {
+            id: "stream-header".to_string(),
+            flow: Flow::Running("header".to_string()),
+            source: None,
+            fragments: header_fragments,
+        });
+    }
+    if !footer_fragments.is_empty() {
+        streams.push(Stream {
+            id: "stream-footer".to_string(),
+            flow: Flow::Running("footer".to_string()),
+            source: None,
+            fragments: footer_fragments,
+        });
+    }
     LayoutDocument {
         schema: "arrolio.psm".to_string(),
         schema_version: "0.1.0".to_string(),
@@ -1049,6 +1250,91 @@ fn build_document(
         annotations,
         diagnostics: Vec::new(),
     }
+}
+
+const HEADER_FOOTER_FONT_NAME: &str = "Helvetica";
+const HEADER_FOOTER_FONT_SIZE: f64 = 9.0;
+
+fn furniture_text_style(align: Alignment) -> TextStyle {
+    TextStyle {
+        font_name: HEADER_FOOTER_FONT_NAME.to_string(),
+        font_size: HEADER_FOOTER_FONT_SIZE,
+        align,
+        ..TextStyle::default()
+    }
+}
+
+/// Rect of the page's `before` (header) region in PDF bottom-left
+/// coordinates. Uses the page master's `before` extent when declared;
+/// otherwise falls back to the top margin band (`[page height - top
+/// margin, page height]`).
+fn before_region_rect(geometry: &PageGeometry) -> Rect {
+    if geometry.region_extents.before > 0.0 {
+        if let Some(rect) = geometry.region("before") {
+            return *rect;
+        }
+    }
+    let margins = &geometry.margins;
+    Rect {
+        x: margins.left,
+        y: geometry.media_box.height - margins.top,
+        width: (geometry.media_box.width - margins.left - margins.right).max(0.0),
+        height: margins.top,
+    }
+}
+
+/// Rect of the page's `after` (footer) region in PDF bottom-left
+/// coordinates. Uses the page master's `after` extent when declared;
+/// otherwise falls back to the bottom margin band (`[0, bottom
+/// margin]`).
+fn after_region_rect(geometry: &PageGeometry) -> Rect {
+    if geometry.region_extents.after > 0.0 {
+        if let Some(rect) = geometry.region("after") {
+            return *rect;
+        }
+    }
+    let margins = &geometry.margins;
+    Rect {
+        x: margins.left,
+        y: 0.0,
+        width: (geometry.media_box.width - margins.left - margins.right).max(0.0),
+        height: margins.bottom,
+    }
+}
+
+fn canonical_rect(rect: &Rect, page_height: f64) -> Rect {
+    Rect {
+        x: rect.x,
+        y: page_height - (rect.y + rect.height),
+        width: rect.width,
+        height: rect.height,
+    }
+}
+
+/// Lays out header/footer text inside `region` (PDF bottom-left
+/// coordinates). Headers sit at the top of the region; footers sit at
+/// its bottom.
+fn furniture_text_block(
+    text: &str,
+    align: Alignment,
+    region: &Rect,
+    bottom_align: bool,
+    box_id: &str,
+    page_number: u32,
+    page_height: f64,
+) -> Option<TextBlock> {
+    let style = furniture_text_style(align);
+    let flowable = TextFlowable::new(
+        vec![ParagraphRun::plain(text.to_string(), style.font_size)],
+        style.clone(),
+    );
+    let y = if bottom_align {
+        region.y + flowable.height(region.width)
+    } else {
+        region.y + region.height
+    };
+    let (block, _) = flowable.emit(region.x, y, region.width);
+    block.map(|block| to_psm_block(&block, &style, box_id, page_number, page_height).0)
 }
 
 fn union_rect(boxes: &[PlacedTextBlock], page_height: f64) -> Rect {
