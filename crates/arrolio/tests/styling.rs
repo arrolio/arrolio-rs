@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use arrolio::common::{
-    Alignment, CharacterGrid, DecorationKind, Point, Rect, Style as CommonStyle,
+    Alignment, CharacterGrid, DecorationKind, Point, Rect, Style as CommonStyle, WritingMode,
 };
 use arrolio::content_model::{Document, InlineRun, Node, Paragraph, Section};
 use arrolio::engine::layout_text;
@@ -66,6 +66,7 @@ fn base_style() -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break: LineBreak::Greedy,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

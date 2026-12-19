@@ -6,6 +6,7 @@ use crate::fontmetrics::GlyphMeasurer;
 
 mod bidi;
 pub mod knuth_plass;
+pub mod vertical;
 
 pub use bidi::RunDirection;
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use arrolio::common::{Alignment, Direction, Length, Point};
+use arrolio::common::{Alignment, Direction, Length, Point, WritingMode};
 use arrolio::engine::layout_text;
 use arrolio::flowables::{LineBreak, TextFlowable, TextStyle};
 use arrolio::fontmetrics::GlyphMeasurer;
@@ -340,6 +340,7 @@ fn base_style() -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break: LineBreak::Greedy,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

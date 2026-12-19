@@ -1,4 +1,4 @@
-use arrolio::common::Alignment;
+use arrolio::common::{Alignment, WritingMode};
 use arrolio::flowables::{LineBreak, TextFlowable, TextStyle};
 use arrolio::fontmetrics::GlyphMeasurer;
 use arrolio::textlayout::knuth_plass::knuth_plass_layout;
@@ -30,6 +30,7 @@ fn style(line_break: LineBreak) -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

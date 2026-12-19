@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value as JsonValue;
 
-use arrolio::common::{Alignment, Direction, Length, Point, Rect};
+use arrolio::common::{Alignment, Direction, Length, Point, Rect, WritingMode};
 use arrolio::content::Content;
 use arrolio::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticStage, DiagnosticsDocument, Severity,
@@ -138,6 +138,7 @@ fn style() -> TextStyle {
         page_break_before: false,
         page_break_after: false,
         line_break: LineBreak::Greedy,
+        writing_mode: WritingMode::LrTb,
     }
 }
 

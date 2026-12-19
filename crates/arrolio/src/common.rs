@@ -141,16 +141,32 @@ impl WritingMode {
         }
     }
 
-    /// Parses XSL-FO spellings (`lr-tb` / `lr_tb` / `lrtb`, …); unknown
-    /// values fall back to `LrTb`.
-    pub fn parse(value: &str) -> WritingMode {
-        match value.to_lowercase().replace('-', "_").as_str() {
-            "lr_tb" | "lrtb" => WritingMode::LrTb,
-            "rl_tb" | "rltb" => WritingMode::RlTb,
-            "tb_rl" | "tbrl" => WritingMode::TbRl,
-            "tb_lr" | "tblr" => WritingMode::TbLr,
-            _ => WritingMode::LrTb,
+    /// Parses XSL-FO/CSS writing-mode spellings (`lr-tb` / `lr_tb` / `lrtb`
+    /// / `lr` / `horizontal-tb`, `vertical-rl` / `tb-rl`, `vertical-lr` /
+    /// `tb-lr`, ...); returns `None` for unknown values.
+    pub fn from_name(value: &str) -> Option<WritingMode> {
+        match value.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "lr_tb" | "lrtb" | "lr" | "horizontal_tb" => Some(WritingMode::LrTb),
+            "rl_tb" | "rltb" | "rl" => Some(WritingMode::RlTb),
+            "tb_rl" | "tbrl" | "tb" | "vertical_rl" => Some(WritingMode::TbRl),
+            "tb_lr" | "tblr" | "vertical_lr" => Some(WritingMode::TbLr),
+            _ => None,
         }
+    }
+
+    /// Canonical `snake_case` spelling (`lr_tb`, `rl_tb`, `tb_rl`, `tb_lr`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WritingMode::LrTb => "lr_tb",
+            WritingMode::RlTb => "rl_tb",
+            WritingMode::TbRl => "tb_rl",
+            WritingMode::TbLr => "tb_lr",
+        }
+    }
+
+    /// Parses XSL-FO/CSS spellings; unknown values fall back to `LrTb`.
+    pub fn parse(value: &str) -> WritingMode {
+        Self::from_name(value).unwrap_or(WritingMode::LrTb)
     }
 }
 

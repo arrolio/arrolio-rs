@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (vertical writing first slice)
+
+- `textlayout::vertical` (UAX #50): `upright` default
+  orientation classification, `segment_runs` (splits runs into
+  homogeneous upright/rotated segments), `orientation_for_text`,
+  `layout_vertical` reusing the line breaker with a column length
+  measure and `tb_rl`/`tb_lr` column progression.
+- `WritingMode::from_name`/`as_str`; `style::Definition.writing_mode`
+  (YAML `writing_mode`/`writing-mode`, parent resolution, `to_map`);
+  `TextStyle.writing_mode` projected from `Definition` and the FO style.
+- Engine: vertical `Text`/`Heading` flowables lay out into PSM
+  `TextBlock`s of column `Line`s with `direction: ttb`, per-run
+  `Orientation`, TTB baselines, block style `writing_mode`, anchors; the
+  page flow reserves the columns' horizontal strip at the body's right
+  (`tb_rl`) or left (`tb_lr`) edge; horizontal layout unchanged.
+- 9 tests in `tests/vertical_writing.rs`; full suite at 643 tests.
+
 ### Added — 2026-12-20 (vertical font metrics and IVS support)
 
 - `TrueTypeMetrics`/`Metrics`/`GlyphMeasurer`: vertical metrics —

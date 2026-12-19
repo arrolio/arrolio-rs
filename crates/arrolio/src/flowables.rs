@@ -3,7 +3,7 @@
 //! block) and block-margin collapse, mirroring Ruby `Arrolio::Flowables::*`
 //! and `Engine::MarginCollapse`.
 
-use crate::common::{Alignment, Rect};
+use crate::common::{Alignment, Rect, WritingMode};
 use crate::fontmetrics::GlyphMeasurer;
 use crate::layoutspec::LayoutSpec;
 use crate::textlayout::knuth_plass::knuth_plass_layout;
@@ -77,6 +77,9 @@ pub struct TextStyle {
     pub page_break_before: bool,
     pub page_break_after: bool,
     pub line_break: LineBreak,
+    /// Writing mode: `LrTb` (default) or a vertical mode (`TbRl` /
+    /// `TbLr`) that lays the text out in columns.
+    pub writing_mode: WritingMode,
 }
 
 impl Default for TextStyle {
@@ -102,6 +105,7 @@ impl Default for TextStyle {
             page_break_before: false,
             page_break_after: false,
             line_break: LineBreak::Greedy,
+            writing_mode: WritingMode::LrTb,
         }
     }
 }
@@ -157,6 +161,7 @@ impl From<&crate::style::Definition> for TextStyle {
             page_break_before: definition.page_break_before,
             page_break_after: definition.page_break_after,
             line_break: LineBreak::from_name(&definition.line_break),
+            writing_mode: definition.writing_mode.unwrap_or(WritingMode::LrTb),
         }
     }
 }
