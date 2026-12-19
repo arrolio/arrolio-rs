@@ -55,6 +55,7 @@ fn glyph_run(font: &str, text: &str, advances: Vec<f64>) -> Op {
             baseline: Point { x: 72.0, y: 50.0 },
             size: Some(12.0),
             style: None,
+            decorations: None,
         },
     }
 }

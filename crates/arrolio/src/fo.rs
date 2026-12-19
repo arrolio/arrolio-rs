@@ -441,6 +441,10 @@ impl Context {
                 word_spacing: 0.0,
                 fill_color: style.fill_color.clone(),
                 underline: style.underline,
+                overline: style.overline,
+                emphasis_dot: style.emphasis_dot,
+                wavy: style.wavy,
+                side_line: style.side_line.clone(),
                 baseline_shift: None,
                 href: None,
             };

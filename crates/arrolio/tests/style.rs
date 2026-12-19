@@ -245,3 +245,46 @@ fn loader_load_value_accepts_registry_overrides_map() {
     assert_eq!(registry.resolve("body").font_name, "Helvetica");
     assert!(registry.resolve("body").keep_together);
 }
+
+#[test]
+fn parses_and_round_trips_run_decoration_attributes() {
+    let style = Definition::from_pairs([
+        ("overline", StyleValue::from(true)),
+        ("emphasis_dot", StyleValue::from("true")),
+        ("wavy", StyleValue::from(true)),
+        ("side_line", StyleValue::from("left")),
+    ]);
+    assert!(style.overline);
+    assert!(style.emphasis_dot);
+    assert!(style.wavy);
+    assert_eq!(style.side_line.as_deref(), Some("left"));
+    let map = style.to_map();
+    assert_eq!(map.get("overline"), Some(&StyleValue::Bool(true)));
+    assert_eq!(map.get("emphasis_dot"), Some(&StyleValue::Bool(true)));
+    assert_eq!(map.get("wavy"), Some(&StyleValue::Bool(true)));
+    assert_eq!(
+        map.get("side_line"),
+        Some(&StyleValue::Str("left".to_string()))
+    );
+    assert_eq!(Definition::from_map(&map), style);
+
+    let with = style.with([("side_line", StyleValue::from(true))]);
+    assert_eq!(with.side_line.as_deref(), Some("under"));
+    assert!(with.overline);
+    let vertical = Definition::from_pairs([("side_line", StyleValue::from("vertical"))]);
+    assert_eq!(vertical.side_line.as_deref(), Some("left"));
+
+    let default = Definition::new();
+    assert!(!default.overline);
+    assert!(!default.emphasis_dot);
+    assert!(!default.wavy);
+    assert_eq!(default.side_line, None);
+    let falsy = Definition::from_pairs([
+        ("side_line", StyleValue::from("false")),
+        ("overline", StyleValue::from(false)),
+    ]);
+    assert_eq!(falsy.side_line, None);
+    assert!(!falsy.overline);
+    let bool_off = Definition::from_pairs([("side_line", StyleValue::from(false))]);
+    assert_eq!(bool_off.side_line, None);
+}

@@ -170,6 +170,31 @@ pub struct CharacterGrid {
     pub lines_per_page: u32,
 }
 
+impl CharacterGrid {
+    /// Width in points of one full grid line:
+    /// `char_pitch * chars_per_line`.
+    pub fn line_width(&self) -> f64 {
+        self.char_pitch * f64::from(self.chars_per_line)
+    }
+
+    /// Height in points of one full grid page:
+    /// `line_pitch * lines_per_page`.
+    pub fn page_height(&self) -> f64 {
+        self.line_pitch * f64::from(self.lines_per_page)
+    }
+
+    /// Whether both pitches are finite positive lengths and both counts
+    /// are non-zero.
+    pub fn is_valid(&self) -> bool {
+        self.char_pitch.is_finite()
+            && self.char_pitch > 0.0
+            && self.line_pitch.is_finite()
+            && self.line_pitch > 0.0
+            && self.chars_per_line > 0
+            && self.lines_per_page > 0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Numbering {

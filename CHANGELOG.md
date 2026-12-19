@@ -4,6 +4,26 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (CharacterGrid propagation and RunDecoration kinds through PSM/PPS/PDF)
+
+- `common::CharacterGrid` helpers (`line_width`, `page_height`,
+  `is_valid`); `PageMaster.character_grid` now propagates to
+  `Page.character_grid` and every `TextBlock.character_grid` (body,
+  tables, footnotes, furniture, rotated text), and the grid's
+  `line_pitch` is applied as the effective line height
+  (`TextStyle.line_pitch`, `Flowable::apply_character_grid` across
+  composite/list/note/table/TOC flowables).
+- `style::Definition` gains `overline`, `emphasis_dot`, `wavy`,
+  `side_line`; carried through `TextStyle` and `ParagraphRun`.
+  Engine emits all five `RunDecoration` kinds (underline, overline,
+  side-line, emphasis-dot, wavy) with sides; PPS `GlyphRun` gains
+  `decorations` (schema + PPS language print/parse updated).
+- `render_pdf` draws underline, overline, side-line, emphasis dots
+  and wavy rules; rotated/vertical runs skipped safely.
+- 6 new tests (492 total): grid propagation/pitch, decoration
+  definition parsing, all-kinds PSM→PPS→PDF, single-kind mapping, PPS
+  schema validation.
+
 ### Added — 2026-12-20 (multi-pass resolver: fixed-point ToC/targets, string-set, counters)
 
 - `arrolio::resolver`: `resolve_layout` fixed-point loop over

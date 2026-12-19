@@ -24,6 +24,15 @@ pub struct ParagraphRun {
     pub word_spacing: f64,
     pub fill_color: Option<String>,
     pub underline: bool,
+    /// Overline rule decoration.
+    pub overline: bool,
+    /// Emphasis marks — 著重號.
+    pub emphasis_dot: bool,
+    /// Wavy underline.
+    pub wavy: bool,
+    /// Side-line — 專名號 / 書名號 — side token (`under`, `over`,
+    /// `left`, `right`, ...); `None` when unset.
+    pub side_line: Option<String>,
     pub baseline_shift: Option<BaselineShift>,
     pub href: Option<String>,
 }
@@ -39,6 +48,10 @@ impl ParagraphRun {
             word_spacing: 0.0,
             fill_color: None,
             underline: false,
+            overline: false,
+            emphasis_dot: false,
+            wavy: false,
+            side_line: None,
             baseline_shift: None,
             href: None,
         }

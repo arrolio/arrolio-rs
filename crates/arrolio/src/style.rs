@@ -261,6 +261,15 @@ pub struct Definition {
     pub orphans: i64,
     pub parent: Option<String>,
     pub underline: bool,
+    /// Overline rule decoration (`overline: true`).
+    pub overline: bool,
+    /// Emphasis marks — 著重號 (`emphasis_dot: true`).
+    pub emphasis_dot: bool,
+    /// Wavy underline — 波浪線 (`wavy: true`).
+    pub wavy: bool,
+    /// Side line — 專名號 / 書名號 (`side_line: under | over | left |
+    /// right | ...`), or `true` for the horizontal default `under`.
+    pub side_line: Option<String>,
     pub text_transform: Option<StyleValue>,
 }
 
@@ -293,6 +302,10 @@ impl Default for Definition {
             orphans: 1,
             parent: None,
             underline: false,
+            overline: false,
+            emphasis_dot: false,
+            wavy: false,
+            side_line: None,
             text_transform: None,
         }
     }
@@ -348,6 +361,10 @@ impl Definition {
                 value => Some(string_value(&value)),
             },
             underline: flag("underline"),
+            overline: flag("overline"),
+            emphasis_dot: flag("emphasis_dot"),
+            wavy: flag("wavy"),
+            side_line: side_line_value(&get("side_line")),
             text_transform: optional("text_transform"),
         }
     }
@@ -454,11 +471,43 @@ impl Definition {
             },
         );
         map.insert("underline".to_string(), StyleValue::Bool(self.underline));
+        map.insert("overline".to_string(), StyleValue::Bool(self.overline));
+        map.insert(
+            "emphasis_dot".to_string(),
+            StyleValue::Bool(self.emphasis_dot),
+        );
+        map.insert("wavy".to_string(), StyleValue::Bool(self.wavy));
+        map.insert(
+            "side_line".to_string(),
+            match &self.side_line {
+                Some(side) => StyleValue::Str(side.clone()),
+                None => StyleValue::Null,
+            },
+        );
         map.insert(
             "text_transform".to_string(),
             self.text_transform.clone().unwrap_or(StyleValue::Null),
         );
         map
+    }
+}
+
+/// Normalizes the `side_line` style attribute: `true` / `"true"` /
+/// `"auto"` / `"horizontal"` select the horizontal default `under`,
+/// `"vertical"` selects `left`, and any other side name is kept verbatim
+/// for the emitter to resolve.
+fn side_line_value(value: &StyleValue) -> Option<String> {
+    match value {
+        StyleValue::Null => None,
+        StyleValue::Bool(false) => None,
+        StyleValue::Bool(true) => Some("under".to_string()),
+        StyleValue::Str(text) => match text.trim() {
+            "" | "false" => None,
+            "true" | "always" | "yes" | "auto" | "horizontal" => Some("under".to_string()),
+            "vertical" => Some("left".to_string()),
+            other => Some(other.to_string()),
+        },
+        other => Some(string_value(other)),
     }
 }
 

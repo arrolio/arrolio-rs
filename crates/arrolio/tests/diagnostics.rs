@@ -127,6 +127,11 @@ fn style() -> TextStyle {
         margin_left: 0.0,
         fill_color: None,
         underline: false,
+        overline: false,
+        emphasis_dot: false,
+        wavy: false,
+        side_line: None,
+        line_pitch: None,
         widows: 1,
         keep_together: false,
         keep_with_next: false,
@@ -451,6 +456,7 @@ fn glyph_run(font: &str, text: &str) -> Op {
             baseline: Point { x: 72.0, y: 50.0 },
             size: Some(12.0),
             style: None,
+            decorations: None,
         },
     }
 }

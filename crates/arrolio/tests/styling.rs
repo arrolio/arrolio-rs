@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use arrolio::common::{Alignment, DecorationKind, Point, Rect, Style as CommonStyle};
+use arrolio::common::{
+    Alignment, CharacterGrid, DecorationKind, Point, Rect, Style as CommonStyle,
+};
 use arrolio::content_model::{Document, InlineRun, Node, Paragraph, Section};
 use arrolio::engine::layout_text;
-use arrolio::flowables::{Flowable, LineBreak, TextFlowable, TextStyle};
+use arrolio::flowables::{Flowable, LineBreak, PageSequenceStart, TextFlowable, TextStyle};
 use arrolio::fontmetrics::GlyphMeasurer;
 use arrolio::generic_flow_builder::GenericFlowBuilder;
-use arrolio::language::{parse_psm, print_psm};
+use arrolio::language::{parse_pps, parse_psm, print_pps, print_psm};
 use arrolio::layout_spec::LayoutSpec;
 use arrolio::layoutspec::{Margins, PageMaster, PageSize, PageSizeName};
 use arrolio::pps::{
@@ -48,6 +50,11 @@ fn base_style() -> TextStyle {
         font_size: 10.0,
         fill_color: None,
         underline: false,
+        overline: false,
+        emphasis_dot: false,
+        wavy: false,
+        side_line: None,
+        line_pitch: None,
         line_spacing: 1.2,
         align: Alignment::Left,
         margin_top: 0.0,
@@ -459,6 +466,7 @@ fn underline_is_skipped_for_rotated_and_vertical_runs() {
                     baseline: Point { x: 10.0, y: 20.0 },
                     size: Some(12.0),
                     style: Some(style.clone()),
+                    decorations: None,
                 },
             },
             Op::GlyphText {
@@ -473,6 +481,7 @@ fn underline_is_skipped_for_rotated_and_vertical_runs() {
                     baseline: Point { x: 40.0, y: 20.0 },
                     size: Some(12.0),
                     style: Some(style),
+                    decorations: None,
                 },
             },
         ],
@@ -496,4 +505,343 @@ fn underline_is_skipped_for_rotated_and_vertical_runs() {
     let bytes = render_pdf(&page, 100.0, 100.0).expect("renders without crashing");
     let content = content_stream(&bytes);
     assert!(!content.contains("\nS\n"), "{content}");
+}
+
+fn render_single_decoration(run: ParagraphRun) -> (String, GlyphRun) {
+    let flowable = TextFlowable::new(vec![run], base_style());
+    let document = layout_text(&master(), "body", &[flowable], document_info());
+    let pages = lower_psm(&document);
+    let glyph = glyph_runs(&pages[0])[0].clone();
+    let media = document.pages[0].media_box;
+    let bytes = render_pdf(&pages[0], media.width, media.height).expect("renders");
+    (content_stream(&bytes), glyph)
+}
+
+#[test]
+fn style_definition_decorations_parse_round_trip_and_reach_flow_builder_runs() {
+    let definition = Definition::from_pairs([
+        ("font_name", StyleValue::from("Times-Roman")),
+        ("font_size", StyleValue::from(11.0)),
+        ("overline", StyleValue::from(true)),
+        ("emphasis_dot", StyleValue::from("true")),
+        ("wavy", StyleValue::from(true)),
+        ("side_line", StyleValue::from("left")),
+    ]);
+    assert!(definition.overline);
+    assert!(definition.emphasis_dot);
+    assert!(definition.wavy);
+    assert_eq!(definition.side_line.as_deref(), Some("left"));
+    let map = definition.to_map();
+    assert_eq!(map.get("overline"), Some(&StyleValue::Bool(true)));
+    assert_eq!(
+        map.get("side_line"),
+        Some(&StyleValue::Str("left".to_string()))
+    );
+    assert_eq!(Definition::from_map(&map), definition);
+
+    let text_style = TextStyle::from(&definition);
+    assert!(text_style.overline);
+    assert!(text_style.emphasis_dot);
+    assert!(text_style.wavy);
+    assert_eq!(text_style.side_line.as_deref(), Some("left"));
+    let run = text_style.run("name");
+    assert!(run.overline);
+    assert!(run.emphasis_dot);
+    assert!(run.wavy);
+    assert_eq!(run.side_line.as_deref(), Some("left"));
+
+    let mut spec = fixture_layout_spec();
+    let mut attrs = BTreeMap::new();
+    attrs.insert("font_name".to_string(), StyleValue::from("Times-Roman"));
+    attrs.insert("font_size".to_string(), StyleValue::from(11.0));
+    attrs.insert("overline".to_string(), StyleValue::from(true));
+    attrs.insert("emphasis_dot".to_string(), StyleValue::from(true));
+    attrs.insert("wavy".to_string(), StyleValue::from(true));
+    attrs.insert("side_line".to_string(), StyleValue::from("true"));
+    spec.styles.register("decorated", attrs);
+    let rules_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/flavors/sample/flow_rules.yml");
+    let builder =
+        GenericFlowBuilder::from_path(spec, rules_path, None).expect("builder constructs");
+    let paragraph = Paragraph::new(vec![InlineRun::new("mapped").with_style_id("decorated")])
+        .with_style_id("body");
+    let section = Section::new()
+        .with_level(1)
+        .with_children(vec![Node::Paragraph(paragraph)])
+        .with_style_id("section_body_1")
+        .with_title_style_id("heading_1");
+    let document = Document::new(BTreeMap::new(), vec![section]);
+    let flowables = builder.build(&document);
+    let text = flowables
+        .iter()
+        .find_map(|flowable| match flowable {
+            Flowable::Text(text) if text.runs.iter().any(|run| run.text == "mapped") => Some(text),
+            _ => None,
+        })
+        .expect("paragraph flowable");
+    let mapped = text
+        .runs
+        .iter()
+        .find(|run| run.text == "mapped")
+        .expect("run");
+    assert!(mapped.overline);
+    assert!(mapped.emphasis_dot);
+    assert!(mapped.wavy);
+    assert_eq!(mapped.side_line.as_deref(), Some("under"));
+}
+
+#[test]
+fn character_grid_propagates_to_psm_and_drives_line_pitch() {
+    let grid = CharacterGrid {
+        char_pitch: 12.0,
+        line_pitch: 24.0,
+        chars_per_line: 30,
+        lines_per_page: 20,
+    };
+    assert_eq!(grid.line_width(), 360.0);
+    assert_eq!(grid.page_height(), 480.0);
+    assert!(grid.is_valid());
+
+    let mut page_master = master();
+    page_master.character_grid = Some(grid);
+    let mut style = base_style();
+    style.align = Alignment::Left;
+    let run = run_with_font(&"word ".repeat(1500), 10.0);
+    let flowable = Flowable::Text(TextFlowable::new(vec![run], style));
+    let sequence = Flowable::from(PageSequenceStart::new("main").with_header_template("H %d"));
+    let document = arrolio::engine::layout_flowables(
+        &page_master,
+        "body",
+        &[sequence, flowable],
+        document_info(),
+        None,
+    );
+    assert!(document.pages.len() >= 2);
+    for page in &document.pages {
+        assert_eq!(page.character_grid, Some(grid));
+        for region in &page.regions {
+            for item in &region.items {
+                if let BoxItem::TextBlock(block) = item {
+                    assert_eq!(
+                        block.character_grid,
+                        Some(grid),
+                        "region {} block {}",
+                        region.name,
+                        block.id
+                    );
+                }
+            }
+        }
+    }
+
+    let page = &document.pages[0];
+    let body = page
+        .regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region");
+    let BoxItem::TextBlock(block) = &body.items[0] else {
+        panic!("expected body text block");
+    };
+    assert!(block.lines.len() >= 2);
+    for pair in block.lines.windows(2) {
+        assert!(
+            (pair[1].baseline.y - pair[0].baseline.y - 24.0).abs() < 1e-6,
+            "baselines {:?} {:?}",
+            pair[0].baseline,
+            pair[1].baseline
+        );
+        assert!((pair[0].size.height - 24.0).abs() < 1e-6);
+    }
+    let header = page
+        .regions
+        .iter()
+        .find(|region| region.name == "before")
+        .expect("header region");
+    let BoxItem::TextBlock(header_block) = &header.items[0] else {
+        panic!("expected header text block");
+    };
+    assert_eq!(header_block.character_grid, Some(grid));
+
+    let printed = print_psm(&document).expect("prints");
+    let parsed = parse_psm(&printed).expect("parses");
+    assert_eq!(parsed, document);
+}
+
+#[test]
+fn all_run_decoration_kinds_flow_through_psm_pps_and_pdf() {
+    let mut style = base_style();
+    style.font_size = 20.0;
+    style.underline = true;
+    style.overline = true;
+    style.emphasis_dot = true;
+    style.wavy = true;
+    style.side_line = Some("left".to_string());
+
+    let mut run = run_with_font("ab", 20.0);
+    run.underline = true;
+    run.overline = true;
+    run.emphasis_dot = true;
+    run.wavy = true;
+    run.side_line = Some("left".to_string());
+
+    let flowable = TextFlowable::new(vec![run], style);
+    let document = layout_text(&master(), "body", &[flowable], document_info());
+    let block = single_block(&document);
+    let text_run = text_runs(block)[0];
+    let decorations = text_run.decorations.as_ref().expect("decorations");
+    let kinds: Vec<RunDecorationKind> = decorations.iter().map(|item| item.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            RunDecorationKind::Underline,
+            RunDecorationKind::Overline,
+            RunDecorationKind::SideLine,
+            RunDecorationKind::EmphasisDot,
+            RunDecorationKind::Wavy,
+        ]
+    );
+    assert_eq!(decorations[0].side, Some(DecorationSide::Under));
+    assert_eq!(decorations[1].side, Some(DecorationSide::Over));
+    assert_eq!(decorations[2].side, Some(DecorationSide::Left));
+    assert_eq!(decorations[3].side, Some(DecorationSide::Under));
+    assert_eq!(decorations[4].side, Some(DecorationSide::Under));
+    assert_eq!(text_run.style.as_ref().expect("style").decoration, None);
+    assert_eq!(block.style.as_ref().expect("style").decoration, None);
+
+    let printed = print_psm(&document).expect("prints");
+    let parsed = parse_psm(&printed).expect("parses");
+    assert_eq!(parsed, document);
+
+    let pages = lower_psm(&document);
+    let glyph = glyph_runs(&pages[0])[0];
+    assert_eq!(glyph.decorations.as_ref().map(|items| items.len()), Some(5));
+    let pps_printed = print_pps(&pages[0]).expect("pps prints");
+    let pps_parsed = parse_pps(&pps_printed).expect("pps parses");
+    assert_eq!(pps_parsed, pages[0]);
+
+    let media = document.pages[0].media_box;
+    let bytes = render_pdf(&pages[0], media.width, media.height).expect("renders");
+    let content = content_stream(&bytes);
+    let width: f64 = glyph.advances.iter().sum();
+    let underline_y = media.height - (glyph.baseline.y + 20.0 * 0.18);
+    let overline_y = media.height - (glyph.baseline.y - 20.0 * 0.80);
+    let rule = |y: f64| {
+        format!(
+            "{} {} m {} {} l\nS\n",
+            fmt_number(glyph.baseline.x),
+            fmt_number(y),
+            fmt_number(glyph.baseline.x + width),
+            fmt_number(y)
+        )
+    };
+    // Underline + side-line (left on a horizontal run maps to under).
+    assert_eq!(content.matches(&rule(underline_y)).count(), 2, "{content}");
+    assert!(content.contains(&rule(overline_y)), "{content}");
+    assert_eq!(content.matches("0 0 0 RG").count(), 4, "{content}");
+    assert_eq!(content.matches("\nS\n").count(), 4, "{content}");
+    // Two glyphs × four cubic Béziers each = 8 emphasis-dot curves.
+    assert_eq!(content.matches(" c\n").count(), 8, "{content}");
+    // Wavy polyline starts at the baseline rule offset with an `m` then `l`s.
+    assert!(
+        content.contains(&format!(
+            "{} {} m\n",
+            fmt_number(glyph.baseline.x),
+            fmt_number(underline_y)
+        )),
+        "{content}"
+    );
+    assert!(content.matches(" l\n").count() >= 16, "{content}");
+}
+
+#[test]
+fn each_single_decoration_maps_to_style_decoration_and_draws_in_pdf() {
+    let cases: [(DecorationKind, RunDecorationKind, ParagraphRun, &str); 4] = [
+        (
+            DecorationKind::Overline,
+            RunDecorationKind::Overline,
+            {
+                let mut run = run_with_font("o", 10.0);
+                run.overline = true;
+                run
+            },
+            "line",
+        ),
+        (
+            DecorationKind::SideLine,
+            RunDecorationKind::SideLine,
+            {
+                let mut run = run_with_font("s", 10.0);
+                run.side_line = Some("under".to_string());
+                run
+            },
+            "line",
+        ),
+        (
+            DecorationKind::EmphasisDot,
+            RunDecorationKind::EmphasisDot,
+            {
+                let mut run = run_with_font("d", 10.0);
+                run.emphasis_dot = true;
+                run
+            },
+            "dot",
+        ),
+        (
+            DecorationKind::Wavy,
+            RunDecorationKind::Wavy,
+            {
+                let mut run = run_with_font("w", 10.0);
+                run.wavy = true;
+                run
+            },
+            "wavy",
+        ),
+    ];
+    for (kind, run_kind, run, shape) in cases {
+        let flowable = TextFlowable::new(vec![run], base_style());
+        let document = layout_text(&master(), "body", &[flowable], document_info());
+        let block = single_block(&document);
+        let text_run = text_runs(block)[0];
+        assert_eq!(
+            text_run.style.as_ref().expect("style").decoration,
+            Some(kind)
+        );
+        let decorations = text_run.decorations.as_ref().expect("decorations");
+        assert_eq!(decorations.len(), 1);
+        assert_eq!(decorations[0].kind, run_kind);
+
+        let pages = lower_psm(&document);
+        let glyph = glyph_runs(&pages[0])[0];
+        assert_eq!(
+            glyph.style.as_ref().expect("glyph style").decoration,
+            Some(kind)
+        );
+        assert_eq!(
+            glyph.decorations.as_ref().expect("glyph decorations")[0].kind,
+            run_kind
+        );
+
+        let media = document.pages[0].media_box;
+        let bytes = render_pdf(&pages[0], media.width, media.height).expect("renders");
+        let content = content_stream(&bytes);
+        match shape {
+            "line" => assert!(content.contains("l\nS\n"), "{kind:?}: {content}"),
+            "dot" => assert!(content.contains(" c\n"), "{kind:?}: {content}"),
+            "wavy" => {
+                assert!(content.contains(" l\n"), "{kind:?}: {content}");
+                assert!(content.contains(" m\n"), "{kind:?}: {content}");
+            }
+            _ => unreachable!(),
+        }
+    }
+    // Single-declaration side-line with `true` maps to the horizontal under side.
+    let mut run = run_with_font("n", 10.0);
+    run.side_line = Some("left".to_string());
+    let (content, glyph) = render_single_decoration(run);
+    assert_eq!(
+        glyph.decorations.as_ref().expect("decorations")[0].side,
+        Some(DecorationSide::Left)
+    );
+    assert!(content.contains("l\nS\n"), "{content}");
 }

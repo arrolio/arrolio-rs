@@ -72,6 +72,10 @@ struct Signature {
     word_spacing: f64,
     fill_color: Option<String>,
     underline: bool,
+    overline: bool,
+    emphasis_dot: bool,
+    wavy: bool,
+    side_line: Option<String>,
     baseline_shift: Option<BaselineShift>,
     href: Option<String>,
 }
@@ -86,6 +90,10 @@ impl Signature {
             word_spacing: run.word_spacing,
             fill_color: run.fill_color.clone(),
             underline: run.underline,
+            overline: run.overline,
+            emphasis_dot: run.emphasis_dot,
+            wavy: run.wavy,
+            side_line: run.side_line.clone(),
             baseline_shift: run.baseline_shift,
             href: run.href.clone(),
         }
@@ -101,6 +109,10 @@ impl Signature {
             word_spacing: self.word_spacing,
             fill_color: self.fill_color,
             underline: self.underline,
+            overline: self.overline,
+            emphasis_dot: self.emphasis_dot,
+            wavy: self.wavy,
+            side_line: self.side_line,
             baseline_shift: self.baseline_shift,
             href: self.href,
         }

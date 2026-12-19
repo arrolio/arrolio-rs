@@ -131,3 +131,18 @@ fn invalid_fixtures_are_rejected_by_their_schemas() {
         "expected at least 5 invalid fixtures, checked {checked}"
     );
 }
+
+#[test]
+fn pps_glyph_run_accepts_run_decorations_and_rejects_unknown_kinds() {
+    let path = schemas_dir().join("fixtures/pps/valid-minimal.json");
+    let mut document = read_json(&path);
+    document["ops"][2]["run"]["decorations"] = serde_json::json!([
+        {"kind": "side-line", "side": "left"},
+        {"kind": "emphasis-dot", "side": "under"},
+        {"kind": "wavy"}
+    ]);
+    let result = validate("pps", &document);
+    assert!(result.is_ok(), "{result:?}");
+    document["ops"][2]["run"]["decorations"][0]["kind"] = serde_json::json!("double-underline");
+    assert!(validate("pps", &document).is_err());
+}
