@@ -4,6 +4,25 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (arrolio CLI, library facade, JSON artifacts)
+
+- `arrolio` binary (`src/bin/arrolio.rs`, std-only arg parsing):
+  `render` (PDF, `--strict`, `--conformance`, `--metadata`), `layout`
+  (canonical layout.json, `--diagnostics`, `--pps`), `diagnostics`,
+  `content`, `cham`, `css`, `fo`, `fmt` (PSM/PPS/LayoutSpec model
+  languages), `validate` (envelope + typed deserialization), `--help`,
+  `--version`; canonical sorted JSON output; exit codes 0/1/2;
+  diagnostics summaries on stderr.
+- `arrolio::facade`: `layout_flavor` returns `PipelineOutput` (psm,
+  pps, context, metadata, stable, diagnostics) with artifact JSON
+  helpers; `render_pdf`, `render_pdf_with_conformance`,
+  `render_pdf_report`, `content_from_xml`, `content_from_cham`,
+  `validate_json`, `format_model_language`, `detect_dialect`.
+- `ConfigDrivenPipeline::layout_with_resolution_and_metadata`,
+  `render_with_options` returning `RenderReport`.
+- 14 CLI integration tests + doctest; full suite at 596 tests; README
+  CLI/facade section.
+
 ### Added — 2026-12-20 (CSS Paged Media evaluator coverage)
 
 - `arrolio::css`: selectors (type/class/id/compound/descendant/child/

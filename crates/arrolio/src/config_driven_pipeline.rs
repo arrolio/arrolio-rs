@@ -30,7 +30,9 @@ use crate::layoutspec::{
 };
 use crate::pps::lower_psm;
 use crate::psm::{DocumentInfo, LayoutDocument};
-use crate::render_pdf::{render_document_with_options, DocumentMetadata, PdfPage, RenderOptions};
+use crate::render_pdf::{
+    render_document_with_options_and_report, DocumentMetadata, PdfPage, RenderOptions, RenderReport,
+};
 use crate::resolver::{self, ResolutionOutcome, ResolutionState, DEFAULT_MAX_PASSES};
 use crate::style;
 use crate::toc_builder;
@@ -123,8 +125,39 @@ impl ConfigDrivenPipeline {
         Ok(outcome)
     }
 
+    /// Like [`Self::layout_with_resolution`], but also returns the merged
+    /// document metadata (the XML document's metadata overlaid with the
+    /// caller's `metadata`).
+    pub fn layout_with_resolution_and_metadata(
+        &self,
+        xml: &str,
+        metadata: &Metadata,
+    ) -> Result<(ResolutionOutcome, Metadata)> {
+        self.layout_pages_resolved(xml, metadata)
+    }
+
     /// Runs the full pipeline and returns multi-page PDF bytes.
     pub fn render(&self, xml: &str, metadata: &Metadata) -> Result<Vec<u8>> {
+        let options = RenderOptions {
+            font_paths: self.resolved_font_paths_for_renderer(),
+            ..RenderOptions::default()
+        };
+        Ok(self.render_with_options(xml, metadata, &options)?.bytes)
+    }
+
+    /// Runs the full pipeline with explicit render options (font embedding,
+    /// conformance profile) and returns the PDF bytes plus the renderer
+    /// diagnostics.
+    ///
+    /// Font paths are taken from `options` verbatim; callers that want the
+    /// flavor's resolved fonts should start from
+    /// [`Self::resolved_font_paths_for_renderer`].
+    pub fn render_with_options(
+        &self,
+        xml: &str,
+        metadata: &Metadata,
+        options: &RenderOptions,
+    ) -> Result<RenderReport> {
         let (outcome, document_metadata) = self.layout_pages_resolved(xml, metadata)?;
         let psm = outcome.document;
         let context = outcome.context;
@@ -143,15 +176,11 @@ impl ConfigDrivenPipeline {
             author: metadata_string(&document_metadata, "author"),
             ..DocumentMetadata::default()
         };
-        let options = RenderOptions {
-            font_paths: self.resolved_font_paths_for_renderer(),
-            ..RenderOptions::default()
-        };
-        render_document_with_options(
+        render_document_with_options_and_report(
             &pdf_pages,
             Some(&document_metadata),
             &context.heading_entries,
-            &options,
+            options,
         )
     }
 

@@ -13,6 +13,10 @@ categories = ["graphics", "text-processing"]
 [lib]
 name = "arrolio"
 
+[[bin]]
+name = "arrolio"
+path = "src/bin/arrolio.rs"
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
