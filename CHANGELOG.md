@@ -4,6 +4,14 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (paged engine and PSM emission)
+
+- `arrolio::engine::layout_text`: paginates `TextFlowable`s on a page
+  master's body region (fit checks, margin-overlap collapse, head/tail
+  splitting across pages) and emits a `LayoutDocument` with canonical
+  top-left geometry, glyph advances, structure nodes, anchors from
+  anchor ids and body stream fragments.
+
 ### Added — 2026-12-19 (text flowable and margin collapse)
 
 - `arrolio::flowables`: `TextFlowable` parity with Ruby — height/emit

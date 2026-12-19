@@ -1,0 +1,87 @@
+use arrolio::common::{Alignment, Length};
+use arrolio::engine::layout_text;
+use arrolio::flowables::{TextFlowable, TextStyle};
+use arrolio::language::{parse_psm, print_psm};
+use arrolio::layoutspec::{Margins, PageMaster, PageSize, PageSizeName};
+use arrolio::pps::lower_psm;
+use arrolio::psm::DocumentInfo;
+use arrolio::textlayout::ParagraphRun;
+use std::collections::BTreeMap;
+
+fn master() -> PageMaster {
+    PageMaster {
+        size: PageSize::Named(PageSizeName::A4),
+        margins: Margins::Single(Length::Integer(72)),
+        bleed: None,
+        regions: BTreeMap::new(),
+        columns: None,
+        character_grid: None,
+    }
+}
+
+fn style() -> TextStyle {
+    TextStyle {
+        font_name: "Times-Roman".to_string(),
+        font_size: 10.0,
+        line_spacing: 1.2,
+        align: Alignment::Justify,
+        margin_top: 0.0,
+        margin_bottom: 0.0,
+        widows: 1,
+    }
+}
+
+fn document_info() -> DocumentInfo {
+    DocumentInfo {
+        id: None,
+        title: "Test".to_string(),
+        lang: "en".to_string(),
+        direction: arrolio::common::Direction::Ltr,
+    }
+}
+
+#[test]
+fn lays_out_a_paragraph_on_one_page_and_emits_psm() {
+    let flowable = TextFlowable::new(vec![ParagraphRun::plain("Hello world", 10.0)], style())
+        .with_anchor_id("sec-1");
+    let document = layout_text(&master(), "body", &[flowable], document_info());
+    assert_eq!(document.pages.len(), 1);
+    let page = &document.pages[0];
+    assert_eq!(page.number, 1);
+    assert_eq!(page.regions[0].name, "body");
+    assert_eq!(page.regions[0].items.len(), 1);
+    assert_eq!(document.anchors.len(), 1);
+    assert_eq!(document.anchors[0].source.node, "sec-1");
+    assert_eq!(document.streams[0].fragments.len(), 1);
+
+    let text = print_psm(&document).expect("prints");
+    let parsed = parse_psm(&text).expect("parses");
+    assert_eq!(parsed, document);
+    let pps = lower_psm(&document);
+    assert_eq!(pps.len(), 1);
+}
+
+#[test]
+fn paginates_long_text_and_respects_page_breaks() {
+    let long = TextFlowable::new(
+        vec![ParagraphRun::plain("word ".repeat(2000), 10.0)],
+        style(),
+    );
+    let document = layout_text(&master(), "body", &[long], document_info());
+    assert!(document.pages.len() > 1);
+    let total_boxes: usize = document
+        .pages
+        .iter()
+        .map(|page| page.regions[0].items.len())
+        .sum();
+    assert!(total_boxes >= document.pages.len());
+    let fragments = &document.streams[0].fragments;
+    assert_eq!(
+        fragments.first().unwrap().break_kind,
+        arrolio::psm::BreakKind::Page
+    );
+    assert_eq!(
+        fragments.last().unwrap().break_kind,
+        arrolio::psm::BreakKind::None
+    );
+}
