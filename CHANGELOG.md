@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (flavor manifest/registry and generic XML adapter)
+
+- `arrolio::flavor`: `Manifest` (manifest.yml load + required-field and
+  config-file validation, `config_path_for`), `Registry<T>` (register,
+  lookup, names, reset) and `ModelError::Flavor` mirroring Ruby
+  `Arrolio::FlavorError`.
+- `arrolio::generic_adapter`: config-driven XML adapter mirroring Ruby
+  `Arrolio::GenericAdapter` — rules via YAML (`yeptris`), XML via
+  `leptris` SAX with a parent-linked element arena, selector paths and
+  attribute predicates, metadata/section/preface/cover/bibliography/
+  footnote/title-block extraction, all element converters, embedded
+  blocks, inline-run collection (inline styles, span classes, sub/sup
+  baselines, `fn` markers, stem/MathML via `math_ml`, tabs/breaks, text
+  normalization), inline SVG viewBox scaling.
+- 69 tests (`tests/flavor.rs` 14, `tests/generic_adapter.rs` 55) plus
+  synthetic sample/altvocab flavor fixtures.
+
 ### Added — 2026-12-19 (Ruby-parity runtime Content model)
 
 - `arrolio::content_model`: runtime Content model mirroring Ruby

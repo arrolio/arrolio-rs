@@ -15,6 +15,15 @@ pub enum ModelError {
     InvalidFlow(String),
     #[error("validation failed: {0}")]
     Validation(String),
+    /// Flavor manifest/configuration failure (Ruby `Arrolio::FlavorError`).
+    #[error("{message}")]
+    Flavor {
+        message: String,
+        flavor_dir: Option<String>,
+        manifest_path: Option<String>,
+        missing_fields: Vec<String>,
+        missing_role: Option<String>,
+    },
     #[error("language error at {line}:{column}: {message}")]
     Language {
         line: usize,
