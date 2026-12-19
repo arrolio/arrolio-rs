@@ -87,6 +87,10 @@ pub struct Line {
     pub width: f64,
     pub max_width: f64,
     pub align: Alignment,
+    /// True when the line terminates a paragraph: either the paragraph's
+    /// final line or a line ended by an explicit forced break. Justified
+    /// lines that end a paragraph stay at their natural width.
+    pub ends_paragraph: bool,
 }
 
 impl Line {
@@ -207,7 +211,7 @@ pub fn greedy_layout(
     width: f64,
     align: Alignment,
 ) -> Vec<Line> {
-    let opportunities = break_opportunities(runs, measurer);
+    let mut opportunities = break_opportunities(runs, measurer);
     if opportunities.len() <= 1 {
         return Vec::new();
     }
@@ -215,8 +219,7 @@ pub fn greedy_layout(
     let mut line_start = 0usize;
     let mut index = 1usize;
     while index < opportunities.len() {
-        let opportunity = &opportunities[index];
-        if opportunity.kind == BreakKind::Forced {
+        if opportunities[index].kind == BreakKind::Forced {
             emit_line(
                 &mut lines,
                 &opportunities,
@@ -226,12 +229,24 @@ pub fn greedy_layout(
                 measurer,
                 width,
                 align,
+                true,
+            );
+            let forced = opportunities[index].clone();
+            opportunities.insert(
+                index + 1,
+                BreakOpportunity {
+                    run_index: forced.run_index,
+                    char_offset: forced.char_offset + 1,
+                    width_before: forced.width_before,
+                    kind: BreakKind::Start,
+                },
             );
             line_start = index + 1;
             index += 2;
             continue;
         }
-        let overflow = opportunity.width_before - opportunities[line_start].width_before > width;
+        let overflow =
+            opportunities[index].width_before - opportunities[line_start].width_before > width;
         if overflow && index - line_start > 1 {
             emit_line(
                 &mut lines,
@@ -242,6 +257,7 @@ pub fn greedy_layout(
                 measurer,
                 width,
                 align,
+                false,
             );
             line_start = index - 1;
         }
@@ -264,6 +280,7 @@ pub fn greedy_layout(
                 measurer,
                 width,
                 align,
+                true,
             );
         }
     }
@@ -280,6 +297,7 @@ fn emit_line(
     measurer: &GlyphMeasurer,
     width: f64,
     align: Alignment,
+    ends_paragraph: bool,
 ) {
     let placed = build_placed_runs(opportunities, start_index, end_index, runs, measurer);
     let width_used =
@@ -289,6 +307,7 @@ fn emit_line(
         width: width_used,
         max_width: width,
         align,
+        ends_paragraph,
     });
 }
 

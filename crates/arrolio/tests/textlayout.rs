@@ -62,6 +62,7 @@ fn line_alignment_and_justify_stretch() {
         width: 30.0,
         max_width: 40.0,
         align: Alignment::Justify,
+        ends_paragraph: false,
     };
     assert!(justify.justified());
     assert!((justify.justify_stretch() - 5.0).abs() < 1e-9);
@@ -71,6 +72,7 @@ fn line_alignment_and_justify_stretch() {
         width: 30.0,
         max_width: 40.0,
         align: Alignment::Center,
+        ends_paragraph: false,
     };
     assert!((centered.x_offset() - 5.0).abs() < 1e-9);
     let right = Line {
@@ -78,6 +80,7 @@ fn line_alignment_and_justify_stretch() {
         width: 30.0,
         max_width: 40.0,
         align: Alignment::Right,
+        ends_paragraph: false,
     };
     assert!((right.x_offset() - 10.0).abs() < 1e-9);
     assert_eq!(right.justify_stretch(), 0.0);
