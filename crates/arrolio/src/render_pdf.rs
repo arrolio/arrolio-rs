@@ -29,7 +29,12 @@
 //!   emitted as 2-byte glyph ids. Per-glyph `Tm` positioning is used when
 //!   `advances` matches the character count; otherwise one `Tj` at the
 //!   baseline. Rotated runs and vertical (`ttb`) direction use 90° text
-//!   matrices.
+//!   matrices. Per-glyph offsets in PSM canonical coordinates (x right,
+//!   y down) are converted to PDF user space and added to each glyph's
+//!   `Tm` translation. Run decorations (`underline`, `overline`,
+//!   `side-line`, `emphasis-dot`, `wavy`) are drawn in the run's own
+//!   text-space frame, so they follow horizontal, vertical (`ttb` upright)
+//!   and rotated runs alike.
 //! * image draws — `ImageDraw` looks up its PPS image resource, embeds the
 //!   raster as an `/Image` XObject (JPEG via `DCTDecode`, PNG re-encoded
 //!   through `FlateDecode`, SVG rasterized with `rsvg-convert` when
@@ -47,8 +52,9 @@
 //!
 //! Constructs the renderer cannot express are skipped without failing the
 //! render (missing or unparsable font/image files, JPEG2000 and unavailable
-//! SVG rasterization, glyph-id-only runs without `text`, per-glyph offsets,
-//! and non-link annotations). They are reported as typed diagnostics in the
+//! SVG rasterization, glyph-id-only runs without `text`, per-glyph offset
+//! lists whose length cannot be mapped onto the run's glyphs, and non-link
+//! annotations). They are reported as typed diagnostics in the
 //! [`RenderReport`] returned by [`render_pdf_with_report`],
 //! [`render_pdf_with_options_and_report`], [`render_document_with_report`]
 //! and [`render_document_with_options_and_report`]; the legacy functions
@@ -88,17 +94,18 @@ use std::process::Stdio;
 
 use claricle_pdf::model::{Document, Value};
 
-use crate::common::{DecorationKind, PathOp, Style};
+use crate::common::{PathOp, Point, Style};
 use crate::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
 };
 use crate::error::{ModelError, Result};
 use crate::font_embed::{EmbeddedFont, Embedder, TextEncoder};
 use crate::pps::{
-    AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, ImageDraw, ImageFormat, ImageResource,
-    Op, PagePresentation, PathDraw, ShapeDraw, ShapeKind,
+    decoration_side_above, effective_decorations, text_matrix_frame, AnnotationOpKind,
+    AnnotationTarget, DrawBody, GlyphRun, ImageDraw, ImageFormat, ImageResource, Op,
+    PagePresentation, PathDraw, ShapeDraw, ShapeKind,
 };
-use crate::psm::{DecorationSide, Orientation, RunDecoration, RunDecorationKind, TextDirection};
+use crate::psm::{Orientation, RunDecorationKind, TextDirection};
 
 mod document;
 
@@ -905,6 +912,69 @@ struct PaintSpec {
     stroke_width: f64,
 }
 
+/// A run's text-space frame mapped into PDF user space: local `+x`
+/// advances along the text direction and local `+y` is the glyph-up
+/// direction. `(a, b, c, d)` is [`text_matrix_frame`]; `(origin_x,
+/// origin_y)` is the baseline converted through `pdf_point`.
+#[derive(Debug, Clone, Copy)]
+struct DecorationFrame {
+    origin_x: f64,
+    origin_y: f64,
+    a: f64,
+    b: f64,
+    c: f64,
+    d: f64,
+}
+
+impl DecorationFrame {
+    /// Maps a local text-space point `(x, y)` to PDF user space.
+    fn point(&self, x: f64, y: f64) -> (f64, f64) {
+        (
+            self.origin_x + self.a * x + self.c * y,
+            self.origin_y + self.b * x + self.d * y,
+        )
+    }
+}
+
+/// Appends one filled circle of `radius` centred at `(cx, cy)` to `block`:
+/// a move-to followed by four cubic Béziers using the standard
+/// `0.5522847498` control-point factor, closed and filled.
+fn push_emphasis_circle(block: &mut String, cx: f64, cy: f64, radius: f64, kappa: f64) {
+    block.push_str(&format!(
+        "{} {} m\n\
+         {} {} {} {} {} {} c\n\
+         {} {} {} {} {} {} c\n\
+         {} {} {} {} {} {} c\n\
+         {} {} {} {} {} {} c\nh\nf\n",
+        fmt_number(cx + radius),
+        fmt_number(cy),
+        fmt_number(cx + radius),
+        fmt_number(cy - kappa),
+        fmt_number(cx + kappa),
+        fmt_number(cy - radius),
+        fmt_number(cx),
+        fmt_number(cy - radius),
+        fmt_number(cx - kappa),
+        fmt_number(cy - radius),
+        fmt_number(cx - radius),
+        fmt_number(cy - kappa),
+        fmt_number(cx - radius),
+        fmt_number(cy),
+        fmt_number(cx - radius),
+        fmt_number(cy + kappa),
+        fmt_number(cx - kappa),
+        fmt_number(cy + radius),
+        fmt_number(cx),
+        fmt_number(cy + radius),
+        fmt_number(cx + kappa),
+        fmt_number(cy + radius),
+        fmt_number(cx + radius),
+        fmt_number(cy + kappa),
+        fmt_number(cx + radius),
+        fmt_number(cy),
+    ));
+}
+
 struct Renderer<'a> {
     page: &'a PagePresentation,
     height: f64,
@@ -1451,26 +1521,6 @@ impl<'a> Renderer<'a> {
                 );
             }
         }
-        if let Some(offsets) = run.offsets.as_deref() {
-            if offsets.iter().any(|point| point.x != 0.0 || point.y != 0.0) {
-                let mut extra = serde_json::Map::new();
-                extra.insert(
-                    "font".to_string(),
-                    serde_json::Value::String(font_name.clone()),
-                );
-                extra.insert(
-                    "offset_count".to_string(),
-                    serde_json::Value::from(offsets.len() as u64),
-                );
-                self.report(
-                    "ARO-RENDERER-005",
-                    format!(
-                        "per-glyph offsets in text run for font `{font_name}` are not applied by the PDF renderer"
-                    ),
-                    extra,
-                );
-            }
-        }
         let size = run
             .size
             .filter(|value| value.is_finite() && *value > 0.0)
@@ -1492,9 +1542,9 @@ impl<'a> Renderer<'a> {
             .as_bytes(),
         );
 
-        // Right-to-left runs are emitted in visual order: glyphs and their
-        // advances are reversed so glyph shapes stay unmirrored while the
-        // run fills its box left-to-right.
+        // Right-to-left runs are emitted in visual order: glyphs, their
+        // advances and their offsets are reversed so glyph shapes stay
+        // unmirrored while the run fills its box left-to-right.
         let rtl = run.direction == TextDirection::Rtl;
         let glyph_chars: Vec<char> = if rtl {
             text.chars().rev().collect()
@@ -1511,14 +1561,51 @@ impl<'a> Renderer<'a> {
         let positioned = glyph_chars.len() > 1
             && advances.len() == glyph_chars.len()
             && advances.iter().all(|value| value.is_finite());
+        // Per-glyph offsets are PSM canonical (x right, y down) translations
+        // applied to the glyph baseline; convert to PDF user space (x right,
+        // y up) as `(+dx, -dy)` when placing each glyph's `Tm`. A single
+        // offset value (or an all-equal list) applies to every glyph; a
+        // per-glyph list is applied once the run is positioned glyph by
+        // glyph. A zero offset list is a no-op.
+        let visual_offsets: Option<Vec<Point>> = match run.offsets.as_deref() {
+            Some(offsets) if offsets.iter().any(|point| point.x != 0.0 || point.y != 0.0) => {
+                if rtl {
+                    Some(offsets.iter().rev().copied().collect())
+                } else {
+                    Some(offsets.to_vec())
+                }
+            }
+            _ => None,
+        };
+        let mut per_glyph_offsets: Option<Vec<Point>> = None;
+        let mut uniform_offset = Point { x: 0.0, y: 0.0 };
+        if let Some(offsets) = visual_offsets {
+            if offsets.len() == 1 {
+                uniform_offset = offsets[0];
+            } else if offsets.len() == glyph_chars.len() {
+                if positioned {
+                    per_glyph_offsets = Some(offsets);
+                } else if offsets.iter().all(|point| *point == offsets[0]) {
+                    uniform_offset = offsets[0];
+                } else {
+                    self.report_unapplied_offsets(&font_name, offsets.len(), glyph_chars.len());
+                }
+            } else {
+                self.report_unapplied_offsets(&font_name, offsets.len(), glyph_chars.len());
+            }
+        }
         if positioned {
             let mut offset = 0.0;
             for (index, character) in glyph_chars.iter().enumerate() {
                 if index > 0 {
                     offset += advances[index - 1];
                 }
-                let tx = origin_x + a * offset;
-                let ty = origin_y + b * offset;
+                let (dx, dy) = match &per_glyph_offsets {
+                    Some(offsets) => (offsets[index].x, offsets[index].y),
+                    None => (uniform_offset.x, uniform_offset.y),
+                };
+                let tx = origin_x + a * offset + dx;
+                let ty = origin_y + b * offset - dy;
                 self.content.extend(
                     format!(
                         "{} {} {} {} {} {} Tm\n",
@@ -1537,6 +1624,8 @@ impl<'a> Renderer<'a> {
                 self.content.extend_from_slice(b" Tj\n");
             }
         } else {
+            let tx = origin_x + uniform_offset.x;
+            let ty = origin_y - uniform_offset.y;
             self.content.extend(
                 format!(
                     "{} {} {} {} {} {} Tm\n",
@@ -1544,8 +1633,8 @@ impl<'a> Renderer<'a> {
                     fmt_number(b),
                     fmt_number(c),
                     fmt_number(d),
-                    fmt_number(origin_x),
-                    fmt_number(origin_y)
+                    fmt_number(tx),
+                    fmt_number(ty)
                 )
                 .as_bytes(),
             );
@@ -1561,19 +1650,61 @@ impl<'a> Renderer<'a> {
         self.draw_decorations(run, size, origin_x, origin_y);
     }
 
-    /// Draws every decoration attached to a horizontal run: `underline`
-    /// (`origin_y - size * 0.18`), `overline` (`origin_y + size * 0.80`),
-    /// `side-line` (above or below the baseline depending on its side —
-    /// horizontal runs use under; vertical sides left/right are drawn as
-    /// under), `emphasis-dot` (a filled circle below each glyph) and
-    /// `wavy` (a sine polyline below the baseline). Rules use weight
-    /// `max(size * 0.05, 0.5)` and span the run's advances, mirroring
-    /// Ruby `Renderer::Pdf#draw_underline`. Rotated and vertical runs are
-    /// skipped.
+    /// Reports `ARO-RENDERER-005` for a non-zero offset list that cannot be
+    /// mapped onto the run's glyphs (neither one uniform value nor one
+    /// value per glyph).
+    fn report_unapplied_offsets(
+        &mut self,
+        font_name: &str,
+        offset_count: usize,
+        glyph_count: usize,
+    ) {
+        let mut extra = serde_json::Map::new();
+        extra.insert(
+            "font".to_string(),
+            serde_json::Value::String(font_name.to_string()),
+        );
+        extra.insert(
+            "offset_count".to_string(),
+            serde_json::Value::from(offset_count as u64),
+        );
+        extra.insert(
+            "glyph_count".to_string(),
+            serde_json::Value::from(glyph_count as u64),
+        );
+        self.report(
+            "ARO-RENDERER-005",
+            format!(
+                "per-glyph offsets in text run for font `{font_name}` could not be applied by the PDF renderer"
+            ),
+            extra,
+        );
+    }
+
+    /// Draws every decoration attached to a run in the run's own text-space
+    /// frame. In local coordinates (local `+x` advances along the run's
+    /// text direction, local `+y` is the glyph-up side):
+    ///
+    /// * `underline` — rule at local `y = -size * 0.18` (below the baseline
+    ///   horizontally, left of the column for upright vertical runs);
+    /// * `overline` — rule at local `y = +size * 0.80`;
+    /// * `side-line` — rule at local `y = +size * 0.80` for
+    ///   `over`/`top`/`end`/`right` sides, otherwise at
+    ///   `y = -size * 0.18` (vertical 專名號/書名號 on the left, horizontal
+    ///   under by default; `Left`/`Right` choose the column side in
+    ///   vertical runs);
+    /// * `emphasis-dot` — a filled circle centred on each glyph's advance
+    ///   at local `y = -size * 0.32` (or `+size * 0.32` for
+    ///   `over`/`top`/`end`/`right` sides);
+    /// * `wavy` — a sine polyline along the run at local
+    ///   `y = -size * 0.18`.
+    ///
+    /// Horizontal runs (identity frame) use the PDF user-space helpers
+    /// directly; vertical (`ttb` upright) and rotated runs map the local
+    /// geometry through [`text_matrix_frame`]. Rules use weight
+    /// `max(size * 0.05, 0.5)` and span the run's advances, mirroring Ruby
+    /// `Renderer::Pdf#draw_underline`.
     fn draw_decorations(&mut self, run: &GlyphRun, size: f64, origin_x: f64, origin_y: f64) {
-        if run.orientation == Orientation::Rotated || run.direction == TextDirection::Ttb {
-            return;
-        }
         let decorations = effective_decorations(run);
         if decorations.is_empty() {
             return;
@@ -1601,45 +1732,159 @@ impl<'a> Renderer<'a> {
             return;
         }
         let weight = (size * 0.05).max(0.5);
+        let horizontal =
+            run.orientation != Orientation::Rotated && run.direction != TextDirection::Ttb;
+        if horizontal {
+            for decoration in &decorations {
+                match decoration.kind {
+                    RunDecorationKind::Underline => {
+                        self.draw_rule(origin_x, origin_x + width, origin_y - size * 0.18, weight);
+                    }
+                    RunDecorationKind::Overline => {
+                        self.draw_rule(origin_x, origin_x + width, origin_y + size * 0.80, weight);
+                    }
+                    RunDecorationKind::SideLine => {
+                        let y = if decoration_side_above(decoration.side) {
+                            origin_y + size * 0.80
+                        } else {
+                            origin_y - size * 0.18
+                        };
+                        self.draw_rule(origin_x, origin_x + width, y, weight);
+                    }
+                    RunDecorationKind::EmphasisDot => {
+                        self.draw_emphasis_dots(
+                            origin_x,
+                            origin_y - size * 0.32,
+                            size,
+                            char_count,
+                            advances,
+                        );
+                    }
+                    RunDecorationKind::Wavy => {
+                        self.draw_wavy_rule(origin_x, origin_y - size * 0.18, width, size, weight);
+                    }
+                }
+            }
+            return;
+        }
+        let (a, b, c, d) = text_matrix_frame(run.orientation, run.direction);
+        let frame = DecorationFrame {
+            origin_x,
+            origin_y,
+            a,
+            b,
+            c,
+            d,
+        };
         for decoration in &decorations {
             match decoration.kind {
                 RunDecorationKind::Underline => {
-                    self.draw_rule(origin_x, origin_x + width, origin_y - size * 0.18, weight);
+                    self.draw_frame_rule(&frame, width, -size * 0.18, weight);
                 }
                 RunDecorationKind::Overline => {
-                    self.draw_rule(origin_x, origin_x + width, origin_y + size * 0.80, weight);
+                    self.draw_frame_rule(&frame, width, size * 0.80, weight);
                 }
                 RunDecorationKind::SideLine => {
-                    let above = matches!(
-                        decoration.side,
-                        Some(
-                            DecorationSide::Over
-                                | DecorationSide::Top
-                                | DecorationSide::End
-                                | DecorationSide::Right
-                        )
-                    );
-                    let y = if above {
-                        origin_y + size * 0.80
+                    let y = if decoration_side_above(decoration.side) {
+                        size * 0.80
                     } else {
-                        origin_y - size * 0.18
+                        -size * 0.18
                     };
-                    self.draw_rule(origin_x, origin_x + width, y, weight);
+                    self.draw_frame_rule(&frame, width, y, weight);
                 }
                 RunDecorationKind::EmphasisDot => {
-                    self.draw_emphasis_dots(
-                        origin_x,
-                        origin_y - size * 0.32,
-                        size,
-                        char_count,
-                        advances,
-                    );
+                    let y = if decoration_side_above(decoration.side) {
+                        size * 0.32
+                    } else {
+                        -size * 0.32
+                    };
+                    self.draw_frame_emphasis_dots(&frame, y, size, char_count, advances);
                 }
                 RunDecorationKind::Wavy => {
-                    self.draw_wavy_rule(origin_x, origin_y - size * 0.18, width, size, weight);
+                    self.draw_frame_wavy_rule(&frame, width, -size * 0.18, size, weight);
                 }
             }
         }
+    }
+
+    /// Draws one straight rule in the run's text-space frame from local
+    /// `(0, y)` to `(width, y)`.
+    fn draw_frame_rule(&mut self, frame: &DecorationFrame, width: f64, local_y: f64, weight: f64) {
+        let (x1, y1) = frame.point(0.0, local_y);
+        let (x2, y2) = frame.point(width, local_y);
+        self.content.extend(
+            format!(
+                "q\n0 0 0 RG\n{} w\n{} {} m {} {} l\nS\nQ\n",
+                fmt_number(weight),
+                fmt_number(x1),
+                fmt_number(y1),
+                fmt_number(x2),
+                fmt_number(y2)
+            )
+            .as_bytes(),
+        );
+    }
+
+    /// Draws one filled circle per glyph in the run's text-space frame,
+    /// centred on each glyph's advance at local `y = centre_y`.
+    fn draw_frame_emphasis_dots(
+        &mut self,
+        frame: &DecorationFrame,
+        centre_y: f64,
+        size: f64,
+        char_count: usize,
+        advances: Option<&[f64]>,
+    ) {
+        if char_count == 0 {
+            return;
+        }
+        let radius = (size * 0.06).max(0.5);
+        let kappa = radius * 0.552_284_749_8;
+        let mut block = String::from("q\n0 0 0 rg\n");
+        let mut cursor = 0.0;
+        for index in 0..char_count {
+            let advance = advances
+                .and_then(|advances| advances.get(index).copied())
+                .unwrap_or(size * 0.5);
+            let (cx, cy) = frame.point(cursor + advance / 2.0, centre_y);
+            push_emphasis_circle(&mut block, cx, cy, radius, kappa);
+            cursor += advance;
+        }
+        block.push_str("Q\n");
+        self.content.extend(block.as_bytes());
+    }
+
+    /// Draws a sine-wave polyline along the run's text-space frame at local
+    /// `y = local_y`: amplitude `size * 0.06`, wavelength `size * 0.5`,
+    /// sampled eight times per wavelength.
+    fn draw_frame_wavy_rule(
+        &mut self,
+        frame: &DecorationFrame,
+        width: f64,
+        local_y: f64,
+        size: f64,
+        weight: f64,
+    ) {
+        let amplitude = size * 0.06;
+        let wavelength = size * 0.5;
+        let step = (wavelength / 8.0).max(0.25);
+        let segments = (width / step).ceil().max(1.0) as usize;
+        let mut path = String::new();
+        for index in 0..=segments {
+            let position = width * index as f64 / segments as f64;
+            let wave_y =
+                local_y + amplitude * (2.0 * std::f64::consts::PI * position / wavelength).sin();
+            let (x, y) = frame.point(position, wave_y);
+            let operator = if index == 0 { "m" } else { "l" };
+            path.push_str(&format!(
+                "{} {} {}\n",
+                fmt_number(x),
+                fmt_number(y),
+                operator
+            ));
+        }
+        self.content
+            .extend(format!("q\n0 0 0 RG\n{} w\n{}S\nQ\n", fmt_number(weight), path).as_bytes());
     }
 
     /// Draws one straight rule from `(x1, y)` to `(x2, y)` in black.
@@ -1681,40 +1926,7 @@ impl<'a> Renderer<'a> {
                 .and_then(|advances| advances.get(index).copied())
                 .unwrap_or(size * 0.5);
             let cx = cursor + advance / 2.0;
-            let cy = centre_y;
-            block.push_str(&format!(
-                "{} {} m\n\
-                 {} {} {} {} {} {} c\n\
-                 {} {} {} {} {} {} c\n\
-                 {} {} {} {} {} {} c\n\
-                 {} {} {} {} {} {} c\nh\nf\n",
-                fmt_number(cx + radius),
-                fmt_number(cy),
-                fmt_number(cx + radius),
-                fmt_number(cy - kappa),
-                fmt_number(cx + kappa),
-                fmt_number(cy - radius),
-                fmt_number(cx),
-                fmt_number(cy - radius),
-                fmt_number(cx - kappa),
-                fmt_number(cy - radius),
-                fmt_number(cx - radius),
-                fmt_number(cy - kappa),
-                fmt_number(cx - radius),
-                fmt_number(cy),
-                fmt_number(cx - radius),
-                fmt_number(cy + kappa),
-                fmt_number(cx - kappa),
-                fmt_number(cy + radius),
-                fmt_number(cx),
-                fmt_number(cy + radius),
-                fmt_number(cx + kappa),
-                fmt_number(cy + radius),
-                fmt_number(cx + radius),
-                fmt_number(cy + kappa),
-                fmt_number(cx + radius),
-                fmt_number(cy),
-            ));
+            push_emphasis_circle(&mut block, cx, centre_y, radius, kappa);
             cursor += advance;
         }
         block.push_str("Q\n");
@@ -2048,41 +2260,6 @@ fn standard_base_font(name: &str) -> &'static str {
         (_, true, false) => "Helvetica-Bold",
         (_, false, true) => "Helvetica-Oblique",
         _ => "Helvetica",
-    }
-}
-
-/// The decorations a run draws: the explicit `decorations` list when
-/// present, otherwise the single legacy `style.decoration` projection.
-fn effective_decorations(run: &GlyphRun) -> Vec<RunDecoration> {
-    if let Some(decorations) = &run.decorations {
-        if !decorations.is_empty() {
-            return decorations.clone();
-        }
-    }
-    run.style
-        .as_ref()
-        .and_then(|style| style.decoration)
-        .map(|kind| {
-            vec![RunDecoration {
-                kind: match kind {
-                    DecorationKind::Underline => RunDecorationKind::Underline,
-                    DecorationKind::Overline => RunDecorationKind::Overline,
-                    DecorationKind::SideLine => RunDecorationKind::SideLine,
-                    DecorationKind::EmphasisDot => RunDecorationKind::EmphasisDot,
-                    DecorationKind::Wavy => RunDecorationKind::Wavy,
-                },
-                side: None,
-                style: None,
-            }]
-        })
-        .unwrap_or_default()
-}
-
-fn text_matrix_frame(orientation: Orientation, direction: TextDirection) -> (f64, f64, f64, f64) {
-    match (orientation, direction) {
-        (Orientation::Rotated, _) => (0.0, 1.0, -1.0, 0.0),
-        (Orientation::Upright, TextDirection::Ttb) => (0.0, -1.0, 1.0, 0.0),
-        _ => (1.0, 0.0, 0.0, 1.0),
     }
 }
 

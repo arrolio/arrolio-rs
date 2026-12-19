@@ -4,6 +4,18 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (vertical decorations + per-glyph offsets in PDF/SVG, design #28/#17)
+
+- `render_pdf`: per-glyph offsets applied to glyph `Tm` translations
+  (uniform and per-glyph lists; `ARO-RENDERER-005` only for unmappable
+  list lengths); decorations (`underline`, `overline`, `side-line`,
+  `emphasis-dot`, `wavy`) drawn in the run's text-space frame for
+  upright vertical (`ttb`) and rotated runs, with vertical side-line
+  left/right and emphasis-dot sides; horizontal output unchanged.
+- `render_svg`: decoration drawing (`line`/`circle`/`polyline`) and
+  per-glyph/uniform offsets mapped through the orientation frame.
+- 12 tests in `tests/vertical_decorations.rs`; full suite at 731 tests.
+
 ### Added — 2026-12-20 (magazine/academic page constructs + templates, design #31)
 
 - `publication_layout`: `PageLayout`, `PageTemplate`, `PublicationLayout`,
