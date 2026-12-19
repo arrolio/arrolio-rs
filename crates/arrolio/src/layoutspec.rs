@@ -8,7 +8,9 @@ use std::str::FromStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::common::{Alignment, BoxEdges, CharacterGrid, HierarchySchema, Length, Style};
+use crate::common::{
+    Alignment, BoxEdges, CharacterGrid, HierarchySchema, Length, Rect, Style, WritingMode,
+};
 use crate::envelope::{SchemaEnvelope, LAYOUTSPEC_SCHEMA};
 use crate::error::ModelError;
 
@@ -66,6 +68,198 @@ pub struct PageMaster {
     pub columns: Option<Columns>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub character_grid: Option<CharacterGrid>,
+    /// Classical Chinese book page furniture (古籍版式): frame, column
+    /// rules, leaf center with fish-tail marks, running head and colophon.
+    /// Absent means the page emits no classical furniture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub furniture: Option<ClassicalFurniture>,
+}
+
+/// Classical Chinese book page furniture (古籍版式). Every piece is
+/// optional; an absent field is off. All geometry resolves in PSM canonical
+/// space (points, top-left origin, `y` down) from the body region rectangle.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ClassicalFurniture {
+    /// Writing mode the furniture defaults resolve for (column-rule
+    /// derivation and the colophon corner). When absent the engine uses the
+    /// layout's inferred writing mode, then `lr_tb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing_mode: Option<WritingMode>,
+    /// 版框 — the rule frame enclosing the body/column area.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<FrameSpec>,
+    /// 界行 — rule lines between text columns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_rules: Option<ColumnRulesSpec>,
+    /// 魚尾 — fish-tail marks in the leaf-center strip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fish_tail: Option<FishTailSpec>,
+    /// 版心 — the leaf-center vertical strip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_center: Option<LeafCenterSpec>,
+    /// 書眉 — running head above the frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_head: Option<RunningHeadSpec>,
+    /// 牌記 — colophon box inside the frame corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colophon: Option<ColophonSpec>,
+}
+
+/// 版框 — the rectangular border around the body area.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct FrameSpec {
+    /// Distance in layout lengths by which the frame rectangle expands
+    /// outward from the body region (default 0: flush with the body).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inset: Option<Length>,
+    /// Border stroke width in points (default 1.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_width: Option<f64>,
+    /// Double border (雙邊): draw a second rectangle inside the outer one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double: Option<bool>,
+    /// Gap in points between the outer and inner border when `double` is
+    /// set (default 2.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f64>,
+    /// Stroke colour (default `#000000`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// 界行 — vertical rule lines between text columns.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ColumnRulesSpec {
+    /// Whether the rules are drawn (default `true`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Number of text columns the rules divide: `n` columns yield `n - 1`
+    /// rule lines. When absent the count resolves from
+    /// [`Columns::count`], then for vertical writing from the character
+    /// grid (`floor(area width / line_pitch)`), then 1 (no rules).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// Rule stroke width in points (default 0.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Distance in layout lengths inset from the frame/body edges
+    /// (default 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inset: Option<Length>,
+    /// Rule colour (default `#000000`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// Where the 魚尾 fish-tail marks sit vertically inside the frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FishTailPosition {
+    /// Near the top of the frame.
+    Top,
+    /// Near the bottom of the frame.
+    Bottom,
+    /// Both top and bottom (the classical double fish tail).
+    #[default]
+    Both,
+}
+
+/// 魚尾 — the fish-tail mark printed in the 版心 leaf-center strip.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct FishTailSpec {
+    /// Where the tails sit (default `both`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<FishTailPosition>,
+    /// Height of one tail mark in points (default 12.0). Its width spans
+    /// the leaf-center strip when one is configured, otherwise it equals
+    /// this size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    /// Filled black tail (default `true`) or an outlined white tail
+    /// (白魚尾).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled: Option<bool>,
+}
+
+/// Which side of the frame/body area the 版心 leaf-center strip sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LeafCenterSide {
+    /// The start (left) edge.
+    Start,
+    /// The end (right) edge.
+    End,
+    /// Centered horizontally.
+    Center,
+}
+
+/// 版心 — the narrow vertical leaf-center strip.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LeafCenterSpec {
+    /// Strip width in points (default 8% of the frame width).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Which side of the frame the strip sits on (default `center`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<LeafCenterSide>,
+    /// Optional text printed in the strip (volume/title/page label).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Font size for `text` in points (default 9.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+}
+
+/// 書眉 — running head printed above the frame.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RunningHeadSpec {
+    /// Template text; `{title}`, `{volume}` and `{page}` are substituted
+    /// with the document title, [`RunningHeadSpec::volume`] and the page
+    /// number.
+    pub text: String,
+    /// Value substituted for `{volume}` (empty when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<String>,
+    /// Font size in points (default 9.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    /// Horizontal alignment inside the frame width (default `center`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<Alignment>,
+}
+
+/// Corner of the frame the 牌記 colophon box is placed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColophonCorner {
+    /// Lower-left corner.
+    BottomLeft,
+    /// Lower-right corner.
+    BottomRight,
+    /// Upper-left corner.
+    TopLeft,
+    /// Upper-right corner.
+    TopRight,
+}
+
+/// 牌記 — the colophon box inside the frame corner.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ColophonSpec {
+    /// Corner of the frame the colophon box sits in. Defaults to
+    /// bottom-left for vertical writing and bottom-right for horizontal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner: Option<ColophonCorner>,
+    /// Explicit colophon box in PSM canonical page coordinates (points,
+    /// top-left origin). Overrides `corner`; its width controls text
+    /// wrapping and its height sizes the border box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rect: Option<Rect>,
+    /// Colophon inscription text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Font size in points (default 9.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

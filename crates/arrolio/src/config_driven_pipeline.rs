@@ -648,6 +648,7 @@ fn page_master_from_template(template: &layout_spec::PageTemplate) -> PageMaster
         regions,
         columns: None,
         character_grid: template.character_grid,
+        furniture: None,
     }
 }
 

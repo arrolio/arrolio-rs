@@ -1,0 +1,17 @@
+{
+  "schema": "arrolio.layoutspec",
+  "schema_version": "0.1.0",
+  "page_masters": {
+    "classical": {
+      "size": "A4",
+      "margins": 72,
+      "regions": {
+        "body": { "name": "body" }
+      },
+      "furniture": {
+        "frame": { "inset": 6, "weight": 2 },
+        "fish_tail": { "position": "middle" }
+      }
+    }
+  }
+}

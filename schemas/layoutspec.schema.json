@@ -100,6 +100,150 @@
         },
         "character_grid": {
           "$ref": "common.schema.json#/$defs/character_grid"
+        },
+        "furniture": {
+          "$ref": "#/$defs/classical_furniture"
+        }
+      },
+      "additionalProperties": false
+    },
+    "classical_furniture": {
+      "type": "object",
+      "description": "Classical Chinese book page furniture (古籍版式): frame (版框), column rules (界行), leaf center (版心) with fish-tail marks (魚尾), running head (書眉) and colophon (牌記).",
+      "properties": {
+        "writing_mode": {
+          "$ref": "common.schema.json#/$defs/writing_mode"
+        },
+        "frame": {
+          "$ref": "#/$defs/frame_spec"
+        },
+        "column_rules": {
+          "$ref": "#/$defs/column_rules_spec"
+        },
+        "fish_tail": {
+          "$ref": "#/$defs/fish_tail_spec"
+        },
+        "leaf_center": {
+          "$ref": "#/$defs/leaf_center_spec"
+        },
+        "running_head": {
+          "$ref": "#/$defs/running_head_spec"
+        },
+        "colophon": {
+          "$ref": "#/$defs/colophon_spec"
+        }
+      },
+      "additionalProperties": false
+    },
+    "frame_spec": {
+      "type": "object",
+      "properties": {
+        "inset": {
+          "$ref": "common.schema.json#/$defs/length"
+        },
+        "stroke_width": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        },
+        "double": {
+          "type": "boolean"
+        },
+        "gap": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        },
+        "color": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "column_rules_spec": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        },
+        "inset": {
+          "$ref": "common.schema.json#/$defs/length"
+        },
+        "color": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "fish_tail_spec": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "enum": ["top", "bottom", "both"]
+        },
+        "size": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        },
+        "filled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "leaf_center_spec": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        },
+        "side": {
+          "enum": ["start", "end", "center"]
+        },
+        "text": {
+          "type": "string"
+        },
+        "size": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "running_head_spec": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "volume": {
+          "type": "string"
+        },
+        "size": {
+          "$ref": "common.schema.json#/$defs/positive_number"
+        },
+        "align": {
+          "enum": ["left", "right", "center", "top", "bottom", "start", "end", "justify"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "colophon_spec": {
+      "type": "object",
+      "properties": {
+        "corner": {
+          "enum": ["bottom_left", "bottom_right", "top_left", "top_right"]
+        },
+        "rect": {
+          "$ref": "common.schema.json#/$defs/rect"
+        },
+        "text": {
+          "type": "string"
+        },
+        "size": {
+          "$ref": "common.schema.json#/$defs/positive_number"
         }
       },
       "additionalProperties": false

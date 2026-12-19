@@ -275,6 +275,7 @@ pub fn layout_flowables_with_context(
     let geometry = master.geometry(page_master_name);
     let body = *geometry.body().expect("body region");
     let page_height = geometry.media_box.height;
+    let inferred_writing_mode = infer_writing_mode(flowables);
 
     let mut state = PagedState::new(body, page_height, character_grid);
     context.page_number = state.page_number;
@@ -349,6 +350,8 @@ pub fn layout_flowables_with_context(
         &geometry,
         document,
         layout_spec,
+        master,
+        inferred_writing_mode,
     );
     context.target_pages = resolved_target_pages(&document, &context.heading_entries, generated);
     document
@@ -2097,6 +2100,46 @@ fn to_psm_rotated_block(
     }
 }
 
+/// First vertical writing mode among the flowables, used as the default
+/// writing mode for classical page furniture when the furniture config
+/// does not name one.
+fn infer_writing_mode(flowables: &[Flowable]) -> Option<WritingMode> {
+    flowables
+        .iter()
+        .filter_map(flowable_writing_mode)
+        .find(|mode| mode.vertical())
+}
+
+fn flowable_writing_mode(flowable: &Flowable) -> Option<WritingMode> {
+    match flowable {
+        Flowable::Text(text) => Some(text.style.writing_mode),
+        Flowable::Heading(heading) => Some(heading.style().writing_mode),
+        Flowable::Image(image) => Some(image.style.writing_mode),
+        Flowable::RotatedText(rotated) => Some(rotated.style.writing_mode),
+        Flowable::TocLine(line) => Some(line.style.writing_mode),
+        Flowable::List(list) => Some(list.style.writing_mode),
+        Flowable::Note(note) => Some(note.style.writing_mode),
+        Flowable::FootnoteMarker(marker) => Some(marker.style.writing_mode),
+        Flowable::Group(group) => group
+            .parts
+            .iter()
+            .filter_map(flowable_writing_mode)
+            .find(|mode| mode.vertical())
+            .or(Some(group.style.writing_mode)),
+        Flowable::Figure(figure) => figure
+            .parts
+            .iter()
+            .filter_map(flowable_writing_mode)
+            .find(|mode| mode.vertical())
+            .or(Some(figure.style.writing_mode)),
+        Flowable::PositionedBlock(block) => Some(block.style.writing_mode),
+        Flowable::TwoColumnBlock(block) => Some(block.style.writing_mode),
+        Flowable::Table(table) => Some(table.style.writing_mode),
+        Flowable::Spacer(_) | Flowable::PageBreak(_) | Flowable::PageSequence(_) => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_document(
     pages: Vec<PageBuilder>,
     furniture: &[PageFurniture],
@@ -2105,6 +2148,8 @@ fn build_document(
     geometry: &PageGeometry,
     document: DocumentInfo,
     layout_spec: Option<&LayoutSpec>,
+    master: &PageMaster,
+    inferred_writing_mode: Option<WritingMode>,
 ) -> LayoutDocument {
     let page_width = geometry.media_box.width;
     let page_height = geometry.media_box.height;
@@ -2168,6 +2213,21 @@ fn build_document(
                 }));
             }
             body_items.push(box_item);
+        }
+        if let Some(classical) = master.furniture.as_ref() {
+            let writing_mode = classical
+                .writing_mode
+                .or(inferred_writing_mode)
+                .unwrap_or(WritingMode::LrTb);
+            body_items.extend(crate::furniture::emit_page_furniture(
+                number,
+                page_height,
+                body_canonical,
+                master,
+                writing_mode,
+                &document.title,
+                character_grid,
+            ));
         }
         anchors.extend(page_anchors);
         let mut regions = vec![Region {

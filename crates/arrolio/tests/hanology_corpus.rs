@@ -305,6 +305,7 @@ fn page_master(spec: &FlavorLayoutSpec) -> PageMaster {
         regions: BTreeMap::new(),
         columns: None,
         character_grid: template.character_grid,
+        furniture: None,
     }
 }
 

@@ -91,6 +91,7 @@ fn a4_geometry_matches_ruby_page_template() {
         regions,
         columns: None,
         character_grid: None,
+        furniture: None,
     };
     let geometry = master.geometry("body");
     assert_eq!(geometry.page_master, "body");

@@ -934,6 +934,7 @@ impl Context {
                 regions,
                 columns,
                 character_grid: None,
+                furniture: None,
             },
         );
     }
