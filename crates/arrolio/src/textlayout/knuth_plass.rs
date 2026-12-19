@@ -8,8 +8,8 @@
 //! program and returns the same `Line` shape as `greedy_layout`.
 
 use super::{
-    measurer_for, BaselineShift, HorizontalMeasure, InlineMeasure, Line, ParagraphRun, PlacedRun,
-    RunDirection,
+    cjk, measurer_for, next_char_in_runs, BaselineShift, HorizontalMeasure, InlineMeasure, Line,
+    ParagraphRun, PlacedRun, RunDirection,
 };
 use crate::common::Alignment;
 use crate::fontmetrics::GlyphMeasurer;
@@ -36,12 +36,23 @@ enum Item {
         run_index: usize,
         char_offset: usize,
         char_length: usize,
+        /// CJK pair adjustment (compression or autospace) of the box's
+        /// last character toward the following character, included in
+        /// `width`; removed when a line ends at this box.
+        trailing_adjustment: f64,
+        /// Half-advance line-end punctuation compression applied when a
+        /// line ends at this box.
+        line_end_compression: f64,
     },
     /// Inter-word space with stretchability and shrinkability.
     Glue {
         width: f64,
         stretch: f64,
         shrink: f64,
+        /// False when kinsoku prohibits breaking at this glue (before a
+        /// line-start-prohibited character or after a
+        /// line-end-prohibited one).
+        breakable: bool,
     },
     /// A potential break point; `width` is any hyphen width.
     Penalty {
@@ -173,7 +184,14 @@ pub fn knuth_plass_layout_with_direction(
     align: Alignment,
     direction: Option<RunDirection>,
 ) -> Vec<Line> {
-    knuth_plass_layout_with_measure(runs, measurer, width, align, direction, &HorizontalMeasure)
+    knuth_plass_layout_with_measure(
+        runs,
+        measurer,
+        width,
+        align,
+        direction,
+        &HorizontalMeasure::default(),
+    )
 }
 
 pub(crate) fn knuth_plass_layout_with_measure(
@@ -250,7 +268,8 @@ fn build_items(
 ) -> Vec<Item> {
     let mut items = Vec::new();
     for (run_index, run) in runs.iter().enumerate() {
-        build_items_for_run(run, run_index, measurer, measure, &mut items);
+        let next_run_char = next_char_in_runs(runs, run_index + 1, 0);
+        build_items_for_run(run, run_index, measurer, next_run_char, measure, &mut items);
     }
     // Parfillskip: zero-width glue with infinite stretch before the
     // FINISHED penalty, so short final lines are always feasible.
@@ -258,6 +277,7 @@ fn build_items(
         width: 0.0,
         stretch: f64::INFINITY,
         shrink: 0.0,
+        breakable: true,
     });
     items.push(Item::Penalty {
         width: 0.0,
@@ -271,6 +291,7 @@ fn build_items_for_run(
     run: &ParagraphRun,
     run_index: usize,
     fallback: &GlyphMeasurer,
+    next_run_char: Option<char>,
     measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
@@ -279,30 +300,59 @@ fn build_items_for_run(
     }
     let run_measurer = measurer_for(run, fallback);
     if run.text.contains('\n') {
-        build_newline_items(run, run_index, &run_measurer, &run.text, measure, items);
+        build_newline_items(
+            run,
+            run_index,
+            &run_measurer,
+            &run.text,
+            next_run_char,
+            measure,
+            items,
+        );
     } else {
-        build_word_items(run, run_index, &run_measurer, &run.text, 0, measure, items);
+        build_word_items(
+            run,
+            run_index,
+            &run_measurer,
+            &run.text,
+            0,
+            next_run_char,
+            measure,
+            items,
+        );
     }
 }
 
 /// A run with embedded newlines wraps within each segment and places
 /// a forced break between segments.
+#[allow(clippy::too_many_arguments)]
 fn build_newline_items(
     run: &ParagraphRun,
     run_index: usize,
     run_measurer: &GlyphMeasurer,
     text: &str,
+    next_run_char: Option<char>,
     measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
     let segments: Vec<&str> = text.split('\n').collect();
     let mut base = 0usize;
     for (index, segment) in segments.iter().enumerate() {
+        let is_last = index + 1 == segments.len();
         if !segment.is_empty() {
-            build_word_items(run, run_index, run_measurer, segment, base, measure, items);
+            build_word_items(
+                run,
+                run_index,
+                run_measurer,
+                segment,
+                base,
+                if is_last { next_run_char } else { None },
+                measure,
+                items,
+            );
         }
         base += segment.chars().count() + 1;
-        if index + 1 < segments.len() {
+        if !is_last {
             items.push(Item::Penalty {
                 width: 0.0,
                 penalty: f64::NEG_INFINITY,
@@ -312,25 +362,31 @@ fn build_newline_items(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_word_items(
     run: &ParagraphRun,
     run_index: usize,
     run_measurer: &GlyphMeasurer,
     text: &str,
     base_offset: usize,
+    next_after_text: Option<char>,
     measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
     let space_width = measure_text(run_measurer, run, " ", measure);
     let stretch = space_width * 0.5;
     let shrink = space_width * 0.33;
-    for piece in word_pieces(text, base_offset) {
+    let text_chars: Vec<char> = text.chars().collect();
+    let pieces = word_pieces(text, base_offset);
+    for (piece_index, piece) in pieces.iter().enumerate() {
         if piece.whitespace {
             let width = measure_text(run_measurer, run, &piece.text, measure);
+            let breakable = is_kinsoku_breakable(&pieces, piece_index);
             items.push(Item::Glue {
                 width,
                 stretch,
                 shrink,
+                breakable,
             });
         } else if piece.text.contains('-') {
             build_hyphenated_word(
@@ -343,12 +399,19 @@ fn build_word_items(
                 items,
             );
         } else if !piece.text.is_empty() {
+            let piece_length = piece.text.chars().count();
+            let local_end = piece
+                .offset
+                .saturating_sub(base_offset)
+                .saturating_add(piece_length);
+            let next_after = text_chars.get(local_end).copied().or(next_after_text);
             push_word_boxes(
                 run,
                 run_index,
                 run_measurer,
                 &piece.text,
                 piece.offset,
+                next_after,
                 measure,
                 items,
             );
@@ -356,16 +419,37 @@ fn build_word_items(
     }
 }
 
+/// Whether breaking at whitespace piece `piece_index` is allowed under
+/// kinsoku: false when the preceding word ends with a line-end-prohibited
+/// character or the following word starts with a line-start-prohibited
+/// character.
+fn is_kinsoku_breakable(pieces: &[WordPiece], piece_index: usize) -> bool {
+    let after_line_end_prohibited = piece_index
+        .checked_sub(1)
+        .and_then(|index| pieces.get(index))
+        .filter(|previous| !previous.whitespace)
+        .and_then(|previous| previous.text.chars().last())
+        .is_some_and(super::kinsoku::line_end_prohibited);
+    let before_line_start_prohibited = pieces
+        .get(piece_index + 1)
+        .filter(|next| !next.whitespace)
+        .and_then(|next| next.text.chars().next())
+        .is_some_and(super::kinsoku::line_start_prohibited);
+    !after_line_end_prohibited && !before_line_start_prohibited
+}
+
 /// Splits a word piece at UAX #14 break opportunities (between CJK
 /// ideographs, after certain punctuation) into boxes separated by
 /// zero-width penalties, so the optimal breaker can break there while
-/// kinsoku prohibitions encoded by UAX #14 stay intact.
+/// kinsoku prohibitions stay intact.
+#[allow(clippy::too_many_arguments)]
 fn push_word_boxes(
     run: &ParagraphRun,
     run_index: usize,
     run_measurer: &GlyphMeasurer,
     text: &str,
     offset: usize,
+    next_after_piece: Option<char>,
     measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
@@ -378,12 +462,16 @@ fn push_word_boxes(
             continue;
         }
         let segment: String = chars[start..cut].iter().collect();
-        let width = measure_text(run_measurer, run, &segment, measure);
+        let next_after = chars.get(cut).copied().or(next_after_piece);
+        let (width, trailing_adjustment, line_end_compression) =
+            box_metrics(measure, run_measurer, run, &segment, next_after);
         items.push(Item::Box {
             width,
             run_index,
             char_offset: offset + start,
             char_length: cut - start,
+            trailing_adjustment,
+            line_end_compression,
         });
         if cut < chars.len() {
             items.push(Item::Penalty {
@@ -396,8 +484,45 @@ fn push_word_boxes(
     }
 }
 
+/// Measures a box segment: base width plus CJK typographic adjustments
+/// internal to the segment and toward `next_after`, returning the total,
+/// the trailing pair adjustment of the last character and the line-end
+/// punctuation compression of the segment.
+fn box_metrics(
+    measure: &dyn InlineMeasure,
+    measurer: &GlyphMeasurer,
+    run: &ParagraphRun,
+    segment: &str,
+    next_after: Option<char>,
+) -> (f64, f64, f64) {
+    let base = measure_text(measurer, run, segment, measure);
+    let adjustment = measure.text_adjustments(measurer, run, segment, next_after);
+    let trailing_adjustment = segment
+        .chars()
+        .last()
+        .map(|last| {
+            let mut buffer = [0u8; 4];
+            let text = last.encode_utf8(&mut buffer);
+            measure.text_adjustments(measurer, run, text, next_after)
+        })
+        .unwrap_or(0.0);
+    let line_end_compression = segment
+        .chars()
+        .last()
+        .map(|character| {
+            if cjk::is_line_end_compressible(character) {
+                0.5 * measure.char_base_advance(measurer, run, character)
+            } else {
+                0.0
+            }
+        })
+        .unwrap_or(0.0);
+    (base + adjustment, trailing_adjustment, line_end_compression)
+}
+
 /// Splits a hyphenated word into boxes with a flagged penalty after
 /// each hyphen (the hyphen stays on the preceding line).
+#[allow(clippy::too_many_arguments)]
 fn build_hyphenated_word(
     run: &ParagraphRun,
     run_index: usize,
@@ -420,6 +545,8 @@ fn build_hyphenated_word(
                     run_index,
                     char_offset: chunk_start,
                     char_length,
+                    trailing_adjustment: 0.0,
+                    line_end_compression: 0.0,
                 });
                 part_offset += char_length;
                 chunk.clear();
@@ -430,6 +557,8 @@ fn build_hyphenated_word(
                 run_index,
                 char_offset: part_offset,
                 char_length: 1,
+                trailing_adjustment: 0.0,
+                line_end_compression: 0.0,
             });
             items.push(Item::Penalty {
                 width: 0.0,
@@ -453,6 +582,8 @@ fn build_hyphenated_word(
             run_index,
             char_offset: chunk_start,
             char_length,
+            trailing_adjustment: 0.0,
+            line_end_compression: 0.0,
         });
     }
 }
@@ -628,7 +759,9 @@ impl<'a> Breaker<'a> {
     fn feasible_break(&self, index: usize) -> bool {
         match &self.items[index] {
             Item::Penalty { penalty, .. } => *penalty != f64::INFINITY,
-            Item::Glue { .. } => index > 0 && self.items[index - 1].is_box(),
+            Item::Glue { breakable, .. } => {
+                *breakable && index > 0 && self.items[index - 1].is_box()
+            }
             Item::Box { .. } => false,
         }
     }
@@ -730,14 +863,25 @@ impl<'a> Breaker<'a> {
     }
 
     /// Sum of widths from `start` to `stop` (exclusive), discarding
-    /// trailing glue at the break point.
+    /// trailing glue at the break point and applying the CJK line-end
+    /// rules: the last box's trailing pair adjustment toward the next
+    /// character is removed, and a line-ending punctuation mark's
+    /// advance is compressed by half.
     fn compute_line_width(&self, start: usize, stop: usize) -> f64 {
         if start >= stop {
             return 0.0;
         }
         match self.last_box_index_in(start, stop) {
             Some(last_box) if last_box >= start => {
-                self.prefix_width[last_box + 1] - self.prefix_width[start]
+                let raw = self.prefix_width[last_box + 1] - self.prefix_width[start];
+                match &self.items[last_box] {
+                    Item::Box {
+                        trailing_adjustment,
+                        line_end_compression,
+                        ..
+                    } => raw - trailing_adjustment - line_end_compression,
+                    _ => raw,
+                }
             }
             _ => 0.0,
         }
@@ -813,6 +957,7 @@ impl<'a> Breaker<'a> {
                     run_index,
                     char_offset,
                     char_length,
+                    ..
                 } => {
                     let Some(run) = self.runs.get(*run_index) else {
                         continue;

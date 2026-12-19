@@ -281,6 +281,10 @@ pub struct Definition {
     /// Tate-chu-yoko combination (`text_combine_upright` /
     /// `text-combine-upright`): `all`, `digits`, or `digits N`.
     pub text_combine_upright: Option<TextCombineUpright>,
+    /// Han–Latin automatic spacing (中西文間隔; `text_autospace` /
+    /// `text-autospace: ideograph-alpha`): a quarter-em gap between a
+    /// Han ideograph and an adjacent Latin letter/digit. Default off.
+    pub text_autospace: bool,
     pub text_transform: Option<StyleValue>,
 }
 
@@ -320,6 +324,7 @@ impl Default for Definition {
             writing_mode: None,
             text_orientation: None,
             text_combine_upright: None,
+            text_autospace: false,
             text_transform: None,
         }
     }
@@ -382,6 +387,7 @@ impl Definition {
             writing_mode: writing_mode_value(&get("writing_mode")),
             text_orientation: text_orientation_value(&get("text_orientation")),
             text_combine_upright: text_combine_upright_value(&get("text_combine_upright")),
+            text_autospace: text_autospace_value(&get("text_autospace")),
             text_transform: optional("text_transform"),
         }
     }
@@ -523,6 +529,10 @@ impl Definition {
             },
         );
         map.insert(
+            "text_autospace".to_string(),
+            StyleValue::Bool(self.text_autospace),
+        );
+        map.insert(
             "text_transform".to_string(),
             self.text_transform.clone().unwrap_or(StyleValue::Null),
         );
@@ -538,7 +548,30 @@ fn normalized_style_key(key: &str) -> &str {
         "writing-mode" => "writing_mode",
         "text-orientation" => "text_orientation",
         "text-combine-upright" => "text_combine_upright",
+        "text-autospace" => "text_autospace",
         other => other,
+    }
+}
+
+/// Normalizes the `text_autospace` style attribute (`text_autospace` or
+/// `text-autospace`): `true`, `auto`, `normal`, `ideograph-alpha` and
+/// `ideograph-numeric` (including combinations) enable Han–Latin
+/// automatic spacing; `false`/`none`/`no-autospace`/blank disable it.
+fn text_autospace_value(value: &StyleValue) -> bool {
+    match value {
+        StyleValue::Null => false,
+        StyleValue::Bool(flag) => *flag,
+        StyleValue::Str(text) => {
+            let lower = text.trim().to_ascii_lowercase();
+            match lower.as_str() {
+                "" | "false" | "none" | "no-autospace" | "off" => false,
+                "true" | "auto" | "on" | "normal" | "yes" => true,
+                other => other
+                    .split_whitespace()
+                    .any(|token| token.starts_with("ideograph-")),
+            }
+        }
+        other => truthy(other),
     }
 }
 

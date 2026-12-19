@@ -342,7 +342,9 @@ pub fn resolve_named_targets(
 /// page number; any other declared counter holds its `initial` (default
 /// `0`) value because the model has no counter-increment operators yet.
 /// Styles: `decimal` (default), `decimal-leading-zero`, `lower-roman`,
-/// `upper-roman`, `lower-alpha`/`lower-latin`, `upper-alpha`/`upper-latin`.
+/// `upper-roman`, `lower-alpha`/`lower-latin`,
+/// `upper-alpha`/`upper-latin`, and `chinese`/`cjk` (Chinese numerals:
+/// 一, 二, 三, …, 十, …).
 pub fn resolve_page_counters(
     generated: Option<&Generated>,
     page_count: usize,
@@ -388,6 +390,9 @@ pub fn format_counter(value: i64, style: Option<&str>) -> String {
             .unwrap_or_else(|| value.to_string()),
         "upper-alpha" | "upper-latin" => alphabetic(value).unwrap_or_else(|| value.to_string()),
         "decimal-leading-zero" => format!("{value:02}"),
+        "chinese" | "cjk" | "lower-chinese" | "upper-chinese" => u32::try_from(value)
+            .map(crate::numerals::chinese_numeral)
+            .unwrap_or_else(|_| value.to_string()),
         _ => value.to_string(),
     }
 }

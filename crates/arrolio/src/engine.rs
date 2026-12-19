@@ -29,9 +29,9 @@ use crate::psm::{
 };
 use crate::textlayout::vertical::{
     layout_vertical_with, orientation_for_text_with, tcy_cell_advance, vertical_advance,
-    VerticalLayout, VerticalLayoutOptions,
+    vertical_punctuation_offset, VerticalLayout, VerticalLayoutOptions,
 };
-use crate::textlayout::{BaselineShift, ParagraphRun, RunDirection};
+use crate::textlayout::{cjk, BaselineShift, ParagraphRun, RunDirection};
 
 pub use crate::flowables::Flowable;
 
@@ -709,6 +709,7 @@ fn vertical_layout_for(text: &TextFlowable, column_length: f64) -> VerticalLayou
         VerticalLayoutOptions {
             text_orientation: style.text_orientation,
             combine_upright: style.combine_upright,
+            text_autospace: style.text_autospace,
         },
     )
 }
@@ -1351,19 +1352,34 @@ pub(crate) fn to_psm_block(
                     .count() as f64
             })
             .sum();
+        let following_chars = following_run_chars(&line.placed_runs);
+        let last_text_run = line
+            .placed_runs
+            .iter()
+            .rposition(|placed| !placed.run.text.is_empty());
         let natural_width: f64 = line
             .placed_runs
             .iter()
-            .map(|placed| {
+            .enumerate()
+            .map(|(run_index, placed)| {
                 let run = &placed.run;
                 let font = run.font.as_deref().unwrap_or(&style.font_name);
                 let size = run.font_size * run.font_size_scale;
-                GlyphMeasurer::new(font).width_of_run(
+                let run_measurer = GlyphMeasurer::new(font);
+                let next_char = following_chars.get(run_index).copied().flatten();
+                let line_end = Some(run_index) == last_text_run;
+                formatted_advances(
+                    run,
                     &run.text,
                     size,
-                    run.character_spacing,
-                    run.word_spacing,
+                    &run_measurer,
+                    0.0,
+                    next_char,
+                    style.text_autospace,
+                    line_end,
                 )
+                .iter()
+                .sum::<f64>()
             })
             .sum();
         // Mixed-font runs have `Line::width` measured with the paragraph
@@ -1392,7 +1408,18 @@ pub(crate) fn to_psm_block(
             let text = run.text.clone();
             text_length += text.chars().count();
             let spaces = text.chars().filter(|character| *character == ' ').count();
-            let advances = formatted_advances(run, &text, size, &run_measurer, stretch);
+            let next_char = following_chars.get(run_index).copied().flatten();
+            let line_end = Some(run_index) == last_text_run;
+            let advances = formatted_advances(
+                run,
+                &text,
+                size,
+                &run_measurer,
+                stretch,
+                next_char,
+                style.text_autospace,
+                line_end,
+            );
             let offsets = run_offsets(run, placed.x_offset + extra_offset);
             extra_offset += spaces as f64 * stretch;
             let decorations = paragraph_run_decorations(run);
@@ -1470,6 +1497,54 @@ pub(crate) fn to_psm_block(
     (text_block, anchor)
 }
 
+/// One segment of an upright vertical run: a character range and, for a
+/// punctuation mark shifted inside its em cell, the placement shift.
+struct VerticalRunSegment {
+    start: usize,
+    end: usize,
+    shift: Option<Point>,
+}
+
+/// Splits an upright vertical run into segments so that each punctuation
+/// mark with a vertical placement shift ([`vertical_punctuation_offset`])
+/// becomes its own PSM run carrying a uniform offset (which the PPS
+/// lowering folds into the run baseline, so the shift actually renders).
+fn vertical_punctuation_segments(chars: &[char], font_size: f64) -> Vec<VerticalRunSegment> {
+    let mut segments = Vec::new();
+    let mut index = 0usize;
+    while index < chars.len() {
+        if let Some(shift) = vertical_punctuation_offset(chars[index], font_size) {
+            segments.push(VerticalRunSegment {
+                start: index,
+                end: index + 1,
+                shift: Some(shift),
+            });
+            index += 1;
+        } else {
+            let start = index;
+            index += 1;
+            while index < chars.len()
+                && vertical_punctuation_offset(chars[index], font_size).is_none()
+            {
+                index += 1;
+            }
+            segments.push(VerticalRunSegment {
+                start,
+                end: index,
+                shift: None,
+            });
+        }
+    }
+    if segments.is_empty() {
+        segments.push(VerticalRunSegment {
+            start: 0,
+            end: 0,
+            shift: None,
+        });
+    }
+    segments
+}
+
 /// Projects a vertical text layout into a PSM [`TextBlock`]: each column
 /// becomes a PSM `Line` whose baseline sits at the column's top edge
 /// (canonical top-left coordinates), with `size` covering the column
@@ -1501,6 +1576,12 @@ fn to_psm_vertical_block(
     for (column_index, column) in layout.columns.iter().enumerate() {
         let column_x = block_x + column.x;
         let inline_offset = column.line.x_offset();
+        let following_chars = following_run_chars(&column.line.placed_runs);
+        let last_text_run = column
+            .line
+            .placed_runs
+            .iter()
+            .rposition(|placed| !placed.run.text.is_empty());
         let mut items = Vec::new();
         for (run_index, placed) in column.line.placed_runs.iter().enumerate() {
             let run = &placed.run;
@@ -1513,6 +1594,8 @@ fn to_psm_vertical_block(
                 orientation_for_text_with(&text, style.text_orientation, style.combine_upright)
                     .unwrap_or(Orientation::Upright)
             });
+            let next_char = following_chars.get(run_index).copied().flatten();
+            let line_end = Some(run_index) == last_text_run;
             let advances = formatted_vertical_advances(
                 run,
                 &text,
@@ -1521,20 +1604,11 @@ fn to_psm_vertical_block(
                 size,
                 &run_measurer,
                 0.0,
+                next_char,
+                style.text_autospace,
+                line_end,
             );
             let run_advance: f64 = advances.iter().sum();
-            let mut offset_x = 0.0;
-            let mut offset_y = inline_offset + placed.x_offset;
-            if orientation == Orientation::Rotated {
-                offset_x += ascender;
-                offset_y += run_advance;
-            }
-            let offsets = (offset_x != 0.0 || offset_y != 0.0).then(|| {
-                vec![Point {
-                    x: offset_x,
-                    y: offset_y,
-                }]
-            });
             let decorations = paragraph_run_decorations(run);
             let mut run_style = Style {
                 font: Some(font.clone()),
@@ -1561,19 +1635,68 @@ fn to_psm_vertical_block(
                     ),
                 );
             }
-            items.push(Run::TextRun(TextRun {
-                id: format!("{box_id}-c{column_index}-r{run_index}"),
-                font,
-                size,
-                text: Some(text),
-                glyphs: None,
-                advances: Some(advances),
-                offsets,
-                direction: TextDirection::Ttb,
-                orientation,
-                style: Some(run_style),
-                decorations: (!decorations.is_empty()).then_some(decorations),
-            }));
+            let decoration_list = (!decorations.is_empty()).then_some(decorations);
+            if orientation == Orientation::Rotated {
+                let offset_x = ascender;
+                let offset_y = inline_offset + placed.x_offset + run_advance;
+                let offsets = (offset_x != 0.0 || offset_y != 0.0).then(|| {
+                    vec![Point {
+                        x: offset_x,
+                        y: offset_y,
+                    }]
+                });
+                items.push(Run::TextRun(TextRun {
+                    id: format!("{box_id}-c{column_index}-r{run_index}"),
+                    font,
+                    size,
+                    text: Some(text),
+                    glyphs: None,
+                    advances: Some(advances),
+                    offsets,
+                    direction: TextDirection::Ttb,
+                    orientation,
+                    style: Some(run_style),
+                    decorations: decoration_list,
+                }));
+                continue;
+            }
+            let chars: Vec<char> = text.chars().collect();
+            let segments = vertical_punctuation_segments(&chars, size);
+            let base_offset = inline_offset + placed.x_offset;
+            let mut cumulative = 0.0;
+            let segment_count = segments.len();
+            for (segment_index, segment) in segments.into_iter().enumerate() {
+                let segment_text: String = chars[segment.start..segment.end].iter().collect();
+                let segment_advances = advances[segment.start..segment.end].to_vec();
+                let shift = segment.shift.unwrap_or(Point { x: 0.0, y: 0.0 });
+                let offset_x = shift.x;
+                let offset_y = base_offset + cumulative + shift.y;
+                let offsets = (offset_x != 0.0 || offset_y != 0.0).then(|| {
+                    vec![Point {
+                        x: offset_x,
+                        y: offset_y,
+                    }]
+                });
+                let id = if segment_count == 1 {
+                    format!("{box_id}-c{column_index}-r{run_index}")
+                } else {
+                    format!("{box_id}-c{column_index}-r{run_index}-s{segment_index}")
+                };
+                items.push(Run::TextRun(TextRun {
+                    id,
+                    font: font.clone(),
+                    size,
+                    text: Some(segment_text),
+                    glyphs: None,
+                    advances: Some(segment_advances),
+                    offsets,
+                    direction: TextDirection::Ttb,
+                    orientation,
+                    style: Some(run_style.clone()),
+                    decorations: decoration_list.clone(),
+                }));
+                cumulative += advances[segment.start..segment.end].iter().sum::<f64>();
+            }
         }
         lines.push(Line {
             kind: LineKind::Line,
@@ -1620,11 +1743,28 @@ fn to_psm_vertical_block(
     (text_block, anchor)
 }
 
+/// The first character of each placed run's following text within a
+/// line (skipping empty runs); `None` for the last non-empty run.
+fn following_run_chars(placed_runs: &[crate::textlayout::PlacedRun]) -> Vec<Option<char>> {
+    let mut result = vec![None; placed_runs.len()];
+    for index in (0..placed_runs.len()).rev() {
+        result[index] = placed_runs
+            .get(index + 1)
+            .and_then(|placed| placed.run.text.chars().next().or(result[index + 1]));
+    }
+    result
+}
+
 /// Per-glyph advances along a vertical column, in points: upright glyphs
 /// use the font's vertical (`vmtx`) advance, rotated glyphs their
 /// horizontal advance width, and a tate-chu-yoko group distributes one em
 /// cell evenly across its characters so the group advances one cell in
-/// total. Character/word spacing and justification stretch mirror
+/// total. CJK typographic adjustments are applied per character:
+/// adjacent-mark punctuation compression (halving the advance of a
+/// closing/full-stop mark before another full-width punctuation mark),
+/// Han–Latin automatic spacing when `text_autospace` is set, and
+/// line-end punctuation compression for the final character of a column.
+/// Character/word spacing and justification stretch mirror
 /// [`formatted_advances`].
 #[allow(clippy::too_many_arguments)]
 fn formatted_vertical_advances(
@@ -1635,17 +1775,40 @@ fn formatted_vertical_advances(
     size: f64,
     measurer: &GlyphMeasurer,
     justify_stretch: f64,
+    next_char: Option<char>,
+    text_autospace: bool,
+    line_end: bool,
 ) -> Vec<f64> {
     let chars: Vec<char> = text.chars().collect();
-    if tate_chu_yoko && !chars.is_empty() {
-        let share = tcy_cell_advance(size) / chars.len() as f64;
-        return vec![share; chars.len()];
-    }
+    let tcy_share = if tate_chu_yoko && !chars.is_empty() {
+        Some(tcy_cell_advance(size) / chars.len() as f64)
+    } else {
+        None
+    };
     chars
         .iter()
         .enumerate()
         .map(|(index, character)| {
-            let mut advance = vertical_advance(measurer, *character, size, orientation);
+            let following = if index + 1 < chars.len() {
+                Some(chars[index + 1])
+            } else {
+                next_char
+            };
+            let mut advance = match tcy_share {
+                Some(share) => share,
+                None => vertical_advance(measurer, *character, size, orientation),
+            };
+            if let Some(next) = following {
+                if cjk::compresses_adjacent(*character, next) {
+                    advance -= 0.5 * advance;
+                }
+                if text_autospace && cjk::autospace_between(*character, next) {
+                    advance += cjk::AUTOSPACE_EM * size;
+                }
+            }
+            if line_end && index + 1 == chars.len() && cjk::is_line_end_compressible(*character) {
+                advance -= 0.5 * advance;
+            }
             if index + 1 < chars.len() {
                 advance += run.character_spacing;
             }
@@ -1663,20 +1826,44 @@ fn formatted_vertical_advances(
 /// (between glyphs, never after the last), word spacing (after every
 /// space glyph), and the justification stretch added to every ASCII
 /// space glyph, mirroring `GlyphMeasurer#width_of_run` and
-/// `Line#justify_stretch`.
+/// `Line#justify_stretch`. CJK typographic adjustments are applied per
+/// character: adjacent-mark punctuation compression, Han–Latin automatic
+/// spacing when `text_autospace` is set (including across the boundary
+/// to `next_char`, the first character of the following run), and
+/// line-end punctuation compression when `line_end` is true.
+#[allow(clippy::too_many_arguments)]
 fn formatted_advances(
     run: &ParagraphRun,
     text: &str,
     size: f64,
     measurer: &GlyphMeasurer,
     justify_stretch: f64,
+    next_char: Option<char>,
+    text_autospace: bool,
+    line_end: bool,
 ) -> Vec<f64> {
     let chars: Vec<char> = text.chars().collect();
     chars
         .iter()
         .enumerate()
         .map(|(index, character)| {
+            let following = if index + 1 < chars.len() {
+                Some(chars[index + 1])
+            } else {
+                next_char
+            };
             let mut advance = measurer.advance_width(*character, size);
+            if let Some(next) = following {
+                if cjk::compresses_adjacent(*character, next) {
+                    advance -= 0.5 * advance;
+                }
+                if text_autospace && cjk::autospace_between(*character, next) {
+                    advance += cjk::AUTOSPACE_EM * size;
+                }
+            }
+            if line_end && index + 1 == chars.len() && cjk::is_line_end_compressible(*character) {
+                advance -= 0.5 * advance;
+            }
             if index + 1 < chars.len() {
                 advance += run.character_spacing;
             }
@@ -1837,6 +2024,7 @@ fn style_from_text_style(style: &TextStyle) -> Style {
         text_orientation: (style.text_orientation != TextOrientation::Mixed)
             .then_some(style.text_orientation),
         text_combine_upright: style.combine_upright,
+        text_autospace: style.text_autospace.then_some(true),
         ..Style::default()
     }
 }

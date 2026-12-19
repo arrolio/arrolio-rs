@@ -27,7 +27,7 @@
 //! marks the run by adding `text_combine_upright` (CSS keyword form) to
 //! the run style's `extra` map.
 
-use crate::common::{Alignment, TextCombineUpright, TextOrientation, WritingMode};
+use crate::common::{Alignment, Point, TextCombineUpright, TextOrientation, WritingMode};
 use crate::flowables::LineBreak;
 use crate::fontmetrics::GlyphMeasurer;
 use crate::psm::Orientation;
@@ -116,6 +116,26 @@ pub fn vertical_advance(
 /// Inline advance of a tate-chu-yoko group: one em cell along the column.
 pub fn tcy_cell_advance(font_size: f64) -> f64 {
     font_size
+}
+
+/// Placement shift of a CJK punctuation glyph inside its vertical em
+/// cell, in points, in PSM canonical coordinates (x right, y down).
+///
+/// In vertical writing (`tb_rl` / `tb_lr`) the horizontal fallback forms
+/// of `。` `、` `，` `．` `：` `；` sit in the lower-left of the horizontal
+/// em box; under the upright vertical frame that is the upper-left of
+/// the cell, so they are shifted right by half an em and up by a tenth
+/// of an em toward the upper-right of the cell (右上). Other characters
+/// keep their default position and return `None`.
+pub fn vertical_punctuation_offset(character: char, font_size: f64) -> Option<Point> {
+    let (x, y) = match character {
+        '。' | '、' | '，' | '．' | '：' | '；' => (0.5, -0.1),
+        _ => return None,
+    };
+    Some(Point {
+        x: x * font_size,
+        y: y * font_size,
+    })
 }
 
 /// A paragraph run paired with its vertical orientation.
@@ -226,8 +246,31 @@ pub fn orientation_for_text_with(
 
 /// Vertical inline measurement: upright glyphs advance by their vertical
 /// (`vmtx`) advance, rotated glyphs by their horizontal width, and
-/// tate-chu-yoko groups by one em cell.
-struct VerticalMeasure;
+/// tate-chu-yoko groups by one em cell. Applies the CJK typographic
+/// adjustments (punctuation compression and, when enabled, Han–Latin
+/// automatic spacing).
+struct VerticalMeasure {
+    text_autospace: bool,
+}
+
+impl VerticalMeasure {
+    fn char_advance(
+        &self,
+        measurer: &GlyphMeasurer,
+        run: &ParagraphRun,
+        character: char,
+        size: f64,
+    ) -> f64 {
+        if run.tate_chu_yoko {
+            let total = run.text.chars().count().max(1) as f64;
+            return tcy_cell_advance(size) / total;
+        }
+        let orientation = run
+            .vertical_orientation
+            .unwrap_or_else(|| orientation_for_character(character, TextOrientation::Mixed));
+        vertical_advance(measurer, character, size, orientation)
+    }
+}
 
 impl InlineMeasure for VerticalMeasure {
     fn char_break_width(
@@ -243,10 +286,21 @@ impl InlineMeasure for VerticalMeasure {
             return tcy_cell_advance(size) / total;
         }
         let measurer = super::measurer_for(run, fallback);
-        let orientation = run
-            .vertical_orientation
-            .unwrap_or_else(|| orientation_for_character(character, TextOrientation::Mixed));
-        vertical_advance(&measurer, character, size, orientation)
+        self.char_advance(&measurer, run, character, size)
+    }
+
+    fn char_base_advance(
+        &self,
+        measurer: &GlyphMeasurer,
+        run: &ParagraphRun,
+        character: char,
+    ) -> f64 {
+        let size = run.font_size * run.font_size_scale;
+        self.char_advance(measurer, run, character, size)
+    }
+
+    fn text_autospace(&self) -> bool {
+        self.text_autospace
     }
 
     fn text_width(&self, measurer: &GlyphMeasurer, run: &ParagraphRun, text: &str) -> f64 {
@@ -271,12 +325,18 @@ impl InlineMeasure for VerticalMeasure {
     }
 }
 
-/// Options for vertical column layout: `text-orientation` and
-/// `text-combine-upright`.
+/// Options for vertical column layout: `text-orientation`,
+/// `text-combine-upright` and Han–Latin automatic spacing (中西文間隔).
+///
+/// `text_autospace` is opt-in (default off) on both horizontal and
+/// vertical text so metrics stay deterministic and existing layouts are
+/// unchanged; set it via the style's `text_autospace` flag (YAML/CSS
+/// `text-autospace: ideograph-alpha`) or directly here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct VerticalLayoutOptions {
     pub text_orientation: TextOrientation,
     pub combine_upright: Option<TextCombineUpright>,
+    pub text_autospace: bool,
 }
 
 /// One vertical column: the column's text laid out along the inline
@@ -354,7 +414,9 @@ pub fn layout_vertical_with(
 ) -> VerticalLayout {
     let segmented = segment_runs_with(runs, options.text_orientation, options.combine_upright);
     let oriented: Vec<ParagraphRun> = segmented.into_iter().map(|item| item.run).collect();
-    let measure = VerticalMeasure;
+    let measure = VerticalMeasure {
+        text_autospace: options.text_autospace,
+    };
     let lines = match line_break {
         LineBreak::KnuthPlass => knuth_plass_layout_with_measure(
             &oriented,

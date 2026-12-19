@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::numerals::chinese_numeral;
+
 pub type Id = String;
 
 /// Canonical geometry: points (1/72 in), origin top-left, x right, y down.
@@ -490,6 +492,12 @@ pub struct Style {
     pub text_orientation: Option<TextOrientation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_combine_upright: Option<TextCombineUpright>,
+    /// Han–Latin automatic spacing (中西文間隔; CSS
+    /// `text-autospace: ideograph-alpha`). `Some(true)` inserts a
+    /// quarter-em gap between a Han ideograph and an adjacent Latin
+    /// letter/digit; absent/false leaves metrics unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_autospace: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indent: Option<Indent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

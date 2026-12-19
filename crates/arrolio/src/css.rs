@@ -1975,6 +1975,33 @@ fn parse_style_property(
                 }
             }
         }
+        "text-autospace" => {
+            let lower = trimmed.to_ascii_lowercase();
+            let tokens: Vec<&str> = lower.split_whitespace().collect();
+            let valid = !tokens.is_empty()
+                && tokens.iter().all(|token| {
+                    matches!(
+                        *token,
+                        "normal"
+                            | "none"
+                            | "auto"
+                            | "no-autospace"
+                            | "ideograph-alpha"
+                            | "ideograph-numeric"
+                    )
+                });
+            if !valid {
+                Err(PropertyProblem::Invalid)
+            } else {
+                let enabled = tokens.iter().any(|token| {
+                    matches!(
+                        *token,
+                        "normal" | "auto" | "ideograph-alpha" | "ideograph-numeric"
+                    )
+                });
+                single("text_autospace", SlotValue::Bool(enabled))
+            }
+        }
         "text-emphasis" | "text-emphasis-style" => {
             if trimmed.is_empty() {
                 Err(PropertyProblem::Invalid)
@@ -2984,7 +3011,7 @@ impl Compiler {
 // Finalization: cascade, styles, page masters, generated content
 // ---------------------------------------------------------------------------
 
-const INHERITABLE_SLOTS: [&str; 10] = [
+const INHERITABLE_SLOTS: [&str; 11] = [
     "font",
     "size",
     "color",
@@ -2993,6 +3020,7 @@ const INHERITABLE_SLOTS: [&str; 10] = [
     "writing_mode",
     "text_orientation",
     "text_combine_upright",
+    "text_autospace",
     "font_weight",
     "font_style",
 ];
@@ -3221,6 +3249,11 @@ fn finalize_style(map: &BTreeMap<String, SlotValue>) -> Style {
             "text_combine_upright" => {
                 if let SlotValue::CombineUpright(combine) = value {
                     style.text_combine_upright = *combine;
+                }
+            }
+            "text_autospace" => {
+                if let SlotValue::Bool(flag) = value {
+                    style.text_autospace = Some(*flag);
                 }
             }
             "indent" => {

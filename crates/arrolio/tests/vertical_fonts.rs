@@ -587,6 +587,7 @@ fn vertical_layout_uses_vertical_advances_for_upright_and_laid_out_digits_as_tcy
         VerticalLayoutOptions {
             text_orientation: TextOrientation::Mixed,
             combine_upright: Some(TextCombineUpright::All),
+            text_autospace: false,
         },
     );
     let combined_column = &combined.columns[0];
@@ -651,6 +652,7 @@ fn vertical_layout_reads_vmtx_for_upright_glyphs_and_horizontal_width_for_rotate
         VerticalLayoutOptions {
             text_orientation: TextOrientation::Upright,
             combine_upright: None,
+            text_autospace: false,
         },
     );
     assert!((upright.columns[0].line.width - 19.0).abs() < 1e-9);
@@ -666,6 +668,7 @@ fn vertical_layout_reads_vmtx_for_upright_glyphs_and_horizontal_width_for_rotate
         VerticalLayoutOptions {
             text_orientation: TextOrientation::Mixed,
             combine_upright: None,
+            text_autospace: false,
         },
     );
     assert!((rotated.columns[0].line.width - 12.0).abs() < 1e-9);

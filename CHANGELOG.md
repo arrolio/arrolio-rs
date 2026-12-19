@@ -4,6 +4,24 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (vertical writing slice 3: kinsoku, punctuation compression, Han–Latin spacing, Chinese numerals)
+
+- `textlayout::kinsoku`: `line_start_prohibited`, `line_end_prohibited`,
+  `break_allowed`, `filter_cuts`; break opportunities in greedy,
+  Knuth–Plass and vertical layout remove kinsoku-violating breaks.
+- `textlayout::cjk`: CJK punctuation classification,
+  adjacent-mark and line-end punctuation compression, Han–Latin
+  autospace (`AUTOSPACE_EM` = 1/4 em) folded into line measurement,
+  PSM advances and natural widths; opt-in `text_autospace` through
+  `common::Style`, `style::Definition`, `TextStyle`, CSS
+  (`text-autospace: ideograph-alpha|none`) and FO.
+- `textlayout::vertical::vertical_punctuation_offset` with vertical
+  punctuation placement in PSM (per-glyph offsets folded into PPS
+  baselines).
+- `numerals::chinese_numeral` plus `chinese`/`cjk` counter styles
+  in `resolver::format_counter` and page furniture.
+- 10 tests in `tests/cjk_typography.rs`; full suite at 667 tests.
+
 ### Added — 2026-12-20 (vertical writing slice 2: vertical metrics, vert/vrt2, text-orientation, tate-chu-yoko)
 
 - `gsub`: OpenType `vert`/`vrt2` glyph substitution parser

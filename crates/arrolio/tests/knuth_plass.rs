@@ -33,6 +33,7 @@ fn style(line_break: LineBreak) -> TextStyle {
         writing_mode: WritingMode::LrTb,
         text_orientation: Default::default(),
         combine_upright: None,
+        text_autospace: false,
     }
 }
 

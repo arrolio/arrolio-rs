@@ -6,8 +6,8 @@
 use crate::common::{Alignment, Rect, TextCombineUpright, TextOrientation, WritingMode};
 use crate::fontmetrics::GlyphMeasurer;
 use crate::layoutspec::LayoutSpec;
-use crate::textlayout::knuth_plass::knuth_plass_layout;
-use crate::textlayout::{greedy_layout, Line, ParagraphRun};
+use crate::textlayout::Line;
+use crate::textlayout::ParagraphRun;
 
 pub use crate::table::TableFlowable;
 
@@ -87,6 +87,11 @@ pub struct TextStyle {
     /// runs of ASCII digits (or alphanumerics under `all`) into one em
     /// cell.
     pub combine_upright: Option<TextCombineUpright>,
+    /// Han–Latin automatic spacing (中西文間隔; CSS `text-autospace:
+    /// ideograph-alpha`): insert a quarter-em gap between a Han
+    /// ideograph and an adjacent Latin letter or digit. Opt-in; false
+    /// leaves metrics unchanged.
+    pub text_autospace: bool,
 }
 
 impl Default for TextStyle {
@@ -115,6 +120,7 @@ impl Default for TextStyle {
             writing_mode: WritingMode::LrTb,
             text_orientation: TextOrientation::Mixed,
             combine_upright: None,
+            text_autospace: false,
         }
     }
 }
@@ -175,6 +181,7 @@ impl From<&crate::style::Definition> for TextStyle {
                 .text_orientation
                 .unwrap_or(TextOrientation::Mixed),
             combine_upright: definition.text_combine_upright,
+            text_autospace: definition.text_autospace,
         }
     }
 }
@@ -247,18 +254,25 @@ impl TextFlowable {
 
     pub fn laid_out(&self, width: f64) -> Vec<Line> {
         let effective_width = width - self.hanging_indent;
+        let measure = crate::textlayout::HorizontalMeasure::new(self.style.text_autospace);
         match self.style.line_break {
-            LineBreak::KnuthPlass => knuth_plass_layout(
+            LineBreak::KnuthPlass => {
+                crate::textlayout::knuth_plass::knuth_plass_layout_with_measure(
+                    &self.runs,
+                    &self.measurer,
+                    effective_width,
+                    self.style.align,
+                    None,
+                    &measure,
+                )
+            }
+            LineBreak::Greedy => crate::textlayout::greedy_layout_with_measure(
                 &self.runs,
                 &self.measurer,
                 effective_width,
                 self.style.align,
-            ),
-            LineBreak::Greedy => greedy_layout(
-                &self.runs,
-                &self.measurer,
-                effective_width,
-                self.style.align,
+                None,
+                &measure,
             ),
         }
     }
@@ -2133,6 +2147,7 @@ impl TwoColumnBlock {
 
 /// A heterogeneous flowable for the mixed-flowable paged engine.
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum Flowable {
     Text(TextFlowable),
     Heading(HeadingFlowable),
