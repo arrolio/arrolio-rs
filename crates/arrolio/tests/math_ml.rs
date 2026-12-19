@@ -69,7 +69,7 @@ fn marks_identifiers_with_the_math_identifier_style() {
 }
 
 #[test]
-fn returns_empty_for_unparseable_or_empty_input() {
+fn returns_empty_for_unparsable_or_empty_input() {
     let extractor = InlineRunExtractor::new("inline");
     assert_eq!(
         extractor.extract_from_xml("<not-math"),
