@@ -1,0 +1,664 @@
+//! `arrolio` command-line interface.
+//!
+//! Version: the binary reports `arrolio <CARGO_PKG_VERSION>`. Every JSON
+//! artifact matches the versioned Arrolio schemas (`arrolio.psm`,
+//! `arrolio.pps`, `arrolio.content`, `arrolio.layoutspec`,
+//! `arrolio.diagnostics`; schema version `0.1.0`), is canonical
+//! (sorted-key JSON) and newline-terminated, so identical input produces
+//! byte-identical output.
+//!
+//! Exit codes:
+//! * `0` - success
+//! * `1` - runtime or I/O error
+//! * `2` - usage or validation error (bad arguments, invalid input data)
+
+#![forbid(unsafe_code)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+
+use serde_json::Value;
+
+use arrolio::config_driven_pipeline::ConfigDrivenPipeline;
+use arrolio::content_model::Metadata;
+use arrolio::diagnostics::{Diagnostic, Severity};
+use arrolio::facade;
+use arrolio::render_pdf::PdfConformance;
+
+const PROGRAM: &str = "arrolio";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const HELP: &str = "\
+arrolio - paged-media engine command line
+
+Usage:
+  arrolio <command> [options]
+  arrolio --help
+  arrolio --version
+
+Commands:
+  render       Render flavor XML input to PDF (layout -> PPS -> PDF)
+  layout       Dump the canonical Paged Stream Model (layout.json)
+  diagnostics  Dump the diagnostics.json artifact
+  content      Dump content.json from flavor XML input
+  cham         Convert CHAM JSON to content.json
+  css          Compile CSS Paged Media to layoutspec.json
+  fo           Compile XSL-FO to layoutspec.json
+  fmt          Canonicalize a PSM/PPS/LayoutSpec model-language document
+  validate     Validate a JSON model document envelope and model
+
+Run `arrolio <command> --help` for command-specific usage.
+";
+
+const RENDER_HELP: &str = "\
+Usage: arrolio render --flavor <dir> <input.xml> [-o out.pdf]
+                      [--strict] [--conformance <profile>] [--metadata key=value]...
+
+Render flavor XML input to a multi-page PDF (stdout unless -o is given).
+
+Options:
+  --flavor <dir>        Flavor directory (layout_spec, adapter_rules, flow_rules)
+  -o, --output <path>   Write the PDF to <path> instead of stdout
+  --strict              Enable strict font registration
+  --conformance <p>     PDF conformance profile: pdfa4, pdfa4f, pdfa4e, pdfua2
+  --metadata key=value  Document metadata override (repeatable)
+  -h, --help            Show this help
+";
+
+const LAYOUT_HELP: &str = "\
+Usage: arrolio layout --flavor <dir> <input.xml> [-o layout.json]
+                      [--diagnostics diag.json] [--pps pps.json]
+                      [--strict] [--metadata key=value]...
+
+Run the flavor pipeline and write the canonical Paged Stream Model
+(layout.json) to stdout unless -o is given. Diagnostics are summarized on
+stderr when present.
+
+Options:
+  --flavor <dir>        Flavor directory
+  -o, --output <path>   Write layout.json to <path> instead of stdout
+  --diagnostics <path>  Also write the diagnostics.json artifact
+  --pps <path>          Also write the PPS artifact (one page or an array)
+  --metadata key=value  Document metadata override (repeatable)
+  --strict              Enable strict font registration
+  -h, --help            Show this help
+";
+
+const DIAGNOSTICS_HELP: &str = "\
+Usage: arrolio diagnostics --flavor <dir> <input.xml> [-o diag.json]
+                           [--strict] [--metadata key=value]...
+
+Run the flavor pipeline and write the canonical diagnostics.json artifact
+to stdout unless -o is given. Diagnostics are summarized on stderr when
+present.
+
+Options:
+  --flavor <dir>        Flavor directory
+  -o, --output <path>   Write diagnostics.json to <path> instead of stdout
+  --metadata key=value  Document metadata override (repeatable)
+  --strict              Enable strict font registration
+  -h, --help            Show this help
+";
+
+const CONTENT_HELP: &str = "\
+Usage: arrolio content --flavor <dir> <input.xml> [-o content.json]
+
+Convert flavor XML input into the canonical content.json artifact (stdout
+unless -o is given).
+
+Options:
+  --flavor <dir>      Flavor directory
+  -o, --output <path> Write content.json to <path> instead of stdout
+  -h, --help          Show this help
+";
+
+const CHAM_HELP: &str = "\
+Usage: arrolio cham <input.json> [-o content.json]
+
+Convert a CHAM JSON document into the canonical content.json artifact
+(stdout unless -o is given).
+
+Options:
+  -o, --output <path> Write content.json to <path> instead of stdout
+  -h, --help          Show this help
+";
+
+const CSS_HELP: &str = "\
+Usage: arrolio css <input.css> [-o layoutspec.json]
+
+Compile a CSS Paged Media stylesheet into the canonical layoutspec.json
+artifact (stdout unless -o is given). Diagnostics are printed to stderr;
+a compile error exits with status 2.
+
+Options:
+  -o, --output <path> Write layoutspec.json to <path> instead of stdout
+  -h, --help          Show this help
+";
+
+const FO_HELP: &str = "\
+Usage: arrolio fo <input.xml> [-o layoutspec.json]
+
+Compile an XSL-FO document into the canonical layoutspec.json artifact
+(stdout unless -o is given). Diagnostics are printed to stderr; a compile
+error exits with status 2.
+
+Options:
+  -o, --output <path> Write layoutspec.json to <path> instead of stdout
+  -h, --help          Show this help
+";
+
+const FMT_HELP: &str = "\
+Usage: arrolio fmt <file>
+
+Parse a PSM, PPS or LayoutSpec model-language document (selected by the
+leading dialect word: psm, pps or layoutspec) and print its canonical
+model-language text to stdout.
+";
+
+const VALIDATE_HELP: &str = "\
+Usage: arrolio validate <file.json>
+
+Validate a JSON model document: it must parse as JSON, carry a `schema`
+field naming a known Arrolio model (`arrolio.psm`, `arrolio.pps`,
+`arrolio.content`, `arrolio.layoutspec` or `arrolio.diagnostics`) with a
+supported `schema_version`, and deserialize into the corresponding model.
+Exits 0 when valid, 2 when invalid, and 1 when the file cannot be read.
+";
+
+#[derive(Debug)]
+struct CliError {
+    code: i32,
+    message: String,
+}
+
+impl CliError {
+    fn usage(message: impl Into<String>) -> Self {
+        Self {
+            code: 2,
+            message: message.into(),
+        }
+    }
+
+    fn validation(message: impl Into<String>) -> Self {
+        Self {
+            code: 2,
+            message: message.into(),
+        }
+    }
+
+    fn runtime(message: impl Into<String>) -> Self {
+        Self {
+            code: 1,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Parsed {
+    positionals: Vec<String>,
+    values: BTreeMap<String, Vec<String>>,
+    flags: BTreeSet<String>,
+    help: bool,
+}
+
+impl Parsed {
+    fn values(&self, name: &str) -> &[String] {
+        self.values.get(name).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    fn last(&self, name: &str) -> Option<&str> {
+        self.values
+            .get(name)
+            .and_then(|values| values.last())
+            .map(String::as_str)
+    }
+
+    fn flag(&self, name: &str) -> bool {
+        self.flags.contains(name)
+    }
+}
+
+fn canonical_option(name: &str) -> &str {
+    match name {
+        "--output" => "-o",
+        other => other,
+    }
+}
+
+fn parse_options(
+    args: &[String],
+    value_options: &[&str],
+    flag_options: &[&str],
+) -> Result<Parsed, CliError> {
+    let mut parsed = Parsed::default();
+    let mut index = 0usize;
+    let mut options_done = false;
+    while index < args.len() {
+        let arg = &args[index];
+        index += 1;
+        if options_done || !arg.starts_with('-') || arg == "-" {
+            parsed.positionals.push(arg.clone());
+            continue;
+        }
+        if arg == "--" {
+            options_done = true;
+            continue;
+        }
+        let (raw_name, inline_value) = if arg.starts_with("--") {
+            match arg.split_once('=') {
+                Some((name, value)) => (name.to_string(), Some(value.to_string())),
+                None => (arg.clone(), None),
+            }
+        } else {
+            (arg.clone(), None)
+        };
+        if raw_name == "-h" || raw_name == "--help" {
+            if inline_value.is_some() {
+                return Err(CliError::usage(format!("option {raw_name} takes no value")));
+            }
+            parsed.help = true;
+            continue;
+        }
+        let name = canonical_option(&raw_name).to_string();
+        if flag_options.contains(&name.as_str()) {
+            if inline_value.is_some() {
+                return Err(CliError::usage(format!(
+                    "option {raw_name} does not take a value"
+                )));
+            }
+            parsed.flags.insert(name);
+            continue;
+        }
+        if value_options.contains(&name.as_str()) {
+            let value = match inline_value {
+                Some(value) => value,
+                None => {
+                    let value = args.get(index).ok_or_else(|| {
+                        CliError::usage(format!("missing value for option {raw_name}"))
+                    })?;
+                    index += 1;
+                    value.clone()
+                }
+            };
+            parsed.values.entry(name).or_default().push(value);
+            continue;
+        }
+        return Err(CliError::usage(format!("unknown option: {raw_name}")));
+    }
+    Ok(parsed)
+}
+
+fn require_flavor(parsed: &Parsed, command: &str) -> Result<String, CliError> {
+    parsed
+        .last("--flavor")
+        .map(str::to_string)
+        .ok_or_else(|| CliError::usage(format!("{command} requires --flavor <dir>")))
+}
+
+fn single_input(parsed: &Parsed, command: &str) -> Result<String, CliError> {
+    match parsed.positionals.as_slice() {
+        [input] => Ok(input.clone()),
+        [] => Err(CliError::usage(format!("{command} requires an input file"))),
+        _ => Err(CliError::usage(format!(
+            "{command} accepts exactly one input file"
+        ))),
+    }
+}
+
+fn metadata_from(parsed: &Parsed) -> Result<Metadata, CliError> {
+    let mut metadata = Metadata::new();
+    for raw in parsed.values("--metadata") {
+        let Some((key, value)) = raw.split_once('=') else {
+            return Err(CliError::usage(format!(
+                "invalid --metadata value `{raw}` (expected key=value)"
+            )));
+        };
+        if key.is_empty() {
+            return Err(CliError::usage(format!(
+                "invalid --metadata value `{raw}` (empty key)"
+            )));
+        }
+        metadata.insert(key.to_string(), Value::String(value.to_string()));
+    }
+    Ok(metadata)
+}
+
+fn conformance_from(parsed: &Parsed) -> Result<PdfConformance, CliError> {
+    match parsed.last("--conformance") {
+        None => Ok(PdfConformance::None),
+        Some("pdfa4") => Ok(PdfConformance::PdfA4),
+        Some("pdfa4f") => Ok(PdfConformance::PdfA4f),
+        Some("pdfa4e") => Ok(PdfConformance::PdfA4e),
+        Some("pdfua2") => Ok(PdfConformance::PdfUa2),
+        Some(other) => Err(CliError::usage(format!(
+            "unknown conformance profile `{other}` (expected pdfa4, pdfa4f, pdfa4e or pdfua2)"
+        ))),
+    }
+}
+
+fn load_pipeline(flavor: &str, strict: bool) -> Result<ConfigDrivenPipeline, CliError> {
+    ConfigDrivenPipeline::new(flavor)
+        .map(|pipeline| pipeline.with_strict(strict))
+        .map_err(|error| CliError::runtime(format!("cannot load flavor {flavor}: {error}")))
+}
+
+fn read_text(path: &str) -> Result<String, CliError> {
+    std::fs::read_to_string(path)
+        .map_err(|error| CliError::runtime(format!("cannot read {path}: {error}")))
+}
+
+fn write_text(path: Option<&str>, text: &str) -> Result<(), CliError> {
+    match path {
+        Some(path) => std::fs::write(path, text)
+            .map_err(|error| CliError::runtime(format!("cannot write {path}: {error}"))),
+        None => write_stdout(text.as_bytes()),
+    }
+}
+
+fn write_bytes(path: Option<&str>, bytes: &[u8]) -> Result<(), CliError> {
+    match path {
+        Some(path) => std::fs::write(path, bytes)
+            .map_err(|error| CliError::runtime(format!("cannot write {path}: {error}"))),
+        None => write_stdout(bytes),
+    }
+}
+
+fn write_stdout(bytes: &[u8]) -> Result<(), CliError> {
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(bytes)
+        .and_then(|()| stdout.flush())
+        .map_err(|error| CliError::runtime(format!("cannot write to stdout: {error}")))
+}
+
+fn severity_label(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+    }
+}
+
+fn print_diagnostics_summary(diagnostics: &[Diagnostic]) {
+    if diagnostics.is_empty() {
+        return;
+    }
+    let mut errors = 0usize;
+    let mut warnings = 0usize;
+    let mut infos = 0usize;
+    let mut by_code: BTreeMap<(String, &'static str), usize> = BTreeMap::new();
+    for diagnostic in diagnostics {
+        match diagnostic.severity {
+            Severity::Error => errors += 1,
+            Severity::Warning => warnings += 1,
+            Severity::Info => infos += 1,
+        }
+        *by_code
+            .entry((diagnostic.code.clone(), severity_label(diagnostic.severity)))
+            .or_insert(0) += 1;
+    }
+    eprintln!(
+        "{PROGRAM}: diagnostics: {} total ({errors} error, {warnings} warning, {infos} info)",
+        diagnostics.len()
+    );
+    for ((code, severity), count) in by_code {
+        eprintln!("{PROGRAM}: diagnostics: {code} ({severity}) x{count}");
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(error) = run(&args) {
+        eprintln!("{PROGRAM}: {}", error.message);
+        std::process::exit(error.code);
+    }
+}
+
+fn run(args: &[String]) -> Result<(), CliError> {
+    let Some(command) = args.first().map(String::as_str) else {
+        return Err(CliError::usage(
+            "missing command (run `arrolio --help` for usage)",
+        ));
+    };
+    let rest = &args[1..];
+    match command {
+        "--help" | "-h" | "help" => {
+            if command == "help" {
+                match rest.first().map(String::as_str) {
+                    None => write_stdout(HELP.as_bytes()),
+                    Some(topic) => print_command_help(topic),
+                }
+            } else {
+                write_stdout(HELP.as_bytes())
+            }
+        }
+        "--version" | "-V" => write_stdout(format!("{PROGRAM} {VERSION}\n").as_bytes()),
+        "render" => cmd_render(rest),
+        "layout" => cmd_layout(rest),
+        "diagnostics" => cmd_diagnostics(rest),
+        "content" => cmd_content(rest),
+        "cham" => cmd_cham(rest),
+        "css" => cmd_css(rest),
+        "fo" => cmd_fo(rest),
+        "fmt" => cmd_fmt(rest),
+        "validate" => cmd_validate(rest),
+        other => Err(CliError::usage(format!(
+            "unknown command `{other}` (run `arrolio --help` for usage)"
+        ))),
+    }
+}
+
+fn command_help(topic: &str) -> Option<&'static str> {
+    match topic {
+        "render" => Some(RENDER_HELP),
+        "layout" => Some(LAYOUT_HELP),
+        "diagnostics" => Some(DIAGNOSTICS_HELP),
+        "content" => Some(CONTENT_HELP),
+        "cham" => Some(CHAM_HELP),
+        "css" => Some(CSS_HELP),
+        "fo" => Some(FO_HELP),
+        "fmt" => Some(FMT_HELP),
+        "validate" => Some(VALIDATE_HELP),
+        _ => None,
+    }
+}
+
+fn print_command_help(topic: &str) -> Result<(), CliError> {
+    match command_help(topic) {
+        Some(help) => write_stdout(help.as_bytes()),
+        None => Err(CliError::usage(format!("unknown command `{topic}`"))),
+    }
+}
+
+fn cmd_render(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(
+        args,
+        &["--flavor", "-o", "--conformance", "--metadata"],
+        &["--strict"],
+    )?;
+    if parsed.help {
+        return write_stdout(RENDER_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "render")?;
+    let flavor = require_flavor(&parsed, "render")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let metadata = metadata_from(&parsed)?;
+    let conformance = conformance_from(&parsed)?;
+    let xml = read_text(&input)?;
+    let pipeline = load_pipeline(&flavor, parsed.flag("--strict"))?;
+    let report = facade::render_pdf_report(&xml, &pipeline, &metadata, conformance)
+        .map_err(|error| CliError::runtime(error.to_string()))?;
+    print_diagnostics_summary(&report.diagnostics);
+    write_bytes(output_path.as_deref(), &report.bytes)
+}
+
+fn cmd_layout(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(
+        args,
+        &["--flavor", "-o", "--diagnostics", "--pps", "--metadata"],
+        &["--strict"],
+    )?;
+    if parsed.help {
+        return write_stdout(LAYOUT_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "layout")?;
+    let flavor = require_flavor(&parsed, "layout")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let diagnostics_path = parsed.last("--diagnostics").map(str::to_string);
+    let pps_path = parsed.last("--pps").map(str::to_string);
+    let metadata = metadata_from(&parsed)?;
+    let xml = read_text(&input)?;
+    let pipeline = load_pipeline(&flavor, parsed.flag("--strict"))?;
+    let layout_output = facade::layout_flavor(&xml, &pipeline, &metadata)
+        .map_err(|error| CliError::runtime(error.to_string()))?;
+    let layout_text = layout_output
+        .layout_json()
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    let diagnostics_text = layout_output
+        .diagnostics_json()
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    let pps_text = layout_output
+        .pps_json()
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    if let Some(path) = diagnostics_path.as_deref() {
+        write_text(Some(path), &diagnostics_text)?;
+    }
+    if let Some(path) = pps_path.as_deref() {
+        write_text(Some(path), &pps_text)?;
+    }
+    write_text(output_path.as_deref(), &layout_text)?;
+    print_diagnostics_summary(&layout_output.psm.diagnostics);
+    Ok(())
+}
+
+fn cmd_diagnostics(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &["--flavor", "-o", "--metadata"], &["--strict"])?;
+    if parsed.help {
+        return write_stdout(DIAGNOSTICS_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "diagnostics")?;
+    let flavor = require_flavor(&parsed, "diagnostics")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let metadata = metadata_from(&parsed)?;
+    let xml = read_text(&input)?;
+    let pipeline = load_pipeline(&flavor, parsed.flag("--strict"))?;
+    let layout_output = facade::layout_flavor(&xml, &pipeline, &metadata)
+        .map_err(|error| CliError::runtime(error.to_string()))?;
+    let diagnostics_text = layout_output
+        .diagnostics_json()
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    write_text(output_path.as_deref(), &diagnostics_text)?;
+    print_diagnostics_summary(&layout_output.psm.diagnostics);
+    Ok(())
+}
+
+fn cmd_content(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &["--flavor", "-o"], &[])?;
+    if parsed.help {
+        return write_stdout(CONTENT_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "content")?;
+    let flavor = require_flavor(&parsed, "content")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let xml = read_text(&input)?;
+    let pipeline = load_pipeline(&flavor, false)?;
+    let content = facade::content_from_xml(&xml, &pipeline)
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    let content_text =
+        facade::content_json(&content).map_err(|error| CliError::validation(error.to_string()))?;
+    write_text(output_path.as_deref(), &content_text)
+}
+
+fn cmd_cham(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &["-o"], &[])?;
+    if parsed.help {
+        return write_stdout(CHAM_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "cham")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let json = read_text(&input)?;
+    let content = facade::content_from_cham(&json)
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    let content_text =
+        facade::content_json(&content).map_err(|error| CliError::validation(error.to_string()))?;
+    write_text(output_path.as_deref(), &content_text)
+}
+
+fn cmd_css(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &["-o"], &[])?;
+    if parsed.help {
+        return write_stdout(CSS_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "css")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let source = read_text(&input)?;
+    let compiled = arrolio::css::compile(&source);
+    print_diagnostics_summary(&compiled.diagnostics);
+    if compiled
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == Severity::Error)
+    {
+        return Err(CliError::validation(
+            "CSS compilation failed with error diagnostics",
+        ));
+    }
+    let text = facade::layoutspec_json(&compiled.layout_spec)
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    write_text(output_path.as_deref(), &text)
+}
+
+fn cmd_fo(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &["-o"], &[])?;
+    if parsed.help {
+        return write_stdout(FO_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "fo")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let source = read_text(&input)?;
+    let compiled = arrolio::fo::compile(&source)
+        .map_err(|error| CliError::validation(format!("FO compilation failed: {error}")))?;
+    print_diagnostics_summary(&compiled.diagnostics);
+    if compiled
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == Severity::Error)
+    {
+        return Err(CliError::validation(
+            "FO compilation failed with error diagnostics",
+        ));
+    }
+    let text = facade::layoutspec_json(&compiled.layout_spec)
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    write_text(output_path.as_deref(), &text)
+}
+
+fn cmd_fmt(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &[], &[])?;
+    if parsed.help {
+        return write_stdout(FMT_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "fmt")?;
+    let source = read_text(&input)?;
+    let formatted = facade::format_model_language(&source)
+        .map_err(|error| CliError::validation(error.to_string()))?;
+    write_stdout(formatted.as_bytes())
+}
+
+fn cmd_validate(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &[], &[])?;
+    if parsed.help {
+        return write_stdout(VALIDATE_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "validate")?;
+    let source = read_text(&input)?;
+    let validated =
+        facade::validate_json(&source).map_err(|error| CliError::validation(error.to_string()))?;
+    let line = format!(
+        "{input}: valid {} ({})\n",
+        validated.schema(),
+        validated.schema_version()
+    );
+    write_stdout(line.as_bytes())
+}

@@ -28,6 +28,7 @@ CLI binary).
 | `arrolio::diagnostics` | `Diagnostic`, severity/stage, stable diagnostic code registry |
 | `arrolio::registry` | Open registries (CHAM annotation kinds) |
 | `arrolio::canonical` | Deterministic canonical JSON |
+| `arrolio::facade` | High-level pipeline facade and canonical JSON artifacts |
 
 Engine, text, front ends and renderers arrive as additional modules (see the
 issue tracker).
@@ -66,6 +67,50 @@ use arrolio::language::{parse_psm, print_psm};
 
 let source = print_psm(&psm)?;          // canonical PSM source
 let parsed = parse_psm(&source)?;       // == psm
+```
+
+## CLI and facade
+
+The crate builds an `arrolio` binary (std-only argument parsing, no extra
+dependencies) and exposes the `arrolio::facade` module that composes the
+pipeline from content + LayoutSpec through PSM and PPS to canonical JSON
+artifacts.
+
+```bash
+# Render flavor XML input to PDF
+cargo run --bin arrolio -- render --flavor path/to/flavor input.xml -o out.pdf
+
+# Dump the Paged Stream Model, diagnostics and PPS artifacts
+cargo run --bin arrolio -- layout --flavor path/to/flavor input.xml \
+  -o layout.json --diagnostics diagnostics.json --pps page.pps.json
+
+# Front ends and content adapters
+cargo run --bin arrolio -- css style.css -o layoutspec.json
+cargo run --bin arrolio -- fo document.fo -o layoutspec.json
+cargo run --bin arrolio -- cham cham.json -o content.json
+
+# Model-language canonicalization and validation
+cargo run --bin arrolio -- fmt document.psm
+cargo run --bin arrolio -- validate layout.json
+```
+
+All JSON artifacts are canonical (sorted keys), newline-terminated and
+match the versioned schemas in `schemas/`. Diagnostics are summarized on
+stderr, and exit codes distinguish success (`0`), runtime/I/O errors (`1`)
+and usage/validation errors (`2`). Run `arrolio --help` for the full
+command list.
+
+```rust
+use arrolio::facade;
+use arrolio::config_driven_pipeline::ConfigDrivenPipeline;
+use arrolio::content_model::Metadata;
+
+let pipeline = ConfigDrivenPipeline::new("path/to/flavor")?;
+let output = facade::layout_flavor(xml, &pipeline, &Metadata::new())?;
+let layout_json = output.layout_json()?;       // canonical layout.json
+let diagnostics_json = output.diagnostics_json()?;
+let pps_json = output.pps_json()?;
+let pdf = facade::render_pdf(&xml, &pipeline, &Metadata::new())?;
 ```
 
 ## Standing rules
