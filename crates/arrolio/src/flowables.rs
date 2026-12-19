@@ -54,6 +54,18 @@ pub struct TextStyle {
     pub font_size: f64,
     pub fill_color: Option<String>,
     pub underline: bool,
+    /// Overline rule decoration.
+    pub overline: bool,
+    /// Emphasis marks — 著重號.
+    pub emphasis_dot: bool,
+    /// Wavy underline.
+    pub wavy: bool,
+    /// Side-line — 專名號 / 書名號 — side token (`under`, `over`,
+    /// `left`, `right`, ...).
+    pub side_line: Option<String>,
+    /// Character-grid line pitch in points. When set, it overrides the
+    /// font-metric line height so gridded pages lay out on the grid lines.
+    pub line_pitch: Option<f64>,
     pub line_spacing: f64,
     pub align: Alignment,
     pub margin_top: f64,
@@ -74,6 +86,11 @@ impl Default for TextStyle {
             font_size: 12.0,
             fill_color: None,
             underline: false,
+            overline: false,
+            emphasis_dot: false,
+            wavy: false,
+            side_line: None,
+            line_pitch: None,
             line_spacing: 1.2,
             align: Alignment::Left,
             margin_top: 0.0,
@@ -91,12 +108,26 @@ impl Default for TextStyle {
 
 impl TextStyle {
     /// A plain paragraph run sharing this style's size, text colour and
-    /// underline flag (Ruby `InlineRun.new(text, style: style)`).
+    /// decoration flags (Ruby `InlineRun.new(text, style: style)`).
     pub fn run(&self, text: impl Into<String>) -> ParagraphRun {
         let mut run = ParagraphRun::plain(text, self.font_size);
         run.fill_color = self.fill_color.clone();
         run.underline = self.underline;
+        run.overline = self.overline;
+        run.emphasis_dot = self.emphasis_dot;
+        run.wavy = self.wavy;
+        run.side_line = self.side_line.clone();
         run
+    }
+
+    /// Effective line height: the character-grid `line_pitch` when set to
+    /// a positive finite value, otherwise the font-metric line height for
+    /// `font_size * line_spacing`.
+    pub fn line_height(&self, measurer: &GlyphMeasurer) -> f64 {
+        match self.line_pitch {
+            Some(pitch) if pitch.is_finite() && pitch > 0.0 => pitch,
+            _ => measurer.line_height(self.font_size, self.line_spacing),
+        }
     }
 }
 
@@ -110,6 +141,11 @@ impl From<&crate::style::Definition> for TextStyle {
             font_size: definition.font_size,
             fill_color: definition.fill_color_string(),
             underline: definition.underline,
+            overline: definition.overline,
+            emphasis_dot: definition.emphasis_dot,
+            wavy: definition.wavy,
+            side_line: definition.side_line.clone(),
+            line_pitch: None,
             line_spacing: definition.line_spacing,
             align: Alignment::from_name(&definition.align).unwrap_or(Alignment::Left),
             margin_top: definition.margin_top,
@@ -188,8 +224,7 @@ impl TextFlowable {
     }
 
     pub fn line_height(&self) -> f64 {
-        self.measurer
-            .line_height(self.style.font_size, self.style.line_spacing)
+        self.style.line_height(&self.measurer)
     }
 
     pub fn laid_out(&self, width: f64) -> Vec<Line> {
@@ -703,8 +738,8 @@ impl TocLineFlowable {
     }
 
     pub fn line_height(&self) -> f64 {
-        GlyphMeasurer::new(&self.style.font_name)
-            .line_height(self.style.font_size, self.style.line_spacing)
+        let measurer = GlyphMeasurer::new(&self.style.font_name);
+        self.style.line_height(&measurer)
     }
 
     pub fn height(&self, _width: f64) -> f64 {
@@ -1883,8 +1918,8 @@ impl RotatedText {
     }
 
     pub fn line_height(&self) -> f64 {
-        GlyphMeasurer::new(&self.style.font_name)
-            .line_height(self.style.font_size, self.style.line_spacing)
+        let measurer = GlyphMeasurer::new(&self.style.font_name);
+        self.style.line_height(&measurer)
     }
 
     pub fn height(&self, _width: f64) -> f64 {
@@ -2446,5 +2481,100 @@ impl From<TableFlowable> for Flowable {
 impl From<TocLineFlowable> for Flowable {
     fn from(flowable: TocLineFlowable) -> Self {
         Flowable::TocLine(flowable)
+    }
+}
+
+impl Flowable {
+    /// Applies a page's character grid to every text style this flowable
+    /// carries. The grid's `line_pitch` becomes the effective line height
+    /// of gridded text so baselines land on the grid's lines; non-grid
+    /// layouts are unchanged.
+    pub fn apply_character_grid(&mut self, grid: crate::common::CharacterGrid) {
+        if !grid.line_pitch.is_finite() || grid.line_pitch <= 0.0 {
+            return;
+        }
+        match self {
+            Flowable::Text(text) => apply_line_pitch(&mut text.style, grid.line_pitch),
+            Flowable::Heading(heading) => {
+                apply_line_pitch(&mut heading.style, grid.line_pitch);
+                apply_line_pitch(&mut heading.text.style, grid.line_pitch);
+            }
+            Flowable::Image(image) => apply_line_pitch(&mut image.style, grid.line_pitch),
+            Flowable::Spacer(_) | Flowable::PageBreak(_) | Flowable::PageSequence(_) => {}
+            Flowable::FootnoteMarker(marker) => {
+                apply_line_pitch(&mut marker.style, grid.line_pitch);
+            }
+            Flowable::List(list) => {
+                apply_line_pitch(&mut list.style, grid.line_pitch);
+                for item in &mut list.items {
+                    if let ListMarker::Flowable(marker) = &mut item.marker {
+                        marker.apply_character_grid(grid);
+                    }
+                    for body in &mut item.body {
+                        body.apply_character_grid(grid);
+                    }
+                }
+            }
+            Flowable::Note(note) => note.apply_character_grid(grid),
+            Flowable::Group(group) => {
+                apply_line_pitch(&mut group.style, grid.line_pitch);
+                for part in &mut group.parts {
+                    part.apply_character_grid(grid);
+                }
+            }
+            Flowable::Figure(figure) => {
+                apply_line_pitch(&mut figure.style, grid.line_pitch);
+                for part in &mut figure.parts {
+                    part.apply_character_grid(grid);
+                }
+            }
+            Flowable::RotatedText(rotated) => {
+                apply_line_pitch(&mut rotated.style, grid.line_pitch);
+            }
+            Flowable::PositionedBlock(block) => {
+                apply_line_pitch(&mut block.style, grid.line_pitch);
+                for child in &mut block.children {
+                    child.apply_character_grid(grid);
+                }
+            }
+            Flowable::TwoColumnBlock(block) => {
+                apply_line_pitch(&mut block.style, grid.line_pitch);
+                for flowable in &mut block.left_flowables {
+                    flowable.apply_character_grid(grid);
+                }
+                for flowable in &mut block.right_flowables {
+                    flowable.apply_character_grid(grid);
+                }
+            }
+            Flowable::Table(table) => {
+                apply_line_pitch(&mut table.style, grid.line_pitch);
+                if let Some(caption_style) = &mut table.caption_style {
+                    apply_line_pitch(caption_style, grid.line_pitch);
+                }
+            }
+            Flowable::TocLine(line) => {
+                apply_line_pitch(&mut line.style, grid.line_pitch);
+            }
+        }
+    }
+}
+
+fn apply_line_pitch(style: &mut TextStyle, line_pitch: f64) {
+    style.line_pitch = Some(line_pitch);
+}
+
+impl NoteFlowable {
+    fn apply_character_grid(&mut self, grid: crate::common::CharacterGrid) {
+        if !grid.line_pitch.is_finite() || grid.line_pitch <= 0.0 {
+            return;
+        }
+        apply_line_pitch(&mut self.style, grid.line_pitch);
+        if let Some(label_style) = &mut self.label_style {
+            apply_line_pitch(label_style, grid.line_pitch);
+        }
+        for flowable in &mut self.body {
+            flowable.apply_character_grid(grid);
+        }
+        self.rebuild();
     }
 }

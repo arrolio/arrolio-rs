@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use crate::common::{
-    Alignment, DecorationKind, ImageRef, Length, PathCommand, PathOp, Point, Rect, Size, Style,
+    Alignment, CharacterGrid, DecorationKind, ImageRef, Length, PathCommand, PathOp, Point, Rect,
+    Size, Style,
 };
 use crate::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
@@ -51,6 +52,7 @@ struct PageBuilder {
     header_align: Option<Alignment>,
     footer_align: Alignment,
     title_template: Option<String>,
+    character_grid: Option<CharacterGrid>,
 }
 
 impl PageBuilder {
@@ -70,6 +72,7 @@ impl PageBuilder {
             header_align: None,
             footer_align: Alignment::Center,
             title_template: None,
+            character_grid: None,
         }
     }
 
@@ -243,11 +246,25 @@ pub fn layout_flowables_with_context(
     layout_spec: Option<&LayoutSpec>,
     context: &mut FlowContext,
 ) -> LayoutDocument {
+    let character_grid = master.character_grid;
+    let pitch_grid = character_grid.filter(CharacterGrid::is_valid);
+    let grid_flowables;
+    let flowables: &[Flowable] = match pitch_grid {
+        Some(grid) => {
+            let mut adjusted = flowables.to_vec();
+            for flowable in &mut adjusted {
+                flowable.apply_character_grid(grid);
+            }
+            grid_flowables = adjusted;
+            &grid_flowables
+        }
+        None => flowables,
+    };
     let geometry = master.geometry(page_master_name);
     let body = *geometry.body().expect("body region");
     let page_height = geometry.media_box.height;
 
-    let mut state = PagedState::new(body, page_height);
+    let mut state = PagedState::new(body, page_height, character_grid);
     context.page_number = state.page_number;
 
     for (index, flowable) in flowables.iter().enumerate() {
@@ -361,13 +378,15 @@ struct PagedState {
     body: Rect,
     page_height: f64,
     sequence: SequenceState,
+    character_grid: Option<CharacterGrid>,
 }
 
 impl PagedState {
-    fn new(body: Rect, page_height: f64) -> Self {
+    fn new(body: Rect, page_height: f64, character_grid: Option<CharacterGrid>) -> Self {
         let page_top = body.y + body.height;
         let sequence = SequenceState::default();
         let mut current = PageBuilder::new(1, page_top);
+        current.character_grid = character_grid;
         sequence.apply(&mut current);
         Self {
             pages: Vec::new(),
@@ -377,12 +396,14 @@ impl PagedState {
             body,
             page_height,
             sequence,
+            character_grid,
         }
     }
 
     fn open_page(&mut self) {
         self.page_number += 1;
         let mut next = PageBuilder::new(self.page_number, self.page_top);
+        next.character_grid = self.character_grid;
         self.sequence.apply(&mut next);
         let previous = std::mem::replace(&mut self.current, next);
         self.pages.push(previous);
@@ -739,7 +760,14 @@ fn emit_placed_text(
     page_height: f64,
 ) {
     let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
-    let (text_block, anchor) = to_psm_block(block, style, &box_id, page.number, page_height);
+    let (text_block, anchor) = to_psm_block(
+        block,
+        style,
+        &box_id,
+        page.number,
+        page_height,
+        page.character_grid,
+    );
     page.items.push(PageItem::Text(text_block));
     if let Some(anchor) = anchor {
         page.anchors.push(anchor);
@@ -961,8 +989,14 @@ fn emit_table(
         let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
         match box_ {
             PlacedBox::Text(block) => {
-                let (text_block, anchor) =
-                    to_psm_block(&block, &table.style, &box_id, page.number, page_height);
+                let (text_block, anchor) = to_psm_block(
+                    &block,
+                    &table.style,
+                    &box_id,
+                    page.number,
+                    page_height,
+                    page.character_grid,
+                );
                 page.items.push(PageItem::Text(text_block));
                 if let Some(anchor) = anchor {
                     page.anchors.push(anchor);
@@ -1095,7 +1129,7 @@ fn emit_rotated(
     for box_ in boxes {
         if let PlacedBox::RotatedText(placed) = box_ {
             let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
-            let block = to_psm_rotated_block(&placed, &box_id, page_height);
+            let block = to_psm_rotated_block(&placed, &box_id, page_height, page.character_grid);
             page.items.push(PageItem::Text(block));
         }
     }
@@ -1108,6 +1142,7 @@ pub(crate) fn to_psm_block(
     box_id: &str,
     page_number: u32,
     page_height: f64,
+    character_grid: Option<CharacterGrid>,
 ) -> (TextBlock, Option<Anchor>) {
     let top_y = page_height - (block.y + block.height);
     let measurer = GlyphMeasurer::new(&style.font_name);
@@ -1140,12 +1175,13 @@ pub(crate) fn to_psm_block(
             text_length += text.chars().count();
             let advances = formatted_advances(run, &text, size, &run_measurer);
             let offsets = run_offsets(run, placed.x_offset);
+            let decorations = paragraph_run_decorations(run);
             let mut run_style = Style {
                 font: Some(font.clone()),
                 size: Some(Length::Float(size)),
                 align: Some(style.align),
                 color: run.fill_color.clone(),
-                decoration: run.underline.then_some(DecorationKind::Underline),
+                decoration: single_decoration_kind(&decorations),
                 ..Style::default()
             };
             if let Some(href) = run.href.as_deref().filter(|href| !href.is_empty()) {
@@ -1154,7 +1190,6 @@ pub(crate) fn to_psm_block(
                     serde_json::Value::String(href.to_string()),
                 );
             }
-            let decorations = run.underline.then(|| vec![underline_decoration()]);
             items.push(Run::TextRun(TextRun {
                 id: format!("{box_id}-l{index}-r{run_index}"),
                 font,
@@ -1166,7 +1201,7 @@ pub(crate) fn to_psm_block(
                 direction: TextDirection::Ltr,
                 orientation: Orientation::Upright,
                 style: Some(run_style),
-                decorations,
+                decorations: (!decorations.is_empty()).then_some(decorations),
             }));
         }
         lines.push(Line {
@@ -1195,7 +1230,7 @@ pub(crate) fn to_psm_block(
         rect,
         lines,
         style: Some(style_from_text_style(style)),
-        character_grid: None,
+        character_grid,
     };
     let anchor = block.anchor_id.as_ref().map(|node| Anchor {
         id: Some(format!("anchor-{box_id}")),
@@ -1257,11 +1292,120 @@ fn run_offsets(run: &ParagraphRun, x_offset: f64) -> Option<Vec<Point>> {
     }
 }
 
-fn underline_decoration() -> RunDecoration {
+fn run_decoration(kind: RunDecorationKind, side: DecorationSide) -> RunDecoration {
     RunDecoration {
-        kind: RunDecorationKind::Underline,
-        side: Some(DecorationSide::Under),
+        kind,
+        side: Some(side),
         style: None,
+    }
+}
+
+/// Emits the PSM run decorations for every active decoration flag on a
+/// laid-out run, in canonical order: underline, overline, side-line,
+/// emphasis-dot, wavy.
+fn paragraph_run_decorations(run: &ParagraphRun) -> Vec<RunDecoration> {
+    let mut decorations = Vec::new();
+    if run.underline {
+        decorations.push(run_decoration(
+            RunDecorationKind::Underline,
+            DecorationSide::Under,
+        ));
+    }
+    if run.overline {
+        decorations.push(run_decoration(
+            RunDecorationKind::Overline,
+            DecorationSide::Over,
+        ));
+    }
+    if let Some(side) = run.side_line.as_deref() {
+        decorations.push(run_decoration(
+            RunDecorationKind::SideLine,
+            decoration_side_from_name(side),
+        ));
+    }
+    if run.emphasis_dot {
+        decorations.push(run_decoration(
+            RunDecorationKind::EmphasisDot,
+            DecorationSide::Under,
+        ));
+    }
+    if run.wavy {
+        decorations.push(run_decoration(
+            RunDecorationKind::Wavy,
+            DecorationSide::Under,
+        ));
+    }
+    decorations
+}
+
+/// Emits the PSM run decorations for a block/run-level `TextStyle`.
+fn text_style_decorations(style: &TextStyle) -> Vec<RunDecoration> {
+    let mut decorations = Vec::new();
+    if style.underline {
+        decorations.push(run_decoration(
+            RunDecorationKind::Underline,
+            DecorationSide::Under,
+        ));
+    }
+    if style.overline {
+        decorations.push(run_decoration(
+            RunDecorationKind::Overline,
+            DecorationSide::Over,
+        ));
+    }
+    if let Some(side) = style.side_line.as_deref() {
+        decorations.push(run_decoration(
+            RunDecorationKind::SideLine,
+            decoration_side_from_name(side),
+        ));
+    }
+    if style.emphasis_dot {
+        decorations.push(run_decoration(
+            RunDecorationKind::EmphasisDot,
+            DecorationSide::Under,
+        ));
+    }
+    if style.wavy {
+        decorations.push(run_decoration(
+            RunDecorationKind::Wavy,
+            DecorationSide::Under,
+        ));
+    }
+    decorations
+}
+
+/// Maps a `side_line` side token onto the PSM `DecorationSide`; unknown
+/// tokens fall back to the horizontal default `under`.
+fn decoration_side_from_name(name: &str) -> DecorationSide {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "left" | "vertical" => DecorationSide::Left,
+        "right" => DecorationSide::Right,
+        "top" => DecorationSide::Top,
+        "bottom" => DecorationSide::Bottom,
+        "over" => DecorationSide::Over,
+        "start" => DecorationSide::Start,
+        "end" => DecorationSide::End,
+        _ => DecorationSide::Under,
+    }
+}
+
+/// The single-kind `common::Style.decoration` projection: set only when
+/// exactly one decoration is active; multiple decorations ride in the
+/// `decorations` list instead.
+fn single_decoration_kind(decorations: &[RunDecoration]) -> Option<DecorationKind> {
+    match decorations {
+        [only] => Some(decoration_kind(only.kind)),
+        _ => None,
+    }
+}
+
+fn decoration_kind(kind: RunDecorationKind) -> DecorationKind {
+    match kind {
+        RunDecorationKind::Underline => DecorationKind::Underline,
+        RunDecorationKind::Overline => DecorationKind::Overline,
+        RunDecorationKind::SideLine => DecorationKind::SideLine,
+        RunDecorationKind::EmphasisDot => DecorationKind::EmphasisDot,
+        RunDecorationKind::Wavy => DecorationKind::Wavy,
     }
 }
 
@@ -1271,12 +1415,17 @@ fn style_from_text_style(style: &TextStyle) -> Style {
         size: Some(Length::Float(style.font_size)),
         align: Some(style.align),
         color: style.fill_color.clone(),
-        decoration: style.underline.then_some(DecorationKind::Underline),
+        decoration: single_decoration_kind(&text_style_decorations(style)),
         ..Style::default()
     }
 }
 
-fn to_psm_rotated_block(placed: &PlacedRotatedText, box_id: &str, page_height: f64) -> TextBlock {
+fn to_psm_rotated_block(
+    placed: &PlacedRotatedText,
+    box_id: &str,
+    page_height: f64,
+    character_grid: Option<CharacterGrid>,
+) -> TextBlock {
     let style = &placed.style;
     let measurer = GlyphMeasurer::new(&style.font_name);
     let ascender = measurer.ascender(style.font_size);
@@ -1287,7 +1436,7 @@ fn to_psm_rotated_block(placed: &PlacedRotatedText, box_id: &str, page_height: f
         .chars()
         .map(|character| measurer.advance_width(character, size))
         .collect();
-    let decorations = style.underline.then(|| vec![underline_decoration()]);
+    let decorations = text_style_decorations(style);
     let run = TextRun {
         id: format!("{box_id}-r0"),
         font: style.font_name.clone(),
@@ -1299,7 +1448,7 @@ fn to_psm_rotated_block(placed: &PlacedRotatedText, box_id: &str, page_height: f
         direction: TextDirection::Ltr,
         orientation: Orientation::Rotated,
         style: Some(style_from_text_style(style)),
-        decorations,
+        decorations: (!decorations.is_empty()).then_some(decorations),
     };
     let line = Line {
         id: format!("{box_id}-l0"),
@@ -1331,7 +1480,7 @@ fn to_psm_rotated_block(placed: &PlacedRotatedText, box_id: &str, page_height: f
         rect,
         lines: vec![line],
         style: Some(block_style),
-        character_grid: None,
+        character_grid,
     }
 }
 
@@ -1370,6 +1519,7 @@ fn build_document(
             anchors: page_anchors,
             footnotes,
             diagnostics: page_diagnostics,
+            character_grid,
             ..
         } = builder;
         diagnostics.extend(page_diagnostics);
@@ -1419,9 +1569,12 @@ fn build_document(
                     page_furniture.header_align,
                     &region_pdf,
                     false,
-                    &box_id,
-                    number,
-                    page_height,
+                    PsmEmitContext {
+                        box_id: &box_id,
+                        page_number: number,
+                        page_height,
+                        character_grid,
+                    },
                 ) {
                     regions.push(Region {
                         name: "before".to_string(),
@@ -1448,9 +1601,12 @@ fn build_document(
                     page_furniture.footer_align,
                     &region_pdf,
                     true,
-                    &box_id,
-                    number,
-                    page_height,
+                    PsmEmitContext {
+                        box_id: &box_id,
+                        page_number: number,
+                        page_height,
+                        character_grid,
+                    },
                 ) {
                     regions.push(Region {
                         name: "after".to_string(),
@@ -1483,8 +1639,14 @@ fn build_document(
                 for box_ in &block.boxes {
                     let id = format!("pg{number}-footnote-b{counter}");
                     counter += 1;
-                    let (text_block, _) =
-                        to_psm_block(box_, &footnote_style, &id, number, page_height);
+                    let (text_block, _) = to_psm_block(
+                        box_,
+                        &footnote_style,
+                        &id,
+                        number,
+                        page_height,
+                        character_grid,
+                    );
                     all_boxes.push(box_.clone());
                     ids.push(text_block.id.clone());
                     footnote_items.push(BoxItem::TextBlock(text_block));
@@ -1578,7 +1740,7 @@ fn build_document(
             bleed_box: None,
             rotation: None,
             regions,
-            character_grid: None,
+            character_grid,
         });
     }
     if let Some(last) = footnote_fragments.last_mut() {
@@ -1707,14 +1869,19 @@ fn canonical_rect(rect: &Rect, page_height: f64) -> Rect {
 /// Lays out header/footer text inside `region` (PDF bottom-left
 /// coordinates). Headers sit at the top of the region; footers sit at
 /// its bottom.
+struct PsmEmitContext<'a> {
+    box_id: &'a str,
+    page_number: u32,
+    page_height: f64,
+    character_grid: Option<CharacterGrid>,
+}
+
 fn furniture_text_block(
     text: &str,
     align: Alignment,
     region: &Rect,
     bottom_align: bool,
-    box_id: &str,
-    page_number: u32,
-    page_height: f64,
+    context: PsmEmitContext<'_>,
 ) -> Option<TextBlock> {
     let style = furniture_text_style(align);
     let run = style.run(text.to_string());
@@ -1725,7 +1892,17 @@ fn furniture_text_block(
         region.y + region.height
     };
     let (block, _) = flowable.emit(region.x, y, region.width);
-    block.map(|block| to_psm_block(&block, &style, box_id, page_number, page_height).0)
+    block.map(|block| {
+        to_psm_block(
+            &block,
+            &style,
+            context.box_id,
+            context.page_number,
+            context.page_height,
+            context.character_grid,
+        )
+        .0
+    })
 }
 
 fn union_rect(boxes: &[PlacedTextBlock], page_height: f64) -> Rect {

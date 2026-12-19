@@ -257,6 +257,12 @@
         },
         "style": {
           "$ref": "common.schema.json#/$defs/style"
+        },
+        "decorations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/run_decoration"
+          }
         }
       },
       "additionalProperties": false,
@@ -354,6 +360,22 @@
         },
         "id": {
           "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "run_decoration": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["underline", "overline", "side-line", "emphasis-dot", "wavy"]
+        },
+        "side": {
+          "enum": ["left", "right", "top", "bottom", "under", "over", "start", "end"]
+        },
+        "style": {
+          "$ref": "common.schema.json#/$defs/style"
         }
       },
       "additionalProperties": false

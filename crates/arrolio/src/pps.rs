@@ -188,6 +188,10 @@ pub struct GlyphRun {
     pub size: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
+    /// Run decorations carried from the PSM `TextRun` (`underline`,
+    /// `overline`, `side-line`, `emphasis-dot`, `wavy`) with their sides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decorations: Option<Vec<crate::psm::RunDecoration>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -484,6 +488,22 @@ fn lower_item(
     }
 }
 
+/// The single-kind `Style.decoration` projection: set only when exactly
+/// one decoration is present; multiple decorations ride in the
+/// `GlyphRun.decorations` list.
+fn single_decoration_kind(decorations: &[crate::psm::RunDecoration]) -> Option<DecorationKind> {
+    match decorations {
+        [only] => Some(match only.kind {
+            crate::psm::RunDecorationKind::Underline => DecorationKind::Underline,
+            crate::psm::RunDecorationKind::Overline => DecorationKind::Overline,
+            crate::psm::RunDecorationKind::SideLine => DecorationKind::SideLine,
+            crate::psm::RunDecorationKind::EmphasisDot => DecorationKind::EmphasisDot,
+            crate::psm::RunDecorationKind::Wavy => DecorationKind::Wavy,
+        }),
+        _ => None,
+    }
+}
+
 fn lower_text_block(
     block: &crate::psm::TextBlock,
     ops: &mut Vec<Op>,
@@ -509,12 +529,10 @@ fn lower_text_block(
                     let (baseline, offsets) = shifted_baseline(line.baseline, text);
                     let mut style = text.style.clone();
                     if let Some(decorations) = &text.decorations {
-                        if decorations.iter().any(|decoration| {
-                            decoration.kind == crate::psm::RunDecorationKind::Underline
-                        }) {
+                        if let Some(kind) = single_decoration_kind(decorations) {
                             let target = style.get_or_insert_with(Style::default);
                             if target.decoration.is_none() {
-                                target.decoration = Some(DecorationKind::Underline);
+                                target.decoration = Some(kind);
                             }
                         }
                     }
@@ -556,6 +574,7 @@ fn lower_text_block(
                             baseline,
                             size: Some(text.size),
                             style,
+                            decorations: text.decorations.clone(),
                         },
                     });
                     if let Some(id) = annotation_id {

@@ -1099,6 +1099,10 @@ fn styled_run(text: impl Into<String>, style: &TextStyle) -> ParagraphRun {
     run.font = Some(style.font_name.clone());
     run.fill_color = style.fill_color.clone();
     run.underline = style.underline;
+    run.overline = style.overline;
+    run.emphasis_dot = style.emphasis_dot;
+    run.wavy = style.wavy;
+    run.side_line = style.side_line.clone();
     run
 }
 

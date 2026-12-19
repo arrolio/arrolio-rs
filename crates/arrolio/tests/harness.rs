@@ -52,6 +52,7 @@ fn rendered_pdf_text() -> Vec<u8> {
             baseline: Point { x: 72.0, y },
             size: Some(11.0),
             style: None,
+            decorations: None,
         },
     };
     let page = PagePresentation {

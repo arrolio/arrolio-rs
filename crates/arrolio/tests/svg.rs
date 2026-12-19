@@ -108,6 +108,7 @@ fn renders_shapes_paths_images_and_text() {
                 baseline: Point { x: 12.0, y: 34.0 },
                 size: Some(11.0),
                 style: None,
+                decorations: None,
             },
         },
     ]);

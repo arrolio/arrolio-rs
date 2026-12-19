@@ -64,7 +64,7 @@ use crate::pps::{
     AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, ImageDraw, ImageFormat, ImageResource,
     Op, PagePresentation, PathDraw, ShapeDraw, ShapeKind,
 };
-use crate::psm::{Orientation, TextDirection};
+use crate::psm::{DecorationSide, Orientation, RunDecoration, RunDecorationKind, TextDirection};
 
 mod document;
 
@@ -1246,50 +1246,185 @@ impl<'a> Renderer<'a> {
             self.content.extend_from_slice(b" Tj\n");
         }
         self.content.extend_from_slice(b"ET\n");
-        self.draw_underline(run, size, origin_x, origin_y);
+        self.draw_decorations(run, size, origin_x, origin_y);
     }
 
-    /// Draws a thin horizontal rule below the run baseline when the
-    /// style's decoration is `underline`, mirroring Ruby
-    /// `Renderer::Pdf#draw_underline`: weight `max(size * 0.05, 0.5)`,
-    /// baseline offset `size * 0.18`, spanning the run's advances.
-    fn draw_underline(&mut self, run: &GlyphRun, size: f64, origin_x: f64, origin_y: f64) {
-        let underlined = run.style.as_ref().and_then(|style| style.decoration)
-            == Some(DecorationKind::Underline);
-        if !underlined {
+    /// Draws every decoration attached to a horizontal run: `underline`
+    /// (`origin_y - size * 0.18`), `overline` (`origin_y + size * 0.80`),
+    /// `side-line` (above or below the baseline depending on its side —
+    /// horizontal runs use under; vertical sides left/right are drawn as
+    /// under), `emphasis-dot` (a filled circle below each glyph) and
+    /// `wavy` (a sine polyline below the baseline). Rules use weight
+    /// `max(size * 0.05, 0.5)` and span the run's advances, mirroring
+    /// Ruby `Renderer::Pdf#draw_underline`. Rotated and vertical runs are
+    /// skipped.
+    fn draw_decorations(&mut self, run: &GlyphRun, size: f64, origin_x: f64, origin_y: f64) {
+        if run.orientation == Orientation::Rotated || run.direction == TextDirection::Ttb {
             return;
         }
-        if run.orientation == Orientation::Rotated || run.direction == TextDirection::Ttb {
+        let decorations = effective_decorations(run);
+        if decorations.is_empty() {
             return;
         }
         let Some(text) = run.text.as_deref() else {
             return;
         };
         let char_count = text.chars().count();
-        let width = if char_count > 0
+        let advances = (char_count > 0
             && run.advances.len() == char_count
-            && run.advances.iter().all(|advance| advance.is_finite())
-        {
-            run.advances.iter().sum()
-        } else {
-            char_count as f64 * size * 0.5
+            && run.advances.iter().all(|advance| advance.is_finite()))
+        .then_some(run.advances.as_slice());
+        let width = match advances {
+            Some(advances) => advances.iter().sum(),
+            None => char_count as f64 * size * 0.5,
         };
         if !width.is_finite() || width <= 0.0 {
             return;
         }
         let weight = (size * 0.05).max(0.5);
-        let underline_y = origin_y - size * 0.18;
+        for decoration in &decorations {
+            match decoration.kind {
+                RunDecorationKind::Underline => {
+                    self.draw_rule(origin_x, origin_x + width, origin_y - size * 0.18, weight);
+                }
+                RunDecorationKind::Overline => {
+                    self.draw_rule(origin_x, origin_x + width, origin_y + size * 0.80, weight);
+                }
+                RunDecorationKind::SideLine => {
+                    let above = matches!(
+                        decoration.side,
+                        Some(
+                            DecorationSide::Over
+                                | DecorationSide::Top
+                                | DecorationSide::End
+                                | DecorationSide::Right
+                        )
+                    );
+                    let y = if above {
+                        origin_y + size * 0.80
+                    } else {
+                        origin_y - size * 0.18
+                    };
+                    self.draw_rule(origin_x, origin_x + width, y, weight);
+                }
+                RunDecorationKind::EmphasisDot => {
+                    self.draw_emphasis_dots(
+                        origin_x,
+                        origin_y - size * 0.32,
+                        size,
+                        char_count,
+                        advances,
+                    );
+                }
+                RunDecorationKind::Wavy => {
+                    self.draw_wavy_rule(origin_x, origin_y - size * 0.18, width, size, weight);
+                }
+            }
+        }
+    }
+
+    /// Draws one straight rule from `(x1, y)` to `(x2, y)` in black.
+    fn draw_rule(&mut self, x1: f64, x2: f64, y: f64, weight: f64) {
         self.content.extend(
             format!(
                 "q\n0 0 0 RG\n{} w\n{} {} m {} {} l\nS\nQ\n",
                 fmt_number(weight),
-                fmt_number(origin_x),
-                fmt_number(underline_y),
-                fmt_number(origin_x + width),
-                fmt_number(underline_y)
+                fmt_number(x1),
+                fmt_number(y),
+                fmt_number(x2),
+                fmt_number(y)
             )
             .as_bytes(),
         );
+    }
+
+    /// Draws one filled circle of `radius` per glyph, centred on each
+    /// glyph's advance (falling back to `size * 0.5` per glyph). Each
+    /// circle is four cubic Béziers with the standard `0.5522847498`
+    /// control-point factor.
+    fn draw_emphasis_dots(
+        &mut self,
+        origin_x: f64,
+        centre_y: f64,
+        size: f64,
+        char_count: usize,
+        advances: Option<&[f64]>,
+    ) {
+        if char_count == 0 {
+            return;
+        }
+        let radius = (size * 0.06).max(0.5);
+        let kappa = radius * 0.552_284_749_8;
+        let mut block = String::from("q\n0 0 0 rg\n");
+        let mut cursor = origin_x;
+        for index in 0..char_count {
+            let advance = advances
+                .and_then(|advances| advances.get(index).copied())
+                .unwrap_or(size * 0.5);
+            let cx = cursor + advance / 2.0;
+            let cy = centre_y;
+            block.push_str(&format!(
+                "{} {} m\n\
+                 {} {} {} {} {} {} c\n\
+                 {} {} {} {} {} {} c\n\
+                 {} {} {} {} {} {} c\n\
+                 {} {} {} {} {} {} c\nh\nf\n",
+                fmt_number(cx + radius),
+                fmt_number(cy),
+                fmt_number(cx + radius),
+                fmt_number(cy - kappa),
+                fmt_number(cx + kappa),
+                fmt_number(cy - radius),
+                fmt_number(cx),
+                fmt_number(cy - radius),
+                fmt_number(cx - kappa),
+                fmt_number(cy - radius),
+                fmt_number(cx - radius),
+                fmt_number(cy - kappa),
+                fmt_number(cx - radius),
+                fmt_number(cy),
+                fmt_number(cx - radius),
+                fmt_number(cy + kappa),
+                fmt_number(cx - kappa),
+                fmt_number(cy + radius),
+                fmt_number(cx),
+                fmt_number(cy + radius),
+                fmt_number(cx + kappa),
+                fmt_number(cy + radius),
+                fmt_number(cx + radius),
+                fmt_number(cy + kappa),
+                fmt_number(cx + radius),
+                fmt_number(cy),
+            ));
+            cursor += advance;
+        }
+        block.push_str("Q\n");
+        self.content.extend(block.as_bytes());
+    }
+
+    /// Draws a sine-wave polyline below the baseline: amplitude
+    /// `size * 0.06`, wavelength `size * 0.5`, sampled eight times per
+    /// wavelength.
+    fn draw_wavy_rule(&mut self, x0: f64, y0: f64, width: f64, size: f64, weight: f64) {
+        let amplitude = size * 0.06;
+        let wavelength = size * 0.5;
+        let step = (wavelength / 8.0).max(0.25);
+        let segments = (width / step).ceil().max(1.0) as usize;
+        let mut path = String::new();
+        for index in 0..=segments {
+            let position = width * index as f64 / segments as f64;
+            let x = x0 + position;
+            let y = y0 + amplitude * (2.0 * std::f64::consts::PI * position / wavelength).sin();
+            let operator = if index == 0 { "m" } else { "l" };
+            path.push_str(&format!(
+                "{} {} {}\n",
+                fmt_number(x),
+                fmt_number(y),
+                operator
+            ));
+        }
+        self.content
+            .extend(format!("q\n0 0 0 RG\n{} w\n{}S\nQ\n", fmt_number(weight), path).as_bytes());
     }
 
     fn text_colour(&self, style: Option<&Style>) -> [u8; 3] {
@@ -1579,6 +1714,33 @@ fn standard_base_font(name: &str) -> &'static str {
         (_, false, true) => "Helvetica-Oblique",
         _ => "Helvetica",
     }
+}
+
+/// The decorations a run draws: the explicit `decorations` list when
+/// present, otherwise the single legacy `style.decoration` projection.
+fn effective_decorations(run: &GlyphRun) -> Vec<RunDecoration> {
+    if let Some(decorations) = &run.decorations {
+        if !decorations.is_empty() {
+            return decorations.clone();
+        }
+    }
+    run.style
+        .as_ref()
+        .and_then(|style| style.decoration)
+        .map(|kind| {
+            vec![RunDecoration {
+                kind: match kind {
+                    DecorationKind::Underline => RunDecorationKind::Underline,
+                    DecorationKind::Overline => RunDecorationKind::Overline,
+                    DecorationKind::SideLine => RunDecorationKind::SideLine,
+                    DecorationKind::EmphasisDot => RunDecorationKind::EmphasisDot,
+                    DecorationKind::Wavy => RunDecorationKind::Wavy,
+                },
+                side: None,
+                style: None,
+            }]
+        })
+        .unwrap_or_default()
 }
 
 fn text_matrix_frame(orientation: Orientation, direction: TextDirection) -> (f64, f64, f64, f64) {

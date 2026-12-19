@@ -60,6 +60,7 @@ fn text_op(text: &str, baseline_y: f64) -> Op {
             },
             size: Some(12.0),
             style: Some(Style::default()),
+            decorations: None,
         },
     }
 }

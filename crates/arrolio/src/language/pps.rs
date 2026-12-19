@@ -149,6 +149,7 @@ fn form_to_json(form: &Form) -> Result<Json> {
                     "baseline",
                     "size",
                     "style",
+                    "decorations",
                 ],
                 &form_to_json,
             )?;
@@ -460,6 +461,12 @@ fn glyph_run_fields(run: &GlyphRun) -> Result<Vec<(String, Value)>> {
     }
     if let Some(style) = &run.style {
         fields.push(("style".to_string(), style_value(style)?));
+    }
+    if let Some(decorations) = &run.decorations {
+        fields.push((
+            "decorations".to_string(),
+            syntax::json_to_value(&serde_json::to_value(decorations)?),
+        ));
     }
     Ok(fields)
 }

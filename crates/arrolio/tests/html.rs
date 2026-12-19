@@ -64,6 +64,7 @@ fn renders_fixed_layout_html_page() {
                 baseline: Point { x: 12.0, y: 34.0 },
                 size: Some(10.0),
                 style: None,
+                decorations: None,
             },
         },
     ]);
