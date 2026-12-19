@@ -21,6 +21,7 @@ pub mod fontmetrics;
 pub mod geometry;
 pub mod language;
 pub mod layoutspec;
+pub mod math_ml;
 pub mod pps;
 pub mod psm;
 pub mod registry;
