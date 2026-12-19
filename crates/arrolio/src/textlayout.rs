@@ -6,10 +6,13 @@ use crate::fontmetrics::GlyphMeasurer;
 use crate::psm::Orientation;
 
 mod bidi;
+pub mod cjk;
+pub mod kinsoku;
 pub mod knuth_plass;
 pub mod vertical;
 
 pub use bidi::RunDirection;
+pub use kinsoku::{line_end_prohibited, line_start_prohibited};
 
 /// Measures inline-axis advances for line breaking. Horizontal layout
 /// uses [`HorizontalMeasure`]; vertical layout supplies its own
@@ -36,9 +39,108 @@ pub(crate) trait InlineMeasure {
         fallback.width_of_run(text, first_font_size, run.character_spacing, 0.0)
     }
 
-    /// Width of `text` including the run's word spacing.
-    fn run_width(&self, measurer: &GlyphMeasurer, run: &ParagraphRun, text: &str) -> f64 {
+    /// Base inline advance of one character of `run` (independent of
+    /// character/word spacing and CJK adjustments), used to price
+    /// punctuation compression.
+    fn char_base_advance(
+        &self,
+        measurer: &GlyphMeasurer,
+        run: &ParagraphRun,
+        character: char,
+    ) -> f64 {
+        measurer.advance_width(character, run.font_size * run.font_size_scale)
+    }
+
+    /// Whether Han–Latin automatic spacing (中西文間隔) is applied.
+    fn text_autospace(&self) -> bool {
+        false
+    }
+
+    /// Applies CJK typographic adjustments to a character's base advance:
+    /// adjacent-mark punctuation compression (halving the advance of a
+    /// closing/full-stop mark followed by another full-width punctuation
+    /// mark) and, when enabled, the Han–Latin automatic spacing gap.
+    fn adjust_char_width(
+        &self,
+        run: &ParagraphRun,
+        character: char,
+        next: Option<char>,
+        base: f64,
+    ) -> f64 {
+        let mut width = base;
+        if let Some(next_char) = next {
+            if cjk::compresses_adjacent(character, next_char) {
+                width -= 0.5 * base;
+            }
+            if self.text_autospace() && cjk::autospace_between(character, next_char) {
+                width += cjk::AUTOSPACE_EM * run.font_size * run.font_size_scale;
+            }
+        }
+        width
+    }
+
+    /// Width of `text` including CJK typographic adjustments internal to
+    /// the slice and, for its last character, toward `next`.
+    fn measured_text_width(
+        &self,
+        measurer: &GlyphMeasurer,
+        run: &ParagraphRun,
+        text: &str,
+        next: Option<char>,
+    ) -> f64 {
         let base = self.text_width(measurer, run, text);
+        base + self.text_adjustments(measurer, run, text, next)
+    }
+
+    /// CJK typographic adjustments for `text`: adjacent-mark compression
+    /// and Han–Latin autospacing between characters inside the slice,
+    /// plus the pair between the last character and `next`.
+    fn text_adjustments(
+        &self,
+        measurer: &GlyphMeasurer,
+        run: &ParagraphRun,
+        text: &str,
+        next: Option<char>,
+    ) -> f64 {
+        let chars: Vec<char> = text.chars().collect();
+        let mut adjustment = 0.0;
+        let gap = cjk::AUTOSPACE_EM * run.font_size * run.font_size_scale;
+        for (index, &character) in chars.iter().enumerate() {
+            let following = if index + 1 < chars.len() {
+                Some(chars[index + 1])
+            } else {
+                next
+            };
+            let Some(next_char) = following else {
+                continue;
+            };
+            if cjk::compresses_adjacent(character, next_char) {
+                adjustment -= 0.5 * self.char_base_advance(measurer, run, character);
+            }
+            if self.text_autospace() && cjk::autospace_between(character, next_char) {
+                adjustment += gap;
+            }
+        }
+        adjustment
+    }
+
+    /// Width of `text` including the run's word spacing and CJK
+    /// typographic adjustments.
+    fn run_width(&self, measurer: &GlyphMeasurer, run: &ParagraphRun, text: &str) -> f64 {
+        self.measured_run_width(measurer, run, text, None)
+    }
+
+    /// Width of `text` including the run's word spacing, CJK typographic
+    /// adjustments internal to the text and the pair adjustment toward
+    /// the character `next` that follows it.
+    fn measured_run_width(
+        &self,
+        measurer: &GlyphMeasurer,
+        run: &ParagraphRun,
+        text: &str,
+        next: Option<char>,
+    ) -> f64 {
+        let base = self.measured_text_width(measurer, run, text, next);
         let words = text
             .chars()
             .filter(|character| *character == ' ' || *character == '\u{a0}')
@@ -48,7 +150,21 @@ pub(crate) trait InlineMeasure {
 }
 
 /// Default horizontal inline measurement.
-pub(crate) struct HorizontalMeasure;
+pub(crate) struct HorizontalMeasure {
+    text_autospace: bool,
+}
+
+impl HorizontalMeasure {
+    pub(crate) fn new(text_autospace: bool) -> Self {
+        Self { text_autospace }
+    }
+}
+
+impl Default for HorizontalMeasure {
+    fn default() -> Self {
+        Self::new(false)
+    }
+}
 
 impl InlineMeasure for HorizontalMeasure {
     fn text_width(&self, measurer: &GlyphMeasurer, run: &ParagraphRun, text: &str) -> f64 {
@@ -58,6 +174,10 @@ impl InlineMeasure for HorizontalMeasure {
             run.character_spacing,
             0.0,
         )
+    }
+
+    fn text_autospace(&self) -> bool {
+        self.text_autospace
     }
 }
 
@@ -210,12 +330,15 @@ fn measurer_for(run: &ParagraphRun, fallback: &GlyphMeasurer) -> GlyphMeasurer {
 }
 
 /// UAX #14 line-break opportunities in `text` as character offsets of the
-/// first character after each allowed break. Mandatory breaks (newline)
-/// and the end-of-text break are excluded: callers represent those
-/// explicitly.
+/// first character after each allowed break, filtered by kinsoku shori
+/// (no break before a line-start-prohibited character and none after a
+/// line-end-prohibited character; breaks are only removed, never added).
+/// Mandatory breaks (newline) and the end-of-text break are excluded:
+/// callers represent those explicitly.
 pub(crate) fn uax14_break_cuts(text: &str) -> Vec<usize> {
     let char_starts: Vec<usize> = text.char_indices().map(|(index, _)| index).collect();
     let char_count = char_starts.len();
+    let chars: Vec<char> = text.chars().collect();
     let mut cuts: Vec<usize> = Vec::new();
     for (byte_index, opportunity) in unicode_linebreak::linebreaks(text) {
         if opportunity != unicode_linebreak::BreakOpportunity::Allowed
@@ -228,6 +351,9 @@ pub(crate) fn uax14_break_cuts(text: &str) -> Vec<usize> {
         if cut == 0 || cut >= char_count {
             continue;
         }
+        if !kinsoku::break_allowed(&chars, cut) {
+            continue;
+        }
         if cuts.last().copied() != Some(cut) {
             cuts.push(cut);
         }
@@ -238,37 +364,120 @@ pub(crate) fn uax14_break_cuts(text: &str) -> Vec<usize> {
 /// All candidate break positions in the run sequence, following Unicode
 /// UAX #14 (CJK ideographs break between each other; kinsoku opening and
 /// closing punctuation stays attached) plus explicit forced breaks at
-/// newlines. Hyphenation is limited to the explicit break opportunities
-/// encoded in the text (U+00AD soft hyphen, hyphen/em-dash breaks from
-/// UAX #14); dictionary-driven hyphenation is not enabled by default.
+/// newlines. The candidates are further filtered by
+/// [`kinsoku::line_start_prohibited`] / [`kinsoku::line_end_prohibited`]
+/// (no break before a closing mark, none after an opening mark).
+/// Hyphenation is limited to the explicit break opportunities encoded in
+/// the text (U+00AD soft hyphen, hyphen/em-dash breaks from UAX #14);
+/// dictionary-driven hyphenation is not enabled by default.
 pub fn break_opportunities(
     runs: &[ParagraphRun],
     measurer: &GlyphMeasurer,
 ) -> Vec<BreakOpportunity> {
-    break_opportunities_with_measure(runs, measurer, &HorizontalMeasure)
+    break_opportunities_with_measure(runs, measurer, &HorizontalMeasure::default())
 }
 
-pub(crate) fn break_opportunities_with_measure(
+/// The character immediately after `(run_index, char_offset)` in the
+/// paragraph's run sequence (crossing into following runs).
+pub(crate) fn next_char_in_runs(
+    runs: &[ParagraphRun],
+    run_index: usize,
+    char_offset: usize,
+) -> Option<char> {
+    let mut current_run = run_index;
+    let mut offset = char_offset;
+    while current_run < runs.len() {
+        if let Some(run) = runs.get(current_run) {
+            if let Some(character) = run.text.chars().nth(offset) {
+                return Some(character);
+            }
+        }
+        current_run += 1;
+        offset = 0;
+    }
+    None
+}
+
+/// Flattened paragraph break scan: the break opportunities plus the
+/// per-character measurement needed to apply CJK typographic line-end
+/// rules (boundary pair adjustments and line-end punctuation
+/// compression).
+pub(crate) struct BreakScan {
+    pub(crate) opportunities: Vec<BreakOpportunity>,
+    pub(crate) cuts: Vec<usize>,
+    chars: Vec<char>,
+    widths: Vec<f64>,
+    base_widths: Vec<f64>,
+    width_before: Vec<f64>,
+}
+
+impl BreakScan {
+    /// Width of the line spanning character cuts `[start_cut, end_cut)`:
+    /// the cumulative prefix width minus the pair adjustment that
+    /// straddles the end boundary (it belongs to the next line) and the
+    /// line-end punctuation compression of the last character.
+    pub(crate) fn line_width(&self, start_cut: usize, end_cut: usize) -> f64 {
+        if end_cut <= start_cut {
+            return 0.0;
+        }
+        let raw = self.width_before[end_cut] - self.width_before[start_cut];
+        raw - self.boundary_pair_adjustment(end_cut) - self.line_end_compression(end_cut)
+    }
+
+    /// Pair adjustment (compression or autospace) attributed to the last
+    /// character of the line toward the first character after it. It is
+    /// included in the cumulative widths but does not belong to the
+    /// line that breaks before that character.
+    fn boundary_pair_adjustment(&self, cut: usize) -> f64 {
+        if cut == 0 || cut >= self.chars.len() || cut > self.widths.len() {
+            return 0.0;
+        }
+        self.widths[cut - 1] - self.base_widths[cut - 1]
+    }
+
+    fn line_end_compression(&self, cut: usize) -> f64 {
+        if cut == 0 || cut > self.chars.len() {
+            return 0.0;
+        }
+        let last = self.chars[cut - 1];
+        if cjk::is_line_end_compressible(last) {
+            0.5 * self.base_widths[cut - 1]
+        } else {
+            0.0
+        }
+    }
+}
+
+fn scan_breaks(
     runs: &[ParagraphRun],
     measurer: &GlyphMeasurer,
     measure: &dyn InlineMeasure,
-) -> Vec<BreakOpportunity> {
+) -> BreakScan {
     let first_font_size = runs.first().map(|run| run.font_size).unwrap_or(12.0);
     let mut text = String::new();
     let mut chars: Vec<char> = Vec::new();
     let mut owners: Vec<(usize, usize)> = Vec::new();
-    let mut widths: Vec<f64> = Vec::new();
     for (run_index, run) in runs.iter().enumerate() {
         for (char_offset, character) in run.text.chars().enumerate() {
             text.push(character);
             chars.push(character);
             owners.push((run_index, char_offset));
-            widths.push(if character == '\n' || character == '\u{200b}' {
-                0.0
-            } else {
-                measure.char_break_width(measurer, first_font_size, run, character)
-            });
         }
+    }
+    let mut widths: Vec<f64> = Vec::with_capacity(chars.len());
+    let mut base_widths: Vec<f64> = Vec::with_capacity(chars.len());
+    for (global_index, &character) in chars.iter().enumerate() {
+        let (run_index, _) = owners[global_index];
+        let run = &runs[run_index];
+        if character == '\n' || character == '\u{200b}' {
+            widths.push(0.0);
+            base_widths.push(0.0);
+            continue;
+        }
+        let base = measure.char_break_width(measurer, first_font_size, run, character);
+        let next = chars.get(global_index + 1).copied();
+        widths.push(measure.adjust_char_width(run, character, next, base));
+        base_widths.push(base);
     }
     // `width_before[i]` is the cumulative width of characters with global
     // index `< i`. Newlines and zero width spaces contribute no width,
@@ -315,20 +524,54 @@ pub(crate) fn break_opportunities_with_measure(
     pending.sort_by_key(|(position, priority, _)| (*position, *priority));
 
     let mut opportunities = Vec::with_capacity(pending.len() + 2);
+    let mut cuts = Vec::with_capacity(pending.len() + 2);
     opportunities.push(BreakOpportunity {
         run_index: 0,
         char_offset: 0,
         width_before: 0.0,
         kind: BreakKind::Start,
     });
-    opportunities.extend(pending.into_iter().map(|(_, _, opportunity)| opportunity));
+    cuts.push(0);
+    for (position, _, opportunity) in pending {
+        opportunities.push(opportunity);
+        cuts.push(position);
+    }
     opportunities.push(BreakOpportunity {
         run_index: runs.len(),
         char_offset: 0,
         width_before: cumulative,
         kind: BreakKind::End,
     });
-    opportunities
+    cuts.push(chars.len());
+    BreakScan {
+        opportunities,
+        cuts,
+        chars,
+        widths,
+        base_widths,
+        width_before,
+    }
+}
+
+pub(crate) fn break_opportunities_with_measure(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    measure: &dyn InlineMeasure,
+) -> Vec<BreakOpportunity> {
+    scan_breaks(runs, measurer, measure).opportunities
+}
+
+fn line_width_for(scan: &BreakScan, start_index: usize, end_index: usize) -> f64 {
+    if start_index >= end_index {
+        return 0.0;
+    }
+    let start_cut = scan.cuts.get(start_index).copied().unwrap_or(0);
+    let end_cut = scan
+        .cuts
+        .get(end_index)
+        .copied()
+        .unwrap_or(scan.chars.len());
+    scan.line_width(start_cut, end_cut)
 }
 
 /// First-fit greedy line layout (linear time, FOP's default).
@@ -350,7 +593,14 @@ pub fn greedy_layout_with_direction(
     align: Alignment,
     direction: Option<RunDirection>,
 ) -> Vec<Line> {
-    greedy_layout_with_measure(runs, measurer, width, align, direction, &HorizontalMeasure)
+    greedy_layout_with_measure(
+        runs,
+        measurer,
+        width,
+        align,
+        direction,
+        &HorizontalMeasure::default(),
+    )
 }
 
 pub(crate) fn greedy_layout_with_measure(
@@ -361,18 +611,19 @@ pub(crate) fn greedy_layout_with_measure(
     direction: Option<RunDirection>,
     measure: &dyn InlineMeasure,
 ) -> Vec<Line> {
-    let mut opportunities = break_opportunities_with_measure(runs, measurer, measure);
-    if opportunities.len() <= 1 {
+    let mut scan = scan_breaks(runs, measurer, measure);
+    if scan.opportunities.len() <= 1 {
         return Vec::new();
     }
     let mut lines = Vec::new();
     let mut line_start = 0usize;
     let mut index = 1usize;
-    while index < opportunities.len() {
-        if opportunities[index].kind == BreakKind::Forced {
+    while index < scan.opportunities.len() {
+        if scan.opportunities[index].kind == BreakKind::Forced {
+            let width_used = line_width_for(&scan, line_start, index);
             emit_line(
                 &mut lines,
-                &opportunities,
+                &scan.opportunities,
                 line_start,
                 index,
                 runs,
@@ -381,9 +632,11 @@ pub(crate) fn greedy_layout_with_measure(
                 align,
                 true,
                 measure,
+                width_used,
             );
-            let forced = opportunities[index].clone();
-            opportunities.insert(
+            let forced = scan.opportunities[index].clone();
+            let forced_cut = scan.cuts[index];
+            scan.opportunities.insert(
                 index + 1,
                 BreakOpportunity {
                     run_index: forced.run_index,
@@ -392,16 +645,17 @@ pub(crate) fn greedy_layout_with_measure(
                     kind: BreakKind::Start,
                 },
             );
+            scan.cuts.insert(index + 1, forced_cut + 1);
             line_start = index + 1;
             index += 2;
             continue;
         }
-        let overflow =
-            opportunities[index].width_before - opportunities[line_start].width_before > width;
+        let overflow = line_width_for(&scan, line_start, index) > width;
         if overflow && index - line_start > 1 {
+            let width_used = line_width_for(&scan, line_start, index - 1);
             emit_line(
                 &mut lines,
-                &opportunities,
+                &scan.opportunities,
                 line_start,
                 index - 1,
                 runs,
@@ -410,30 +664,34 @@ pub(crate) fn greedy_layout_with_measure(
                 align,
                 false,
                 measure,
+                width_used,
             );
             line_start = index - 1;
         }
         index += 1;
     }
-    if line_start < opportunities.len() - 1 {
-        let last = opportunities.last().unwrap();
+    if line_start < scan.opportunities.len() - 1 {
+        let last = scan.opportunities.last().unwrap();
         let previous_width = if line_start > 0 {
-            opportunities[line_start - 1].width_before
+            scan.opportunities[line_start - 1].width_before
         } else {
             0.0
         };
         if last.width_before > previous_width || lines.is_empty() {
+            let end_index = scan.opportunities.len() - 1;
+            let width_used = line_width_for(&scan, line_start, end_index);
             emit_line(
                 &mut lines,
-                &opportunities,
+                &scan.opportunities,
                 line_start,
-                opportunities.len() - 1,
+                end_index,
                 runs,
                 measurer,
                 width,
                 align,
                 true,
                 measure,
+                width_used,
             );
         }
     }
@@ -452,6 +710,7 @@ fn emit_line(
     align: Alignment,
     ends_paragraph: bool,
     measure: &dyn InlineMeasure,
+    width_used: f64,
 ) {
     let placed = build_placed_runs(
         opportunities,
@@ -461,8 +720,6 @@ fn emit_line(
         measurer,
         measure,
     );
-    let width_used =
-        opportunities[end_index].width_before - opportunities[start_index].width_before;
     lines.push(Line {
         placed_runs: placed,
         width: width_used,
@@ -519,8 +776,16 @@ fn build_placed_runs(
         let mut sub_run = run.clone();
         sub_run.text = slice;
         let run_measurer = measurer_for(run, measurer);
-        let widths = chunk_widths(&sub_run, &run_measurer, measure);
-        let run_width = measure.run_width(&run_measurer, &sub_run, &sub_run.text);
+        // The last run of the line hands no measurement context to the
+        // next line; an intermediate run measures its trailing pair
+        // against the first character of the following run.
+        let next = if run_index == end_run {
+            None
+        } else {
+            next_char_in_runs(runs, run_index, e_off)
+        };
+        let widths = chunk_widths_with_next(&sub_run, &run_measurer, measure, next);
+        let run_width = measure.measured_run_width(&run_measurer, &sub_run, &sub_run.text, next);
         placed.push(PlacedRun {
             run: sub_run,
             x_offset,
@@ -535,6 +800,15 @@ pub(crate) fn chunk_widths(
     run: &ParagraphRun,
     measurer: &GlyphMeasurer,
     measure: &dyn InlineMeasure,
+) -> Vec<f64> {
+    chunk_widths_with_next(run, measurer, measure, None)
+}
+
+fn chunk_widths_with_next(
+    run: &ParagraphRun,
+    measurer: &GlyphMeasurer,
+    measure: &dyn InlineMeasure,
+    next: Option<char>,
 ) -> Vec<f64> {
     let mut chunks: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -551,6 +825,17 @@ pub(crate) fn chunk_widths(
     }
     chunks
         .iter()
-        .map(|chunk| measure.text_width(measurer, run, chunk))
+        .enumerate()
+        .map(|(index, chunk)| {
+            let following = chunks
+                .get(index + 1)
+                .and_then(|following| following.chars().next())
+                .or(if index + 1 == chunks.len() {
+                    next
+                } else {
+                    None
+                });
+            measure.measured_text_width(measurer, run, chunk, following)
+        })
         .collect()
 }

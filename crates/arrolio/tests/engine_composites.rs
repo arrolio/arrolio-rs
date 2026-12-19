@@ -49,6 +49,7 @@ fn style() -> TextStyle {
         writing_mode: WritingMode::LrTb,
         text_orientation: Default::default(),
         combine_upright: None,
+        text_autospace: false,
     }
 }
 

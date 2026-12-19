@@ -46,6 +46,7 @@ pub mod language;
 pub mod layout_spec;
 pub mod layoutspec;
 pub mod math_ml;
+pub mod numerals;
 pub mod pps;
 pub mod psm;
 pub mod registry;
@@ -77,6 +78,7 @@ pub use error::{ModelError, Result};
 pub use fontmetrics::GlyphMeasurer;
 pub use geometry::{length_to_pt, page_size_pt, PageGeometry};
 pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
+pub use numerals::chinese_numeral;
 pub use pps::{lower_psm, lower_psm_with_diagnostics, PagePresentation};
 pub use psm::{validate_psm, LayoutDocument};
 pub use registry::{

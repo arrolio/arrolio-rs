@@ -301,6 +301,9 @@
         "text_combine_upright": {
           "$ref": "#/$defs/text_combine_upright"
         },
+        "text_autospace": {
+          "type": "boolean"
+        },
         "indent": {
           "oneOf": [
             {

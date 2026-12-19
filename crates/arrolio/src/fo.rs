@@ -309,6 +309,7 @@ struct FoStyle {
     writing_mode: Option<WritingMode>,
     text_orientation: Option<TextOrientation>,
     text_combine_upright: Option<TextCombineUpright>,
+    text_autospace: Option<bool>,
     indent: Option<f64>,
     text_transform: Option<String>,
     vertical_align: Option<String>,
@@ -353,6 +354,7 @@ impl FoStyle {
             style.text_orientation = orientation;
         }
         style.combine_upright = self.text_combine_upright;
+        style.text_autospace = self.text_autospace.unwrap_or(false);
         style.margin_top = self
             .space_before
             .resolved()
@@ -432,6 +434,7 @@ impl FoStyle {
         style.writing_mode = self.writing_mode;
         style.text_orientation = self.text_orientation;
         style.text_combine_upright = self.text_combine_upright;
+        style.text_autospace = self.text_autospace;
         if let Some(indent) = self.indent {
             style.indent = Some(Indent::Length(length_value(indent)));
         }
@@ -2700,6 +2703,13 @@ impl Context {
                     }
                 }
             }
+            "text-autospace" => match raw.trim().to_ascii_lowercase().as_str() {
+                "normal" | "auto" | "ideograph-alpha" | "ideograph-numeric" => {
+                    style.text_autospace = Some(true)
+                }
+                "none" | "no-autospace" => style.text_autospace = Some(false),
+                _ => self.bad_value(element, key, raw),
+            },
             "vertical-align" => self.apply_vertical_align(element, style, key, raw),
             "alignment-baseline" => self.apply_alignment_baseline(element, style, raw),
             "baseline-shift" => match raw.trim() {
