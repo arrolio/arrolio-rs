@@ -1,7 +1,11 @@
-//! Lexer, recursive-descent parser and canonical printer for the shared
-//! Arrolio model language.
+//! The shared Arrolio model language: PARG grammar, tree decoder and
+//! canonical printer.
 //!
-//! Grammar (EBNF):
+//! Parsing runs through the sealed PARG artifact compiled from
+//! `grammars/arrolio-model.parg` (`parsanol::PargArtifact`): the grammar
+//! defines the syntax, this module decodes the frozen parse tree into the
+//! `Value`/`Form`/`Document` AST the model layers consume, and prints the
+//! canonical text projection. Grammar (EBNF):
 //!
 //! ```text
 //! document  = dialect, string, "{", fields, "}" ;
@@ -24,9 +28,20 @@
 //! Bare words and quoted strings both project to JSON strings in the model;
 //! the bare word form is the canonical spelling for enum-like values.
 
+use std::sync::OnceLock;
+
+use parsanol::{PargArtifact, PargError};
 use serde_json::Number;
+use serde_json::Value as Json;
 
 use crate::error::{ModelError, Result};
+
+const MODEL_GRAMMAR_ARTIFACT: &str =
+    include_str!("../../../../grammars/artifacts/arrolio-model.json");
+
+const VALUE_CAPTURES: [&str; 9] = [
+    "str", "num", "bool", "null", "word", "list", "map", "call", "form",
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -62,491 +77,288 @@ pub(crate) fn language_error(message: impl Into<String>) -> ModelError {
     }
 }
 
-fn syntax_error(line: usize, column: usize, message: impl Into<String>) -> ModelError {
-    ModelError::Language {
-        line,
-        column,
-        message: message.into(),
-    }
+fn artifact() -> &'static PargArtifact {
+    static ARTIFACT: OnceLock<PargArtifact> = OnceLock::new();
+    ARTIFACT.get_or_init(|| {
+        PargArtifact::from_json(MODEL_GRAMMAR_ARTIFACT)
+            .expect("embedded arrolio-model PARG artifact is valid")
+    })
 }
 
-#[derive(Debug, Clone, PartialEq)]
-enum Token {
-    Ident(String),
-    Str(String),
-    Num(Number),
-    LBrace,
-    RBrace,
-    LBracket,
-    RBracket,
-    LParen,
-    RParen,
-    Colon,
-    Comma,
+/// Parses a model-language document through the PARG artifact.
+pub(crate) fn parse_document(input: &str) -> Result<Document> {
+    let shape = artifact().parse_shape("main", input).map_err(parg_error)?;
+    decode_document(&shape)
 }
 
-type Spanned = (Token, usize, usize);
-
-struct Lexer {
-    chars: Vec<char>,
-    pos: usize,
-    line: usize,
-    column: usize,
-}
-
-impl Lexer {
-    fn new(input: &str) -> Self {
-        Self {
-            chars: input.chars().collect(),
-            pos: 0,
+fn parg_error(error: PargError) -> ModelError {
+    match error {
+        PargError::ParseWire {
+            line,
+            column,
+            message,
+            ..
+        } => ModelError::Language {
+            line,
+            column,
+            message,
+        },
+        other => ModelError::Language {
             line: 1,
             column: 1,
+            message: other.to_string(),
+        },
+    }
+}
+
+fn malformed(what: &str) -> ModelError {
+    language_error(format!("malformed parse tree: {what}"))
+}
+
+/// The text, line and column of an input-span capture.
+fn slice_of(node: &Json) -> Option<(&str, usize, usize)> {
+    let object = node.as_object()?;
+    let value = object.get("value")?.as_str()?;
+    let line = object.get("line")?.as_u64()? as usize;
+    let column = object.get("column")?.as_u64()? as usize;
+    Some((value, line, column))
+}
+
+/// All captures named `name` in a parse-tree node.
+///
+/// The parsanol tree flattens a single capture into an object and
+/// repeated captures into an array of capture objects, so one lookup
+/// handles both shapes.
+fn named<'a>(node: &'a Json, name: &str) -> Vec<&'a Json> {
+    match node {
+        Json::Array(items) => items.iter().flat_map(|item| named(item, name)).collect(),
+        Json::Object(map) => map.get(name).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn one<'a>(node: &'a Json, name: &str) -> Result<&'a Json> {
+    let mut captures = named(node, name);
+    match captures.len() {
+        1 => Ok(captures.remove(0)),
+        _ => Err(malformed(name)),
+    }
+}
+
+fn decode_document(shape: &Json) -> Result<Document> {
+    let document = one(shape, "document")?;
+    let (dialect_text, _, _) =
+        slice_of(one(document, "dialect")?).ok_or_else(|| malformed("dialect"))?;
+    let version = decode_string(one(document, "version")?)?;
+    let fields = decode_fields(one(document, "fields")?)?;
+    Ok(Document {
+        dialect: dialect_text.to_string(),
+        version,
+        fields,
+    })
+}
+
+fn decode_fields(node: &Json) -> Result<Vec<(String, Value)>> {
+    if slice_of(node).is_some() {
+        // Empty braces flatten to the raw "{}" span: no captures.
+        return Ok(Vec::new());
+    }
+    let mut fields = Vec::new();
+    for body in named(node, "field") {
+        fields.push(decode_field(body)?);
+    }
+    Ok(fields)
+}
+
+fn decode_field(body: &Json) -> Result<(String, Value)> {
+    let key_node = body.get("key").ok_or_else(|| malformed("field key"))?;
+    let key = decode_token(key_node)?;
+    let value = decode_value(body)?;
+    Ok((key, value))
+}
+
+fn decode_value(node: &Json) -> Result<Value> {
+    let object = node.as_object().ok_or_else(|| malformed("value"))?;
+    for capture in VALUE_CAPTURES {
+        if let Some(inner) = object.get(capture) {
+            return decode_capture(capture, inner);
         }
     }
+    Err(malformed("value"))
+}
 
-    fn peek(&self) -> Option<char> {
-        self.chars.get(self.pos).copied()
-    }
-
-    fn peek_at(&self, offset: usize) -> Option<char> {
-        self.chars.get(self.pos + offset).copied()
-    }
-
-    fn advance(&mut self) -> Option<char> {
-        let ch = self.chars.get(self.pos).copied()?;
-        self.pos += 1;
-        if ch == '\n' {
-            self.line += 1;
-            self.column = 1;
-        } else {
-            self.column += 1;
-        }
-        Some(ch)
-    }
-
-    fn skip_trivia(&mut self) {
-        loop {
-            match self.peek() {
-                Some(ch) if ch.is_whitespace() => {
-                    self.advance();
-                }
-                Some('#') => {
-                    while let Some(ch) = self.peek() {
-                        if ch == '\n' {
-                            break;
-                        }
-                        self.advance();
-                    }
-                }
-                Some('/') if self.peek_at(1) == Some('/') => {
-                    while let Some(ch) = self.peek() {
-                        if ch == '\n' {
-                            break;
-                        }
-                        self.advance();
-                    }
-                }
-                _ => break,
+fn decode_capture(capture: &str, node: &Json) -> Result<Value> {
+    match capture {
+        "str" => Ok(Value::Str(decode_string(node)?)),
+        "num" => decode_number(node).map(Value::Num),
+        "bool" => {
+            let (text, _, _) = slice_of(node).ok_or_else(|| malformed("bool"))?;
+            match text {
+                "true" => Ok(Value::Bool(true)),
+                "false" => Ok(Value::Bool(false)),
+                _ => Err(malformed("bool")),
             }
         }
+        "null" => Ok(Value::Null),
+        "word" => Ok(Value::Word(decode_slice_text(node)?)),
+        "list" => decode_list(node),
+        "map" => Ok(Value::Map(decode_fields(node)?)),
+        "call" => decode_call(node),
+        "form" => decode_form(node),
+        other => Err(malformed(other)),
     }
+}
 
-    fn next_token(&mut self) -> Result<Option<Spanned>> {
-        self.skip_trivia();
-        let Some(ch) = self.peek() else {
-            return Ok(None);
+fn decode_slice_text(node: &Json) -> Result<String> {
+    let (text, _, _) = slice_of(node).ok_or_else(|| malformed("slice"))?;
+    Ok(text.to_string())
+}
+
+fn decode_token(node: &Json) -> Result<String> {
+    let (text, line, column) = slice_of(node).ok_or_else(|| malformed("token"))?;
+    if text.starts_with('"') {
+        unescape_string(text, line, column)
+    } else {
+        Ok(text.to_string())
+    }
+}
+
+fn decode_string(node: &Json) -> Result<String> {
+    let (text, line, column) = slice_of(node).ok_or_else(|| malformed("string"))?;
+    unescape_string(text, line, column)
+}
+
+fn unescape_string(raw: &str, line: usize, column: usize) -> Result<String> {
+    let error = |message: String| ModelError::Language {
+        line,
+        column,
+        message,
+    };
+    let mut chars = raw.chars().peekable();
+    if chars.next() != Some('"') {
+        return Err(error("unterminated string".to_string()));
+    }
+    let mut out = String::new();
+    loop {
+        let Some(ch) = chars.next() else {
+            return Err(error("unterminated string".to_string()));
         };
-        let (line, column) = (self.line, self.column);
-        let token = match ch {
-            '{' => {
-                self.advance();
-                Token::LBrace
-            }
-            '}' => {
-                self.advance();
-                Token::RBrace
-            }
-            '[' => {
-                self.advance();
-                Token::LBracket
-            }
-            ']' => {
-                self.advance();
-                Token::RBracket
-            }
-            '(' => {
-                self.advance();
-                Token::LParen
-            }
-            ')' => {
-                self.advance();
-                Token::RParen
-            }
-            ':' => {
-                self.advance();
-                Token::Colon
-            }
-            ',' => {
-                self.advance();
-                Token::Comma
-            }
-            '"' => Token::Str(self.lex_string(line, column)?),
-            c if c.is_ascii_digit()
-                || (c == '-' && self.peek_at(1).is_some_and(|d| d.is_ascii_digit())) =>
-            {
-                Token::Num(self.lex_number(line, column)?)
-            }
-            c if c.is_ascii_alphabetic() || c == '_' => Token::Ident(self.lex_ident()),
-            other => {
-                return Err(syntax_error(
-                    line,
-                    column,
-                    format!("unexpected character {other:?}"),
-                ))
-            }
-        };
-        Ok(Some((token, line, column)))
-    }
-
-    fn lex_ident(&mut self) -> String {
-        let mut out = String::new();
-        while let Some(ch) = self.peek() {
-            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' || ch == '-' {
-                out.push(ch);
-                self.advance();
-            } else {
-                break;
-            }
-        }
-        out
-    }
-
-    fn lex_number(&mut self, line: usize, column: usize) -> Result<Number> {
-        let start = self.pos;
-        if self.peek() == Some('-') {
-            self.advance();
-        }
-        while matches!(self.peek(), Some(ch) if ch.is_ascii_digit()) {
-            self.advance();
-        }
-        let mut is_float = false;
-        if self.peek() == Some('.') {
-            is_float = true;
-            self.advance();
-            if !matches!(self.peek(), Some(ch) if ch.is_ascii_digit()) {
-                return Err(syntax_error(
-                    line,
-                    column,
-                    "expected digit after decimal point",
-                ));
-            }
-            while matches!(self.peek(), Some(ch) if ch.is_ascii_digit()) {
-                self.advance();
-            }
-        }
-        if matches!(self.peek(), Some('e' | 'E')) {
-            is_float = true;
-            self.advance();
-            if matches!(self.peek(), Some('+' | '-')) {
-                self.advance();
-            }
-            if !matches!(self.peek(), Some(ch) if ch.is_ascii_digit()) {
-                return Err(syntax_error(line, column, "expected exponent digits"));
-            }
-            while matches!(self.peek(), Some(ch) if ch.is_ascii_digit()) {
-                self.advance();
-            }
-        }
-        let text: String = self.chars[start..self.pos].iter().collect();
-        if is_float {
-            let value: f64 = text
-                .parse()
-                .map_err(|_| syntax_error(line, column, format!("invalid number `{text}`")))?;
-            Number::from_f64(value)
-                .ok_or_else(|| syntax_error(line, column, format!("non-finite number `{text}`")))
-        } else if let Ok(value) = text.parse::<i64>() {
-            Ok(Number::from(value))
-        } else if let Ok(value) = text.parse::<u64>() {
-            Ok(Number::from(value))
-        } else {
-            Err(syntax_error(
-                line,
-                column,
-                format!("invalid number `{text}`"),
-            ))
-        }
-    }
-
-    fn lex_string(&mut self, line: usize, column: usize) -> Result<String> {
-        self.advance();
-        let mut out = String::new();
-        loop {
-            let Some(ch) = self.advance() else {
-                return Err(syntax_error(line, column, "unterminated string"));
-            };
-            match ch {
-                '"' => return Ok(out),
-                '\\' => {
-                    let Some(escaped) = self.advance() else {
-                        return Err(syntax_error(line, column, "unterminated escape"));
-                    };
-                    match escaped {
-                        '"' => out.push('"'),
-                        '\\' => out.push('\\'),
-                        '/' => out.push('/'),
-                        'b' => out.push('\u{0008}'),
-                        'f' => out.push('\u{000C}'),
-                        'n' => out.push('\n'),
-                        'r' => out.push('\r'),
-                        't' => out.push('\t'),
-                        'u' => {
-                            let code = self.lex_hex4(line, column)?;
-                            let scalar = if (0xD800..=0xDBFF).contains(&code) {
-                                if self.peek() == Some('\\') && self.peek_at(1) == Some('u') {
-                                    self.advance();
-                                    self.advance();
-                                    let low = self.lex_hex4(line, column)?;
-                                    if (0xDC00..=0xDFFF).contains(&low) {
-                                        0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
-                                    } else {
-                                        return Err(syntax_error(
-                                            line,
-                                            column,
-                                            "invalid low surrogate",
-                                        ));
-                                    }
+        match ch {
+            '"' => return Ok(out),
+            '\\' => {
+                let Some(escaped) = chars.next() else {
+                    return Err(error("unterminated escape".to_string()));
+                };
+                match escaped {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'b' => out.push('\u{0008}'),
+                    'f' => out.push('\u{000C}'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'u' => {
+                        let code = read_hex4(&mut chars, line, column)?;
+                        let scalar = if (0xD800..=0xDBFF).contains(&code) {
+                            if chars.next() == Some('\\') && chars.next() == Some('u') {
+                                let low = read_hex4(&mut chars, line, column)?;
+                                if (0xDC00..=0xDFFF).contains(&low) {
+                                    0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
                                 } else {
-                                    return Err(syntax_error(
-                                        line,
-                                        column,
-                                        "unpaired high surrogate",
-                                    ));
+                                    return Err(error("invalid low surrogate".to_string()));
                                 }
                             } else {
-                                code
-                            };
-                            let character = char::from_u32(scalar).ok_or_else(|| {
-                                syntax_error(line, column, "invalid unicode escape")
-                            })?;
-                            out.push(character);
-                        }
-                        other => {
-                            return Err(syntax_error(
-                                line,
-                                column,
-                                format!("unknown escape `\\{other}`"),
-                            ))
-                        }
+                                return Err(error("unpaired high surrogate".to_string()));
+                            }
+                        } else {
+                            code
+                        };
+                        let character = char::from_u32(scalar)
+                            .ok_or_else(|| error("invalid unicode escape".to_string()))?;
+                        out.push(character);
                     }
+                    other => return Err(error(format!("unknown escape `\\{other}`"))),
                 }
-                c if (c as u32) < 0x20 => {
-                    return Err(syntax_error(line, column, "control character in string"))
-                }
-                other => out.push(other),
             }
+            c if (c as u32) < 0x20 => return Err(error("control character in string".to_string())),
+            other => out.push(other),
         }
-    }
-
-    fn lex_hex4(&mut self, line: usize, column: usize) -> Result<u32> {
-        let mut value = 0u32;
-        for _ in 0..4 {
-            let Some(ch) = self.advance() else {
-                return Err(syntax_error(line, column, "incomplete unicode escape"));
-            };
-            let digit = ch
-                .to_digit(16)
-                .ok_or_else(|| syntax_error(line, column, "invalid hex digit in unicode escape"))?;
-            value = value * 16 + digit;
-        }
-        Ok(value)
     }
 }
 
-fn tokenize(input: &str) -> Result<Vec<Spanned>> {
-    let mut lexer = Lexer::new(input);
-    let mut tokens = Vec::new();
-    while let Some(token) = lexer.next_token()? {
-        tokens.push(token);
-    }
-    Ok(tokens)
-}
-
-struct Parser {
-    tokens: Vec<Spanned>,
-    pos: usize,
-}
-
-impl Parser {
-    fn peek(&self) -> Option<&Token> {
-        self.tokens.get(self.pos).map(|(token, _, _)| token)
-    }
-
-    fn here(&self) -> (usize, usize) {
-        match self.tokens.get(self.pos) {
-            Some((_, line, column)) => (*line, *column),
-            None => self
-                .tokens
-                .last()
-                .map(|(_, line, column)| (*line, *column))
-                .unwrap_or((1, 1)),
-        }
-    }
-
-    fn next(&mut self) -> Option<Token> {
-        let token = self.tokens.get(self.pos).map(|(token, _, _)| token.clone());
-        if token.is_some() {
-            self.pos += 1;
-        }
-        token
-    }
-
-    fn parse_document(&mut self) -> Result<Document> {
-        let (line, column) = self.here();
-        let dialect = match self.next() {
-            Some(Token::Ident(word)) => word,
-            _ => return Err(syntax_error(line, column, "expected dialect (psm or pps)")),
+fn read_hex4(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    line: usize,
+    column: usize,
+) -> Result<u32> {
+    let error = |message: String| ModelError::Language {
+        line,
+        column,
+        message,
+    };
+    let mut value = 0u32;
+    for _ in 0..4 {
+        let Some(ch) = chars.next() else {
+            return Err(error("incomplete unicode escape".to_string()));
         };
-        let (line, column) = self.here();
-        let version = match self.next() {
-            Some(Token::Str(word)) => word,
-            _ => return Err(syntax_error(line, column, "expected quoted schema version")),
-        };
-        let (line, column) = self.here();
-        if self.next() != Some(Token::LBrace) {
-            return Err(syntax_error(line, column, "expected `{`"));
-        }
-        let fields = self.parse_fields()?;
-        if let Some((_, line, column)) = self.tokens.get(self.pos) {
-            return Err(syntax_error(
-                *line,
-                *column,
-                "unexpected trailing tokens after document",
-            ));
-        }
-        Ok(Document {
-            dialect,
-            version,
-            fields,
-        })
+        let digit = ch
+            .to_digit(16)
+            .ok_or_else(|| error("invalid hex digit in unicode escape".to_string()))?;
+        value = value * 16 + digit;
     }
+    Ok(value)
+}
 
-    fn parse_fields(&mut self) -> Result<Vec<(String, Value)>> {
-        let mut fields = Vec::new();
-        loop {
-            if matches!(self.peek(), Some(Token::RBrace)) {
-                self.next();
-                break;
-            }
-            if self.peek().is_none() {
-                let (line, column) = self.here();
-                return Err(syntax_error(
-                    line,
-                    column,
-                    "unterminated block, expected `}`",
-                ));
-            }
-            let (line, column) = self.here();
-            let key = match self.next() {
-                Some(Token::Ident(word)) => word,
-                Some(Token::Str(word)) => word,
-                _ => return Err(syntax_error(line, column, "expected field name")),
-            };
-            let (line, column) = self.here();
-            if self.next() != Some(Token::Colon) {
-                return Err(syntax_error(
-                    line,
-                    column,
-                    format!("expected `:` after `{key}`"),
-                ));
-            }
-            let value = self.parse_value()?;
-            fields.push((key, value));
-            if matches!(self.peek(), Some(Token::Comma)) {
-                self.next();
-            }
-        }
-        Ok(fields)
-    }
-
-    fn parse_value(&mut self) -> Result<Value> {
-        let (line, column) = self.here();
-        match self.next() {
-            None => Err(syntax_error(line, column, "expected a value")),
-            Some(Token::Str(text)) => Ok(Value::Str(text)),
-            Some(Token::Num(number)) => Ok(Value::Num(number)),
-            Some(Token::LBracket) => self.parse_list(),
-            Some(Token::LBrace) => Ok(Value::Map(self.parse_fields()?)),
-            Some(Token::Ident(word)) => self.parse_ident_value(word),
-            Some(_) => Err(syntax_error(line, column, "expected a value")),
-        }
-    }
-
-    fn parse_list(&mut self) -> Result<Value> {
-        let mut items = Vec::new();
-        loop {
-            if matches!(self.peek(), Some(Token::RBracket)) {
-                self.next();
-                break;
-            }
-            if self.peek().is_none() {
-                let (line, column) = self.here();
-                return Err(syntax_error(
-                    line,
-                    column,
-                    "unterminated list, expected `]`",
-                ));
-            }
-            items.push(self.parse_value()?);
-            if matches!(self.peek(), Some(Token::Comma)) {
-                self.next();
-            }
-        }
-        Ok(Value::List(items))
-    }
-
-    fn parse_ident_value(&mut self, word: String) -> Result<Value> {
-        match word.as_str() {
-            "true" => return Ok(Value::Bool(true)),
-            "false" => return Ok(Value::Bool(false)),
-            "null" => return Ok(Value::Null),
-            _ => {}
-        }
-        if matches!(self.peek(), Some(Token::LParen)) {
-            self.next();
-            let mut args = Vec::new();
-            loop {
-                if matches!(self.peek(), Some(Token::RParen)) {
-                    self.next();
-                    break;
-                }
-                if self.peek().is_none() {
-                    let (line, column) = self.here();
-                    return Err(syntax_error(
-                        line,
-                        column,
-                        "unterminated call, expected `)`",
-                    ));
-                }
-                args.push(self.parse_value()?);
-                if matches!(self.peek(), Some(Token::Comma)) {
-                    self.next();
-                }
-            }
-            return Ok(Value::Call(word, args));
-        }
-        if matches!(self.peek(), Some(Token::LBrace)) {
-            self.next();
-            let fields = self.parse_fields()?;
-            return Ok(Value::Form(Form { name: word, fields }));
-        }
-        Ok(Value::Word(word))
+fn decode_number(node: &Json) -> Result<Number> {
+    let (text, line, column) = slice_of(node).ok_or_else(|| malformed("number"))?;
+    let error = |message: String| ModelError::Language {
+        line,
+        column,
+        message,
+    };
+    let is_float = text.contains('.') || text.contains('e') || text.contains('E');
+    if is_float {
+        let value: f64 = text
+            .parse()
+            .map_err(|_| error(format!("invalid number `{text}`")))?;
+        Number::from_f64(value).ok_or_else(|| error(format!("non-finite number `{text}`")))
+    } else if let Ok(value) = text.parse::<i64>() {
+        Ok(Number::from(value))
+    } else if let Ok(value) = text.parse::<u64>() {
+        Ok(Number::from(value))
+    } else {
+        Err(error(format!("invalid number `{text}`")))
     }
 }
 
-pub(crate) fn parse_document(input: &str) -> Result<Document> {
-    let tokens = tokenize(input)?;
-    let mut parser = Parser { tokens, pos: 0 };
-    parser.parse_document()
+fn decode_list(node: &Json) -> Result<Value> {
+    if slice_of(node).is_some() {
+        return Ok(Value::List(Vec::new()));
+    }
+    let mut items = Vec::new();
+    for item in named(node, "item") {
+        items.push(decode_value(item)?);
+    }
+    Ok(Value::List(items))
+}
+
+fn decode_call(node: &Json) -> Result<Value> {
+    let name = decode_slice_text(one(node, "name")?)?;
+    let mut args = Vec::new();
+    for arg in named(node, "arg") {
+        args.push(decode_value(arg)?);
+    }
+    Ok(Value::Call(name, args))
+}
+
+fn decode_form(node: &Json) -> Result<Value> {
+    let name = decode_slice_text(one(node, "name")?)?;
+    let mut fields = Vec::new();
+    for body in named(node, "field") {
+        fields.push(decode_field(body)?);
+    }
+    Ok(Value::Form(Form { name, fields }))
 }
 
 pub(crate) fn print_document(document: &Document) -> String {

@@ -1,0 +1,122 @@
+# Arrolio model language — the shared human-readable syntax of the Paged
+# Stream Model (PSM) and the Page Presentation Stream (PPS).
+#
+# The grammar is the single definition of the syntax (PARG, edition 2);
+# the Rust crate embeds the frozen artifact (artifacts/arrolio-model.json)
+# and parses through `parsanol::PargArtifact`, so the text projection is
+# parsed by the same sealed-engine contract as every other Arrolio
+# language. The canonical printer lives in `crates/arrolio/src/language`
+# and round-trips losslessly through this grammar.
+#
+# Form (`docs/language.md`):
+#
+#   document  = dialect, string, "{", fields, "}" ;
+#   dialect   = ident ("psm" | "pps") ;
+#   fields    = { (ident | string), ":", value, [ "," ] } ;
+#   value     = string | number | "true" | "false" | "null" | word
+#             | list | map | call | form ;
+#   list      = "[", [ value, { [ "," ], value }, [ "," ] ], "]" ;
+#   map       = "{", fields, "}" ;
+#   call      = word, "(", [ value, { [ "," ], value } ], ")" ;
+#   form      = word, "{", fields, "}" ;
+#   word      = ident ;
+#   ident     = ( letter | "_" ), { letter | digit | "_" | "." | "-" } ;
+#   string    = '"', { char | escape }, '"' ;
+#   number    = [ "-" ], digit, { digit }, [ ".", digit, { digit } ],
+#               [ ("e" | "E"), [ "+" | "-" ], digit, { digit } ] ;
+#
+# "#" and "//" start end-of-line comments; whitespace and comments are
+# legal around every token. Bare words and quoted strings both project to
+# strings in the model; the bare word is the canonical spelling for
+# enum-like values. Commas between fields / list elements / call arguments
+# are optional and a trailing comma is legal.
+
+grammar ArrolioModel version "1.0.0" edition 2 {
+  ## sp — whitespace and comments, legal between all tokens.
+  sp = *( %x20 / %x09 / %x0A / %x0D / comment )
+
+  ## comment — `#` or `//` to end of line, consuming the newline.
+  comment = ( "#" / "//" ) *( %x20-10FFFF ) [ %x0A ]
+
+  ## document — `dialect "<version>" { fields }` with leading and
+  ## trailing trivia. The dialect word is captured verbatim; the model
+  ## layer rejects a dialect that does not match the entry it expects.
+  document = ( sp dialect sp version sp fields_body sp ) as document
+  ## dialect — the leading `psm` / `pps` word.
+  dialect = ( ident ) as dialect
+  ## version — the quoted schema version string.
+  version = ( string_token ) as version
+
+  ## fields_body — a braced field list (the document body).
+  fields_body = ( brace_fields ) as fields
+  ## brace_fields — `{` fields `}` (shared by the document body and maps).
+  brace_fields = "{" sp [ field *( sp [ "," ] sp field ) [ sp "," ] sp ] sp "}"
+  ## field — `key : value`.
+  field = ( key sp ":" sp value ) as field
+  ## key — a bare identifier or a quoted string.
+  key = ( ident / string_token ) as key
+
+  ## value — the ordered alternatives: literals, containers, word-headed
+  ## call / form, and a bare word.
+  value = str_value / num_value / bool_value / null_value / list / map / call / form / word
+
+  ## str_value — a quoted string (escape-validated in the decoder).
+  str_value = ( string_token ) as str
+  ## num_value — a number (int/float/exp; validated in the decoder).
+  num_value = ( number_token ) as num
+  ## bool_value — `true` or `false`, never a prefix of a longer ident.
+  bool_value = ( ( "true" !ident_char / "false" !ident_char ) ) as bool
+  ## null_value — `null`, never a prefix of a longer ident.
+  null_value = ( "null" !ident_char ) as null
+  ## word — a bare identifier reference.
+  word = ( ident ) as word
+
+  ## list — `[` values `]`; items are wrapped under the `item` capture
+  ## so the tree is uniform (one item, many items, or the empty `[]`).
+  list = ( "[" sp [ item *( sp [ "," ] sp item ) [ sp "," ] sp ] sp "]" ) as list
+  ## item — one list element.
+  item = ( value ) as item
+  ## map — a braced field map.
+  map = ( brace_fields ) as map
+  ## call — `name( args )`; arguments are wrapped under `arg`.
+  call = ( ( ident ) as name sp "(" sp [ arg *( sp [ "," ] sp arg ) [ sp "," ] sp ] sp ")" ) as call
+  ## arg — one call argument.
+  arg = ( value ) as arg
+  ## form — `name { fields }` (a tagged model variant).
+  form = ( ( ident ) as name sp brace_fields ) as form
+
+  ## string_token — a double-quoted string; the decoder validates escapes.
+  string_token = %x22 *( string_char ) %x22
+  ## string_char — any non-quote, non-control character or a backslash
+  ## escape (the exact escape set is checked when the slice decodes).
+  string_char = %x20-21 / %x23-5B / %x5D-10FFFF / %x5C %x20-10FFFF
+
+  ## number_token — optional minus, integer digits, optional fraction and
+  ## exponent.
+  number_token = [ "-" ] 1*digit [ "." 1*digit ] [ ( "e" / "E" ) [ "+" / "-" ] 1*digit ]
+  ## digit — ASCII decimal digit.
+  digit = %x30-39
+
+  ## ident — (letter | `_`) followed by letters, digits, `_`, `.`, `-`.
+  ident = ident_start *ident_char
+  ## ident_start — the first character of an identifier.
+  ident_start = %x41-5A / %x61-7A / %x5F
+  ## ident_char — a continuation character of an identifier.
+  ident_char = %x41-5A / %x61-7A / %x30-39 / %x5F / %x2E / %x2D
+
+  entry main: document
+
+  test {
+    accept "psm \"0.1.0\" {}\n"
+    accept "  # leading comment\npsm \"0.1.0\" {\n  document: {id: \"doc\", title: \"Minimal\", lang: \"en\", direction: ltr}\n  pages: []\n}\n"
+    accept "pps \"0.1.0\" {\n  page: { number: 1 }\n  ops: [ draw_shape { shape: rect, rect: rect(0.0, 0.0, 1.0, 2.0) } ]\n  resources: {}\n}"
+    accept "psm \"0.1.0\" { a: [1 2 3,] b: {x: true, y: false, z: null} c: foo(1, \"s\", bar) }"
+    accept "psm \"0.1.0\" { a: tb { id: \"x\" } b: Z() c: path { path: [M(0.0, 0.0), L(1.0, 1.0), Z()] } }"
+    accept "psm \"0.1.0\" { a: -1.5e-3 b: \"esc \\\" \\\\ \\n \\u0041\" c: anchor-1 }"
+    accept "psm \"0.1.0\" { # trailing comment\n  a: 1 // eol comment\n}\n"
+    reject "psm \"0.1.0\" {"
+    reject "psm \"0.1.0\" {} extra"
+    reject "psm \"0.1.0\" { a: }"
+    reject "psm 0.1.0 {}"
+  }
+}

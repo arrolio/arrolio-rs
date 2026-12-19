@@ -26,6 +26,10 @@ env:
   CARGO_BUILD_JOBS: 4
   RUST_BACKTRACE: short
   RUSTFLAGS: "-D warnings"
+  # The leptris XML engine behind the XSL-FO front end (the leptris
+  # family directive: XML formats go through libleptris, never
+  # hand-rolled parsers). Pinned tag, bumped deliberately.
+  LEPTRIS_REF: v1.9.470
 
 jobs:
   typos:
@@ -73,6 +77,14 @@ jobs:
         with:
           cache-on-failure: true
 
+      - name: Bootstrap libleptris
+        run: .github/scripts/bootstrap-leptris.sh
+
+      - name: Verify the PARG grammar
+        run: |
+          gem install parsanol -v 1.8.18.0 --no-document
+          parsanol parg test grammars/arrolio-model.parg
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -112,6 +124,9 @@ jobs:
         with:
           cache-on-failure: true
 
+      - name: Bootstrap libleptris
+        run: .github/scripts/bootstrap-leptris.sh
+
       - name: Publish check
         run: cargo publish --dry-run -p arrolio
 
@@ -150,6 +165,10 @@ jobs:
           key: ${{ matrix.os }}-${{ matrix.rust }}
           cache-on-failure: true
 
+      - name: Bootstrap libleptris
+        shell: bash
+        run: .github/scripts/bootstrap-leptris.sh
+
       - name: Build
         run: cargo build --all-targets --verbose
 
@@ -169,6 +188,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+
+      - name: Bootstrap libleptris
+        run: .github/scripts/bootstrap-leptris.sh
 
       - name: Build documentation
         run: cargo doc --no-deps --all-features
