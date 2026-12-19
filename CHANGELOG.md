@@ -4,6 +4,17 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (PSM to PPS lowering)
+
+- `arrolio::pps::lower_psm`: pure lowering of a `LayoutDocument` into
+  `PagePresentation` pages — font/image resources (`F1..`/`I1..`),
+  marked-content ops tied to structure nodes (`P` text blocks, `Figure`
+  images), glyph text runs (text, glyphs, advances, offsets, direction,
+  orientation, baseline, size, style), draw ops for images and paths,
+  group recursion and mcid assignment. Mirrors the Ruby
+  `Arrolio::Pps::Lowering`.
+- Tests: fixture lowering, PPS-language round-trip, images/paths/groups.
+
 ### Added — 2026-12-19 (PSM and PPS languages)
 
 - `arrolio::language` — textual PSM and PPS languages with a published
