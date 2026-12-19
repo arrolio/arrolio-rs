@@ -1,4 +1,4 @@
-use arrolio::flowables::TextFlowable;
+use arrolio::flowables::{Flowable, TextFlowable};
 use arrolio::fo::compile;
 use arrolio::geometry::length_to_pt;
 use arrolio::layoutspec::PageSize;
@@ -17,7 +17,7 @@ const XML: &str = r#"
         Hello <fo:inline>world</fo:inline>.
       </fo:block>
       <fo:block hyphenate="true">Unsupported property here.</fo:block>
-      <fo:table/>
+      <fo:float/>
     </fo:flow>
   </fo:page-sequence>
 </fo:root>
@@ -48,13 +48,22 @@ fn compiles_page_masters_blocks_and_diagnostics() {
     assert!((geometry.region_extents.before - 12.0 * mm()).abs() < 0.01);
     let _ = length_to_pt;
 
-    assert_eq!(compiled.flowables.len(), 2);
-    let first: &TextFlowable = &compiled.flowables[0];
+    assert_eq!(compiled.flowables.len(), 3);
+    let sequence = match &compiled.flowables[0] {
+        Flowable::PageSequence(sequence) => sequence,
+        other => panic!("expected page sequence start, got {other:?}"),
+    };
+    assert_eq!(sequence.role, "A4");
+    let first: &TextFlowable = match &compiled.flowables[1] {
+        Flowable::Text(flowable) => flowable,
+        other => panic!("expected text flowable, got {other:?}"),
+    };
     assert_eq!(first.style.font_name, "Times-Roman");
     assert_eq!(first.style.font_size, 10.0);
     assert_eq!(first.style.align, arrolio::common::Alignment::Justify);
     assert_eq!(first.style.margin_top, 6.0);
-    assert_eq!(first.runs[0].text, "Hello world.");
+    let text: String = first.runs.iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, "Hello world.");
 
     let codes: Vec<&str> = compiled
         .diagnostics

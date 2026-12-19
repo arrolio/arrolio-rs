@@ -4,6 +4,27 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (XSL-FO 1.1 front end coverage)
+
+- `arrolio::fo`: page master properties (size/landscape, margins, bleed,
+  marks, region extent/display-align/precedence, columns) and
+  `fo:page-sequence-master` single/repeatable/alternatives → pseudo
+  page masters; page sequences with `PageSequenceStart`, static
+  content templates, titles, language/country, bookmarks.
+- Flowables: styled `fo:inline` runs, `fo:basic-link`, page numbers /
+  citations, dot leaders, `fo:footnote`, markers,
+  `fo:list-block`, `fo:table` (columns/widths, header/body,
+  colspan/rowspan, alignment, caption, footnotes),
+  `fo:external-graphic`, `fo:instream-foreign-object`,
+  `fo:block-container` (absolute → PositionedBlock), `fo:wrapper`;
+  `FoCompile.flowables` is now `Vec<Flowable>`.
+- Properties: keep/break/widows/orphans, line-height, text-indent,
+  space-before/after with min/max/optimum/conditionality, margins,
+  borders/padding, background, colour, decoration, font weight/style,
+  text-transform, writing-mode, vertical-align, initial-property-set,
+  id anchors.
+- 11 tests in `tests/fo_extended.rs`; full suite at 620 tests.
+
 ### Added — 2026-12-20 (UAX #14 line breaking, CJK/kinsoku, UAX #9 bidi)
 
 - `textlayout::break_opportunities` now derives soft breaks from
