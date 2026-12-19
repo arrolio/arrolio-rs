@@ -4,6 +4,14 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (PPS to SVG renderer)
+
+- `arrolio::render_svg::render_svg`: emits an SVG document from a
+  `PagePresentation` in canonical top-left points — shapes (rect,
+  ellipse, polygon, line), paths (`M/L/C/Q/Z`), images (resource refs),
+  glyph text runs (font name lookup, size, baseline), marked-content
+  groups and annotation links, with XML escaping.
+
 ### Added — 2026-12-19 (XSL-FO 1.1 front end)
 
 - `arrolio::fo::compile`: minimal XML reader + XSL-FO 1.1 first slice —
