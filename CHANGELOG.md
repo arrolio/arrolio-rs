@@ -4,6 +4,15 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (XSL-FO 1.1 front end)
+
+- `arrolio::fo::compile`: minimal XML reader + XSL-FO 1.1 first slice —
+  `fo:simple-page-master` (page size, margins, region-body margins,
+  region extents) to `PageMaster`s; `fo:block`/`fo:inline` text to
+  `TextFlowable`s with font, size, alignment and spacing; unsupported
+  elements/properties/vendor extensions emit typed ARO-FO-001/002/003
+  diagnostics.
+
 ### Added — 2026-12-19 (CSS Paged Media front end)
 
 - `arrolio::css::compile`: `@page` rules (size, margins, named page

@@ -1,0 +1,70 @@
+use arrolio::flowables::TextFlowable;
+use arrolio::fo::compile;
+use arrolio::geometry::length_to_pt;
+use arrolio::layoutspec::PageSize;
+
+const XML: &str = r#"
+<fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">
+  <fo:layout-master-set>
+    <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="20mm">
+      <fo:region-body margin-top="10mm"/>
+      <fo:region-before extent="12mm"/>
+    </fo:simple-page-master>
+  </fo:layout-master-set>
+  <fo:page-sequence master-reference="A4">
+    <fo:flow flow-name="xsl-region-body">
+      <fo:block font-family="Times-Roman" font-size="10pt" text-align="justify" space-before="6pt">
+        Hello <fo:inline>world</fo:inline>.
+      </fo:block>
+      <fo:block hyphenate="true">Unsupported property here.</fo:block>
+      <fo:table/>
+    </fo:flow>
+  </fo:page-sequence>
+</fo:root>
+"#;
+
+fn mm() -> f64 {
+    2.83464567
+}
+
+#[test]
+fn compiles_page_masters_blocks_and_diagnostics() {
+    let compiled = compile(XML).expect("compiles");
+    assert_eq!(compiled.default_page_master, "A4");
+    let master = compiled
+        .layout_spec
+        .page_masters
+        .get("A4")
+        .expect("A4 master");
+    match &master.size {
+        PageSize::Custom(size) => {
+            assert!((size.width - 210.0 * mm()).abs() < 0.01);
+            assert!((size.height - 297.0 * mm()).abs() < 0.01);
+        }
+        other => panic!("expected custom size, got {other:?}"),
+    }
+    let geometry = master.geometry("A4");
+    assert!((geometry.margins.top - 30.0 * mm()).abs() < 0.01);
+    assert!((geometry.region_extents.before - 12.0 * mm()).abs() < 0.01);
+    let _ = length_to_pt;
+
+    assert_eq!(compiled.flowables.len(), 2);
+    let first: &TextFlowable = &compiled.flowables[0];
+    assert_eq!(first.style.font_name, "Times-Roman");
+    assert_eq!(first.style.font_size, 10.0);
+    assert_eq!(first.style.align, arrolio::common::Alignment::Justify);
+    assert_eq!(first.style.margin_top, 6.0);
+    assert_eq!(first.runs[0].text, "Hello world.");
+
+    let codes: Vec<&str> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str())
+        .collect();
+    assert_eq!(codes, vec!["ARO-FO-002", "ARO-FO-001"]);
+}
+
+#[test]
+fn rejects_documents_without_fo_root() {
+    assert!(compile("<html/>").is_err());
+}
