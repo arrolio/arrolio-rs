@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (table layout subsystem)
+
+- `arrolio::table`: `Grid` (colspan/rowspan occupancy, `Placement`,
+  `placements_starting_in`, `atomic_row_groups`), `SplitPolicy`
+  (ordered greedy packing with `whole_move`), `AutoLayout` (content-
+  based column widths), the runtime `Table`/`TableRow`/`TableCell`/
+  `TableFootnote` model, and `TableFlowable` (caption, repeated header,
+  cell borders, valign, rowspan deficits, footnotes, split with
+  `(continued)` caption and whole-table move).
+- `arrolio::flowables`: `Flowable::Table(TableFlowable)` (re-exported)
+  and `PlacedBox::Rect`/`PlacedRect`; `arrolio::engine` emits table cell
+  text as `TextBlock` boxes and cell borders as `M/L/L/L/Z` `Path`
+  boxes with stroke styles, and handles whole-move splits on a fresh
+  page.
+
 ### Added — 2026-12-19 (composite flowables and rotated/positioned layout)
 
 - `arrolio::flowables` gains `ListFlowable`/`ListItem`/`ListMarker`/`ListKind`,

@@ -9,6 +9,8 @@ use crate::layoutspec::LayoutSpec;
 use crate::textlayout::knuth_plass::knuth_plass_layout;
 use crate::textlayout::{greedy_layout, Line, ParagraphRun};
 
+pub use crate::table::TableFlowable;
+
 pub const MATH_LINE_FACTOR: f64 = 1.9;
 
 /// Points per millimetre (Ruby `FootnoteMarkerFlowable::MM_TO_PT`).
@@ -305,6 +307,20 @@ pub enum PlacedBox {
     Text(PlacedTextBlock),
     Image(PlacedImage),
     RotatedText(PlacedRotatedText),
+    Rect(PlacedRect),
+}
+
+/// A placed rectangle outline (table cell border) in PDF-style
+/// (bottom-left) coordinates.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub stroke_width: f64,
+    pub stroke_color: Option<String>,
+    pub fill_color: Option<String>,
 }
 
 /// A placed rotated-text box in PDF-style (bottom-left) coordinates.
@@ -1836,6 +1852,7 @@ pub enum Flowable {
     RotatedText(RotatedText),
     PositionedBlock(PositionedBlock),
     TwoColumnBlock(TwoColumnBlock),
+    Table(TableFlowable),
 }
 
 impl Flowable {
@@ -1854,6 +1871,7 @@ impl Flowable {
             Flowable::RotatedText(rotated) => rotated.height(width),
             Flowable::PositionedBlock(positioned) => positioned.height(width),
             Flowable::TwoColumnBlock(block) => block.height(width),
+            Flowable::Table(table) => table.height(width),
         }
     }
 
@@ -1872,6 +1890,7 @@ impl Flowable {
             Flowable::RotatedText(rotated) => rotated.space_before(),
             Flowable::PositionedBlock(positioned) => positioned.space_before(),
             Flowable::TwoColumnBlock(block) => block.space_before(),
+            Flowable::Table(table) => table.space_before(),
         }
     }
 
@@ -1890,6 +1909,7 @@ impl Flowable {
             Flowable::RotatedText(rotated) => rotated.space_after(),
             Flowable::PositionedBlock(positioned) => positioned.space_after(),
             Flowable::TwoColumnBlock(block) => block.space_after(),
+            Flowable::Table(table) => table.space_after(),
         }
     }
 
@@ -1912,6 +1932,7 @@ impl Flowable {
             Flowable::RotatedText(rotated) => rotated.splittable(),
             Flowable::PositionedBlock(positioned) => positioned.splittable(),
             Flowable::TwoColumnBlock(block) => block.splittable(),
+            Flowable::Table(table) => table.splittable(),
         }
     }
 
@@ -1946,6 +1967,7 @@ impl Flowable {
             Flowable::RotatedText(rotated) => rotated.emit(x, y, width),
             Flowable::PositionedBlock(positioned) => positioned.emit(x, y, width),
             Flowable::TwoColumnBlock(block) => block.emit(x, y, width),
+            Flowable::Table(table) => table.emit(x, y, width),
         }
     }
 
@@ -1978,6 +2000,10 @@ impl Flowable {
             Flowable::Figure(figure) => {
                 let (head, tail) = figure.split(width, remaining_height);
                 (head.map(Flowable::Figure), tail.map(Flowable::Figure))
+            }
+            Flowable::Table(table) => {
+                let (head, tail) = table.split(width, remaining_height);
+                (head.map(Flowable::Table), tail.map(Flowable::Table))
             }
             Flowable::Image(_)
             | Flowable::PageBreak(_)
@@ -2064,5 +2090,11 @@ impl From<PositionedBlock> for Flowable {
 impl From<TwoColumnBlock> for Flowable {
     fn from(flowable: TwoColumnBlock) -> Self {
         Flowable::TwoColumnBlock(flowable)
+    }
+}
+
+impl From<TableFlowable> for Flowable {
+    fn from(flowable: TableFlowable) -> Self {
+        Flowable::Table(flowable)
     }
 }

@@ -2,18 +2,18 @@
 //! Paged Stream Model (PSM). Mirrors the Ruby `Engine::Paged` +
 //! `Psm::Emitter` path.
 
-use crate::common::{Alignment, ImageRef, Length, Point, Rect, Size, Style};
+use crate::common::{Alignment, ImageRef, Length, PathCommand, PathOp, Point, Rect, Size, Style};
 use crate::flowables::{
     margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, ImageFlowable, ListFlowable,
-    ListMarker, NoteFlowable, NoteLabelMode, PlacedBox, PlacedRotatedText, PlacedTextBlock,
-    TextFlowable, TextStyle, BLOCK_LABEL_GAP,
+    ListMarker, NoteFlowable, NoteLabelMode, PlacedBox, PlacedRect, PlacedRotatedText,
+    PlacedTextBlock, TableFlowable, TextFlowable, TextStyle, BLOCK_LABEL_GAP,
 };
 use crate::fontmetrics::GlyphMeasurer;
 use crate::layoutspec::{Flow, LaneKind, LayoutSpec, PageMaster};
 use crate::psm::{
     Anchor, AnchorKind, AnchorSource, BoxItem, BoxRef, BreakKind, DocumentInfo, Fragment, Image,
-    LayoutDocument, Line, Orientation, Page, PlacedAnnotation, Region, Run, Stream, StructChild,
-    StructNamespace, StructNode, TextBlock, TextDirection, TextRun,
+    LayoutDocument, Line, Orientation, Page, Path, PlacedAnnotation, Region, Run, Stream,
+    StructChild, StructNamespace, StructNode, TextBlock, TextDirection, TextRun,
 };
 
 pub use crate::flowables::Flowable;
@@ -21,6 +21,7 @@ pub use crate::flowables::Flowable;
 enum PageItem {
     Text(TextBlock),
     Image(Image),
+    Path(Path),
 }
 
 struct PageBuilder {
@@ -124,13 +125,23 @@ pub fn layout_flowables(
                 let (head, tail) = fl.split(width, remaining);
                 if let Some(head) = head {
                     emit_into(&mut current, &head, &body, page_height);
-                }
-                if let Some(tail) = tail {
+                    if let Some(tail) = tail {
+                        pages.push(std::mem::replace(&mut current, {
+                            page_number += 1;
+                            PageBuilder::new(page_number, body.y + body.height)
+                        }));
+                        pending = Some(tail);
+                    }
+                } else if current.fresh {
+                    // Already on a fresh page and still no fitting head —
+                    // draw the flowable overflowing rather than looping.
+                    emit_into(&mut current, &fl, &body, page_height);
+                } else {
                     pages.push(std::mem::replace(&mut current, {
                         page_number += 1;
                         PageBuilder::new(page_number, body.y + body.height)
                     }));
-                    pending = Some(tail);
+                    pending = Some(fl);
                 }
             } else {
                 pages.push(std::mem::replace(&mut current, {
@@ -193,6 +204,7 @@ fn emit_at(
         Flowable::RotatedText(rotated) => emit_rotated(page, rotated, x, y, page_height),
         Flowable::PositionedBlock(block) => emit_positioned(page, block, x, y, page_height),
         Flowable::TwoColumnBlock(block) => emit_two_column(page, block, x, y, width, page_height),
+        Flowable::Table(table) => emit_table(page, table, x, y, width, page_height),
     }
 }
 
@@ -400,6 +412,101 @@ fn emit_two_column(
         right_cursor -= consumed;
     }
     (y - left_cursor).max(y - right_cursor)
+}
+
+fn emit_table(
+    page: &mut PageBuilder,
+    table: &TableFlowable,
+    x: f64,
+    y: f64,
+    width: f64,
+    page_height: f64,
+) -> f64 {
+    let (boxes, consumed) = table.emit(x, y, width);
+    for box_ in boxes {
+        let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+        match box_ {
+            PlacedBox::Text(block) => {
+                let (text_block, anchor) =
+                    to_psm_block(&block, &table.style, &box_id, page.number, page_height);
+                page.items.push(PageItem::Text(text_block));
+                if let Some(anchor) = anchor {
+                    page.anchors.push(anchor);
+                }
+            }
+            PlacedBox::Rect(rect) => {
+                page.items.push(PageItem::Path(to_psm_rect_path(
+                    &rect,
+                    &box_id,
+                    page_height,
+                )));
+            }
+            PlacedBox::Image(_) | PlacedBox::RotatedText(_) => {}
+        }
+    }
+    consumed
+}
+
+fn to_psm_rect_path(placed: &PlacedRect, box_id: &str, page_height: f64) -> Path {
+    let rect = Rect {
+        x: placed.x,
+        y: page_height - (placed.y + placed.height),
+        width: placed.width,
+        height: placed.height,
+    };
+    let x0 = rect.x;
+    let y0 = rect.y;
+    let x1 = rect.x + rect.width;
+    let y1 = rect.y + rect.height;
+    let path = vec![
+        PathCommand {
+            op: PathOp::M,
+            points: Some(vec![[x0, y0]]),
+        },
+        PathCommand {
+            op: PathOp::L,
+            points: Some(vec![[x1, y0]]),
+        },
+        PathCommand {
+            op: PathOp::L,
+            points: Some(vec![[x1, y1]]),
+        },
+        PathCommand {
+            op: PathOp::L,
+            points: Some(vec![[x0, y1]]),
+        },
+        PathCommand {
+            op: PathOp::Z,
+            points: None,
+        },
+    ];
+    let mut extra = serde_json::Map::new();
+    if let Some(color) = &placed.stroke_color {
+        extra.insert(
+            "stroke_color".to_string(),
+            serde_json::Value::from(color.clone()),
+        );
+    }
+    if let Some(color) = &placed.fill_color {
+        extra.insert(
+            "fill_color".to_string(),
+            serde_json::Value::from(color.clone()),
+        );
+    }
+    extra.insert(
+        "stroke_width".to_string(),
+        serde_json::Value::from(placed.stroke_width),
+    );
+    Path {
+        id: box_id.to_string(),
+        role: None,
+        rect: Some(rect),
+        path,
+        style: Some(Style {
+            extra,
+            ..Style::default()
+        }),
+    }
 }
 
 fn emit_rotated(
@@ -620,22 +727,28 @@ fn build_document(
             let (id, role, box_item) = match item {
                 PageItem::Text(block) => {
                     let id = block.id.clone();
-                    (id, "P", BoxItem::TextBlock(block))
+                    (id, Some("P"), BoxItem::TextBlock(block))
                 }
                 PageItem::Image(image) => {
                     let id = image.id.clone();
-                    (id, "Figure", BoxItem::Image(image))
+                    (id, Some("Figure"), BoxItem::Image(image))
+                }
+                PageItem::Path(path) => {
+                    let id = path.id.clone();
+                    (id, None, BoxItem::Path(path))
                 }
             };
-            children.push(StructChild::Node(StructNode {
-                id: format!("struct-{id}"),
-                role: role.to_string(),
-                namespace: StructNamespace::Ssn20,
-                children: vec![StructChild::BoxRef(BoxRef { box_id: id })],
-                alt: None,
-                actual_text: None,
-                lang: None,
-            }));
+            if let Some(role) = role {
+                children.push(StructChild::Node(StructNode {
+                    id: format!("struct-{id}"),
+                    role: role.to_string(),
+                    namespace: StructNamespace::Ssn20,
+                    children: vec![StructChild::BoxRef(BoxRef { box_id: id })],
+                    alt: None,
+                    actual_text: None,
+                    lang: None,
+                }));
+            }
             body_items.push(box_item);
         }
         anchors.extend(page_anchors);

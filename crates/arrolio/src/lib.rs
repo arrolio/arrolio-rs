@@ -27,6 +27,7 @@ pub mod registry;
 pub mod render_html;
 pub mod render_pdf;
 pub mod render_svg;
+pub mod table;
 pub mod textlayout;
 
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
