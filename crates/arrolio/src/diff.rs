@@ -4,24 +4,51 @@
 
 use serde_json::Value;
 
+/// How a value differs between the expected and actual documents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffKind {
+    /// Both sides have a value at the path, and the values differ (or have
+    /// different JSON types).
     Changed,
+    /// The expected document has a value at the path that the actual
+    /// document does not.
     Missing,
+    /// The actual document has a value at the path that the expected
+    /// document does not.
     Unexpected,
 }
 
+impl DiffKind {
+    /// Stable lowercase label used in text diff reports (`changed`,
+    /// `missing` or `unexpected`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DiffKind::Changed => "changed",
+            DiffKind::Missing => "missing",
+            DiffKind::Unexpected => "unexpected",
+        }
+    }
+}
+
+/// One structural difference at a JSON-pointer path.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Difference {
+    /// JSON pointer of the differing value (`/` for the document root).
     pub path: String,
+    /// The kind of difference.
     pub kind: DiffKind,
+    /// The expected value, when present.
     pub expected: Option<Value>,
+    /// The actual value, when present.
     pub actual: Option<Value>,
 }
 
+/// Result of structurally diffing two JSON documents.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiffResult {
+    /// `true` when the documents have no differences.
     pub equal: bool,
+    /// Every difference in deterministic path order.
     pub differences: Vec<Difference>,
 }
 

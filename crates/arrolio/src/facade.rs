@@ -59,7 +59,9 @@ use crate::language::{
 use crate::layoutspec::LayoutSpec;
 use crate::pps::{lower_psm, PagePresentation};
 use crate::psm::LayoutDocument;
+use crate::render_html;
 use crate::render_pdf::{PdfConformance, RenderOptions, RenderReport};
+use crate::render_svg::render_svg;
 
 // ---------------------------------------------------------------------------
 // Artifact serialization
@@ -273,6 +275,52 @@ pub fn render_pdf_report(
         conformance,
     };
     pipeline.render_with_options(xml, metadata, &options)
+}
+
+// ---------------------------------------------------------------------------
+// Output projections (SVG preview, fixed-layout HTML, fixed-layout EPUB)
+// ---------------------------------------------------------------------------
+
+/// A4 page size in points used as the SVG preview canvas fallback when a PPS
+/// page has no matching PSM page geometry.
+const FALLBACK_PAGE_WIDTH: f64 = 595.276;
+const FALLBACK_PAGE_HEIGHT: f64 = 841.89;
+
+/// Renders the PPS pages of a pipeline output as SVG preview documents, one
+/// SVG document per page in page order.
+///
+/// Each SVG canvas takes its width and height from the matching PSM page's
+/// `media_box` (matched by page number), so the preview matches the PSM
+/// geometry; a page with no matching PSM page falls back to A4.
+pub fn render_svg_pages(output: &PipelineOutput) -> Vec<String> {
+    output
+        .pps
+        .iter()
+        .map(|page| {
+            let (width, height) = output
+                .psm
+                .pages
+                .iter()
+                .find(|psm_page| psm_page.number == page.page.number)
+                .map(|psm_page| (psm_page.media_box.width, psm_page.media_box.height))
+                .unwrap_or((FALLBACK_PAGE_WIDTH, FALLBACK_PAGE_HEIGHT));
+            render_svg(page, width, height)
+        })
+        .collect()
+}
+
+/// Renders the PSM of a pipeline output as a fixed-layout HTML5 document
+/// with one absolutely positioned page per PSM page (page geometry from
+/// each page's `media_box`).
+pub fn render_fixed_layout_html(output: &PipelineOutput) -> String {
+    render_html::render_fixed_layout_html_from_psm(&output.psm)
+}
+
+/// Packages the PSM/PPS pages of a pipeline output as a fixed-layout
+/// (pre-paginated) EPUB 3, taking EPUB metadata from the PSM document info
+/// and page geometry from each page's `media_box`.
+pub fn render_fixed_layout_epub(output: &PipelineOutput) -> Result<Vec<u8>> {
+    crate::epub::render_fixed_layout_epub_from_psm(&output.psm)
 }
 
 // ---------------------------------------------------------------------------
