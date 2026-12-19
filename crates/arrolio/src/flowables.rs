@@ -46,7 +46,12 @@ pub struct TextStyle {
     pub align: Alignment,
     pub margin_top: f64,
     pub margin_bottom: f64,
+    pub margin_left: f64,
     pub widows: u32,
+    pub keep_together: bool,
+    pub keep_with_next: bool,
+    pub page_break_before: bool,
+    pub page_break_after: bool,
     pub line_break: LineBreak,
 }
 
@@ -59,7 +64,12 @@ impl Default for TextStyle {
             align: Alignment::Left,
             margin_top: 0.0,
             margin_bottom: 0.0,
+            margin_left: 0.0,
             widows: 1,
+            keep_together: false,
+            keep_with_next: false,
+            page_break_before: false,
+            page_break_after: false,
             line_break: LineBreak::Greedy,
         }
     }
@@ -513,6 +523,117 @@ impl HeadingFlowable {
 
     pub fn splittable(&self) -> bool {
         true
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.style.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.style.margin_bottom
+    }
+}
+
+/// One table-of-contents line: title + dot leader + right-aligned page
+/// number. Mirrors Ruby `Flowables::TocLineFlowable`.
+#[derive(Debug, Clone)]
+pub struct TocLineFlowable {
+    pub title: String,
+    pub page_number: u32,
+    pub level: u32,
+    pub style: TextStyle,
+}
+
+impl TocLineFlowable {
+    pub const LEADER_CHAR: char = '.';
+    /// Points between the title/page number and the leader run.
+    pub const LEADER_GAP: f64 = 4.0;
+
+    pub fn new(title: impl Into<String>, page_number: u32, style: TextStyle) -> Self {
+        Self {
+            title: title.into(),
+            page_number,
+            level: 1,
+            style,
+        }
+    }
+
+    pub fn with_level(mut self, level: u32) -> Self {
+        self.level = level;
+        self
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn line_height(&self) -> f64 {
+        GlyphMeasurer::new(&self.style.font_name)
+            .line_height(self.style.font_size, self.style.line_spacing)
+    }
+
+    pub fn height(&self, _width: f64) -> f64 {
+        self.line_height()
+    }
+
+    fn left_style(&self) -> TextStyle {
+        TextStyle {
+            align: Alignment::Left,
+            ..self.style.clone()
+        }
+    }
+
+    fn text_box(&self, text: &str, x: f64, y: f64, width: f64) -> Option<PlacedTextBlock> {
+        let style = self.left_style();
+        let flowable = TextFlowable::new(
+            vec![ParagraphRun::plain(text.to_string(), style.font_size)],
+            style,
+        );
+        flowable.emit(x, y, width).0
+    }
+
+    /// Emits the title box, the right-aligned page-number box, and the
+    /// optional dot-leader box. Consumes the line height.
+    pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        let measurer = GlyphMeasurer::new(&self.style.font_name);
+        let line_h = self.line_height();
+        let indent = self.style.margin_left;
+        let x = x + indent;
+        let width = width - indent;
+        let page_str = self.page_number.to_string();
+        let title_w = measurer.width_of_string(&self.title, self.style.font_size);
+        let page_w = measurer.width_of_string(&page_str, self.style.font_size);
+        let page_x = x + width - page_w;
+        let leader_w = page_x - (x + title_w + Self::LEADER_GAP);
+
+        let mut boxes = Vec::new();
+        if let Some(block) = self.text_box(&self.title, x, y, title_w) {
+            boxes.push(PlacedBox::Text(block));
+        }
+        if let Some(block) = self.text_box(&page_str, page_x, y, page_w) {
+            boxes.push(PlacedBox::Text(block));
+        }
+        if leader_w > 0.0 {
+            let dot_w =
+                measurer.width_of_string(&Self::LEADER_CHAR.to_string(), self.style.font_size);
+            if dot_w > 0.0 {
+                let count = (leader_w / dot_w).floor() as usize;
+                if count > 0 {
+                    let leader_text = Self::LEADER_CHAR.to_string().repeat(count);
+                    if let Some(block) =
+                        self.text_box(&leader_text, x + title_w + Self::LEADER_GAP, y, leader_w)
+                    {
+                        boxes.push(PlacedBox::Text(block));
+                    }
+                }
+            }
+        }
+        (boxes, line_h)
+    }
+
+    pub fn splittable(&self) -> bool {
+        false
     }
 
     pub fn space_before(&self) -> f64 {
@@ -1853,6 +1974,7 @@ pub enum Flowable {
     PositionedBlock(PositionedBlock),
     TwoColumnBlock(TwoColumnBlock),
     Table(TableFlowable),
+    TocLine(TocLineFlowable),
 }
 
 impl Flowable {
@@ -1872,6 +1994,7 @@ impl Flowable {
             Flowable::PositionedBlock(positioned) => positioned.height(width),
             Flowable::TwoColumnBlock(block) => block.height(width),
             Flowable::Table(table) => table.height(width),
+            Flowable::TocLine(line) => line.height(width),
         }
     }
 
@@ -1891,6 +2014,7 @@ impl Flowable {
             Flowable::PositionedBlock(positioned) => positioned.space_before(),
             Flowable::TwoColumnBlock(block) => block.space_before(),
             Flowable::Table(table) => table.space_before(),
+            Flowable::TocLine(line) => line.space_before(),
         }
     }
 
@@ -1910,11 +2034,45 @@ impl Flowable {
             Flowable::PositionedBlock(positioned) => positioned.space_after(),
             Flowable::TwoColumnBlock(block) => block.space_after(),
             Flowable::Table(table) => table.space_after(),
+            Flowable::TocLine(line) => line.space_after(),
         }
     }
 
     pub fn page_break_after(&self) -> bool {
-        matches!(self, Flowable::PageBreak(_))
+        match self {
+            Flowable::PageBreak(_) => true,
+            Flowable::Text(flowable) => flowable.style.page_break_after,
+            Flowable::Heading(heading) => heading.style().page_break_after,
+            Flowable::FootnoteMarker(marker) => marker.style.page_break_after,
+            Flowable::List(list) => list.style.page_break_after,
+            Flowable::Note(note) => note.style.page_break_after,
+            Flowable::Group(group) => group.style.page_break_after,
+            Flowable::Figure(figure) => figure.style.page_break_after,
+            Flowable::RotatedText(rotated) => rotated.style.page_break_after,
+            Flowable::PositionedBlock(positioned) => positioned.style.page_break_after,
+            Flowable::TwoColumnBlock(block) => block.style.page_break_after,
+            Flowable::Table(table) => table.style.page_break_after,
+            Flowable::TocLine(line) => line.style.page_break_after,
+            Flowable::Image(_) | Flowable::Spacer(_) => false,
+        }
+    }
+
+    pub fn page_break_before(&self) -> bool {
+        match self {
+            Flowable::Text(flowable) => flowable.style.page_break_before,
+            Flowable::Heading(heading) => heading.style().page_break_before,
+            Flowable::FootnoteMarker(marker) => marker.style.page_break_before,
+            Flowable::List(list) => list.style.page_break_before,
+            Flowable::Note(note) => note.style.page_break_before,
+            Flowable::Group(group) => group.style.page_break_before,
+            Flowable::Figure(figure) => figure.style.page_break_before,
+            Flowable::RotatedText(rotated) => rotated.style.page_break_before,
+            Flowable::PositionedBlock(positioned) => positioned.style.page_break_before,
+            Flowable::TwoColumnBlock(block) => block.style.page_break_before,
+            Flowable::Table(table) => table.style.page_break_before,
+            Flowable::TocLine(line) => line.style.page_break_before,
+            Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
+        }
     }
 
     pub fn splittable(&self) -> bool {
@@ -1933,6 +2091,7 @@ impl Flowable {
             Flowable::PositionedBlock(positioned) => positioned.splittable(),
             Flowable::TwoColumnBlock(block) => block.splittable(),
             Flowable::Table(table) => table.splittable(),
+            Flowable::TocLine(line) => line.splittable(),
         }
     }
 
@@ -1940,9 +2099,53 @@ impl Flowable {
     /// not fit the remainder but does fit a full page.
     pub fn keep_together(&self) -> bool {
         match self {
-            Flowable::Group(group) => group.keep_together,
-            Flowable::Figure(figure) => figure.keep_together,
-            _ => false,
+            Flowable::Text(flowable) => flowable.style.keep_together,
+            Flowable::Heading(heading) => heading.style().keep_together,
+            Flowable::FootnoteMarker(marker) => marker.style.keep_together,
+            Flowable::List(list) => list.style.keep_together,
+            Flowable::Note(note) => note.style.keep_together,
+            Flowable::Group(group) => group.keep_together || group.style.keep_together,
+            Flowable::Figure(figure) => figure.keep_together || figure.style.keep_together,
+            Flowable::RotatedText(rotated) => rotated.style.keep_together,
+            Flowable::PositionedBlock(positioned) => positioned.style.keep_together,
+            Flowable::TwoColumnBlock(block) => block.style.keep_together,
+            Flowable::Table(table) => table.style.keep_together,
+            Flowable::TocLine(line) => line.style.keep_together,
+            Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
+        }
+    }
+
+    /// Keep-with-next: stay on the same page as the following flowable.
+    pub fn keep_with_next(&self) -> bool {
+        match self {
+            Flowable::Text(flowable) => flowable.style.keep_with_next,
+            Flowable::Heading(heading) => heading.style().keep_with_next,
+            Flowable::FootnoteMarker(marker) => marker.style.keep_with_next,
+            Flowable::List(list) => list.style.keep_with_next,
+            Flowable::Note(note) => note.style.keep_with_next,
+            Flowable::Group(group) => group.style.keep_with_next,
+            Flowable::Figure(figure) => figure.style.keep_with_next,
+            Flowable::RotatedText(rotated) => rotated.style.keep_with_next,
+            Flowable::PositionedBlock(positioned) => positioned.style.keep_with_next,
+            Flowable::TwoColumnBlock(block) => block.style.keep_with_next,
+            Flowable::Table(table) => table.style.keep_with_next,
+            Flowable::TocLine(line) => line.style.keep_with_next,
+            Flowable::Image(_) | Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
+        }
+    }
+
+    /// Height that must stay on the same page as a preceding
+    /// keep-with-next flowable: the first line for text/headings, the
+    /// first item for lists, the caption+header+first welded group for
+    /// tables, and the whole flowable otherwise.
+    pub fn min_keep_height(&self, width: f64) -> f64 {
+        match self {
+            Flowable::Text(text) => text.min_keep_height(width),
+            Flowable::Heading(heading) => heading.text().min_keep_height(width),
+            Flowable::List(list) => list.min_keep_height(width),
+            Flowable::Note(note) => note.min_keep_height(width),
+            Flowable::Table(table) => table.min_keep_height(width),
+            _ => self.height(width),
         }
     }
 
@@ -1968,6 +2171,7 @@ impl Flowable {
             Flowable::PositionedBlock(positioned) => positioned.emit(x, y, width),
             Flowable::TwoColumnBlock(block) => block.emit(x, y, width),
             Flowable::Table(table) => table.emit(x, y, width),
+            Flowable::TocLine(line) => line.emit(x, y, width),
         }
     }
 
@@ -2010,7 +2214,8 @@ impl Flowable {
             | Flowable::FootnoteMarker(_)
             | Flowable::RotatedText(_)
             | Flowable::PositionedBlock(_)
-            | Flowable::TwoColumnBlock(_) => (Some(self.clone()), None),
+            | Flowable::TwoColumnBlock(_)
+            | Flowable::TocLine(_) => (Some(self.clone()), None),
         }
     }
 }
@@ -2096,5 +2301,11 @@ impl From<TwoColumnBlock> for Flowable {
 impl From<TableFlowable> for Flowable {
     fn from(flowable: TableFlowable) -> Self {
         Flowable::Table(flowable)
+    }
+}
+
+impl From<TocLineFlowable> for Flowable {
+    fn from(flowable: TocLineFlowable) -> Self {
+        Flowable::TocLine(flowable)
     }
 }

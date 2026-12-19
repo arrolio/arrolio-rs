@@ -3,10 +3,11 @@
 //! `Psm::Emitter` path.
 
 use crate::common::{Alignment, ImageRef, Length, PathCommand, PathOp, Point, Rect, Size, Style};
+use crate::flow_context::{FlowContext, HeadingEntry};
 use crate::flowables::{
     margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, ImageFlowable, ListFlowable,
     ListMarker, NoteFlowable, NoteLabelMode, PlacedBox, PlacedRect, PlacedRotatedText,
-    PlacedTextBlock, TableFlowable, TextFlowable, TextStyle, BLOCK_LABEL_GAP,
+    PlacedTextBlock, TableFlowable, TextFlowable, TextStyle, TocLineFlowable, BLOCK_LABEL_GAP,
 };
 use crate::fontmetrics::GlyphMeasurer;
 use crate::layoutspec::{Flow, LaneKind, LayoutSpec, PageMaster};
@@ -74,85 +75,76 @@ pub fn layout_flowables(
     document: DocumentInfo,
     layout_spec: Option<&LayoutSpec>,
 ) -> LayoutDocument {
+    let mut context = FlowContext::new();
+    layout_flowables_with_context(
+        master,
+        page_master_name,
+        flowables,
+        document,
+        layout_spec,
+        &mut context,
+    )
+}
+
+/// Like [`layout_flowables`], but records heading entries, the final page
+/// number and the page count into the caller-supplied [`FlowContext`].
+pub fn layout_flowables_with_context(
+    master: &PageMaster,
+    page_master_name: &str,
+    flowables: &[Flowable],
+    document: DocumentInfo,
+    layout_spec: Option<&LayoutSpec>,
+    context: &mut FlowContext,
+) -> LayoutDocument {
     let geometry = master.geometry(page_master_name);
     let body = *geometry.body().expect("body region");
     let page_width = geometry.media_box.width;
     let page_height = geometry.media_box.height;
 
-    let mut pages: Vec<PageBuilder> = Vec::new();
-    let mut page_number = 1u32;
-    let mut current = PageBuilder::new(page_number, body.y + body.height);
+    let mut state = PagedState::new(body, page_height);
+    context.page_number = state.page_number;
 
-    for flowable in flowables {
+    for (index, flowable) in flowables.iter().enumerate() {
         match flowable {
             Flowable::PageBreak(_) => {
-                pages.push(std::mem::replace(&mut current, {
-                    page_number += 1;
-                    PageBuilder::new(page_number, body.y + body.height)
-                }));
+                state.open_page();
+                context.page_number = state.page_number;
                 continue;
             }
             Flowable::FootnoteMarker(marker) => {
-                if !current.footnotes.contains(&marker.footnote) {
-                    current.footnotes.push(marker.footnote.clone());
+                if !state.current.footnotes.contains(&marker.footnote) {
+                    state.current.footnotes.push(marker.footnote.clone());
                 }
                 continue;
             }
             _ => {}
         }
-        let mut pending = Some(flowable.clone());
-        while let Some(fl) = pending.take() {
-            let width = body.width;
-            let natural = fl.height(width);
-            let remaining = current.remaining(body.y);
-            if fl.keep_together()
-                && !current.fresh
-                && natural > remaining + 1e-9
-                && natural <= body.height + 1e-9
-            {
-                pages.push(std::mem::replace(&mut current, {
-                    page_number += 1;
-                    PageBuilder::new(page_number, body.y + body.height)
-                }));
-                pending = Some(fl);
-                continue;
-            }
-            if natural <= remaining + 1e-9 || (current.fresh && !fl.splittable()) {
-                emit_into(&mut current, &fl, &body, page_height);
-                continue;
-            }
-            if fl.splittable() {
-                let (head, tail) = fl.split(width, remaining);
-                if let Some(head) = head {
-                    emit_into(&mut current, &head, &body, page_height);
-                    if let Some(tail) = tail {
-                        pages.push(std::mem::replace(&mut current, {
-                            page_number += 1;
-                            PageBuilder::new(page_number, body.y + body.height)
-                        }));
-                        pending = Some(tail);
-                    }
-                } else if current.fresh {
-                    // Already on a fresh page and still no fitting head —
-                    // draw the flowable overflowing rather than looping.
-                    emit_into(&mut current, &fl, &body, page_height);
-                } else {
-                    pages.push(std::mem::replace(&mut current, {
-                        page_number += 1;
-                        PageBuilder::new(page_number, body.y + body.height)
-                    }));
-                    pending = Some(fl);
-                }
-            } else {
-                pages.push(std::mem::replace(&mut current, {
-                    page_number += 1;
-                    PageBuilder::new(page_number, body.y + body.height)
-                }));
-                pending = Some(fl);
-            }
+
+        if flowable.page_break_before() && !state.current.fresh {
+            state.open_page();
         }
+        state.whole_move_page(flowable);
+        state.keep_with_next_page(flowable, &flowables[index + 1..]);
+        context.page_number = state.page_number;
+
+        if let Flowable::Heading(heading) = flowable {
+            context.record_heading(HeadingEntry {
+                number: heading.number.clone(),
+                title: heading.title.clone(),
+                level: heading.level,
+                page_number: state.page_number,
+                id: heading.id.clone(),
+            });
+        }
+
+        state.place(flowable, false);
+        context.page_number = state.page_number;
     }
-    pages.push(current);
+
+    let page_number = state.page_number;
+    let pages = state.into_pages();
+    context.page_number = page_number;
+    context.page_count = Some(pages.len() as u32);
 
     build_document(
         pages,
@@ -163,6 +155,129 @@ pub fn layout_flowables(
         document,
         layout_spec,
     )
+}
+
+/// Page-flow state for one layout pass: the current page builder, the
+/// finished pages and the body geometry.
+struct PagedState {
+    pages: Vec<PageBuilder>,
+    current: PageBuilder,
+    page_number: u32,
+    page_top: f64,
+    body: Rect,
+    page_height: f64,
+}
+
+impl PagedState {
+    fn new(body: Rect, page_height: f64) -> Self {
+        let page_top = body.y + body.height;
+        Self {
+            pages: Vec::new(),
+            current: PageBuilder::new(1, page_top),
+            page_number: 1,
+            page_top,
+            body,
+            page_height,
+        }
+    }
+
+    fn open_page(&mut self) {
+        self.page_number += 1;
+        let next = PageBuilder::new(self.page_number, self.page_top);
+        let previous = std::mem::replace(&mut self.current, next);
+        self.pages.push(previous);
+    }
+
+    fn into_pages(mut self) -> Vec<PageBuilder> {
+        self.pages.push(self.current);
+        self.pages
+    }
+
+    /// Keep-together: an atomic flowable taller than the page remainder
+    /// (but not the whole page) moves intact to a fresh page.
+    fn whole_move_page(&mut self, flowable: &Flowable) {
+        if !flowable.keep_together() {
+            return;
+        }
+        let natural = flowable.height(self.body.width);
+        let remaining = self.current.remaining(self.body.y);
+        if natural > remaining + 1e-9 && natural <= self.body.height + 1e-9 {
+            self.open_page();
+        }
+    }
+
+    /// Keep-with-next: the keep chain — consecutive keep-with-next
+    /// flowables plus the next flowable's minimum height — moves to a
+    /// fresh page when it would not fit the remainder. The chain stops
+    /// at the first non-keep-with-next flowable.
+    fn keep_with_next_page(&mut self, flowable: &Flowable, next_flowables: &[Flowable]) {
+        if !flowable.keep_with_next() || next_flowables.is_empty() {
+            return;
+        }
+        let width = self.body.width;
+        let mut chain_h = flowable.height(width);
+        let remaining = self.current.remaining(self.body.y);
+        if chain_h > remaining + 1e-9 {
+            return;
+        }
+        for next_flowable in next_flowables {
+            chain_h += if next_flowable.keep_with_next() {
+                next_flowable.height(width)
+            } else {
+                next_flowable.min_keep_height(width)
+            };
+            if chain_h > remaining + 1e-9 {
+                self.open_page();
+                return;
+            }
+            if !next_flowable.keep_with_next() {
+                break;
+            }
+        }
+    }
+
+    /// Places `flowable` on the current page, splitting or moving it as
+    /// needed. `moved_page` marks a retry on a fresh page after a split
+    /// produced no head, so an oversized chunk overflows instead of
+    /// looping.
+    fn place(&mut self, flowable: &Flowable, moved_page: bool) {
+        let width = self.body.width;
+        let natural = flowable.height(width);
+        let remaining = self.current.remaining(self.body.y);
+
+        if natural <= remaining + 1e-9 {
+            emit_into(&mut self.current, flowable, &self.body, self.page_height);
+            return;
+        }
+        if !flowable.splittable() {
+            if self.current.fresh {
+                emit_into(&mut self.current, flowable, &self.body, self.page_height);
+                return;
+            }
+            self.open_page();
+            self.place(flowable, moved_page);
+            return;
+        }
+        let (head, tail) = flowable.split(width, remaining);
+        if let Some(head) = head {
+            emit_into(&mut self.current, &head, &self.body, self.page_height);
+            if let Some(tail) = tail {
+                self.open_page();
+                self.place(&tail, true);
+            }
+            return;
+        }
+        if moved_page || self.current.fresh {
+            // Already on a fresh page and still no fitting head — draw
+            // the flowable overflowing rather than looping.
+            emit_into(&mut self.current, flowable, &self.body, self.page_height);
+            return;
+        }
+        // The flowable's first chunk does not fit the remainder; retry
+        // on a fresh page where it can split properly.
+        self.open_page();
+        self.place(flowable, true);
+    }
 }
 
 fn emit_into(page: &mut PageBuilder, flowable: &Flowable, body: &Rect, page_height: f64) {
@@ -205,6 +320,7 @@ fn emit_at(
         Flowable::PositionedBlock(block) => emit_positioned(page, block, x, y, page_height),
         Flowable::TwoColumnBlock(block) => emit_two_column(page, block, x, y, width, page_height),
         Flowable::Table(table) => emit_table(page, table, x, y, width, page_height),
+        Flowable::TocLine(line) => emit_toc_line(page, line, x, y, width, page_height),
     }
 }
 
@@ -218,12 +334,37 @@ fn emit_text(
 ) -> f64 {
     let (block, consumed) = flowable.emit(x, y, width);
     if let Some(block) = block {
-        let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
-        let (text_block, anchor) =
-            to_psm_block(&block, &flowable.style, &box_id, page.number, page_height);
-        page.items.push(PageItem::Text(text_block));
-        if let Some(anchor) = anchor {
-            page.anchors.push(anchor);
+        emit_placed_text(page, &block, &flowable.style, page_height);
+    }
+    consumed
+}
+
+fn emit_placed_text(
+    page: &mut PageBuilder,
+    block: &PlacedTextBlock,
+    style: &TextStyle,
+    page_height: f64,
+) {
+    let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+    let (text_block, anchor) = to_psm_block(block, style, &box_id, page.number, page_height);
+    page.items.push(PageItem::Text(text_block));
+    if let Some(anchor) = anchor {
+        page.anchors.push(anchor);
+    }
+}
+
+fn emit_toc_line(
+    page: &mut PageBuilder,
+    line: &TocLineFlowable,
+    x: f64,
+    y: f64,
+    width: f64,
+    page_height: f64,
+) -> f64 {
+    let (boxes, consumed) = line.emit(x, y, width);
+    for box_ in boxes {
+        if let PlacedBox::Text(block) = box_ {
+            emit_placed_text(page, &block, &line.style, page_height);
         }
     }
     consumed
