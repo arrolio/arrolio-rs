@@ -9,7 +9,7 @@ use crate::pps::{
     decoration_side_above, effective_decorations, layer_display_name, text_matrix_frame,
     AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op, PagePresentation, ShapeKind,
 };
-use crate::psm::TextDirection;
+use crate::psm::{Orientation, TextDirection};
 
 pub fn render_svg(page: &PagePresentation, width: f64, height: f64) -> String {
     let mut out = String::new();
@@ -206,59 +206,70 @@ fn glyph_text(run: &GlyphRun, page: &PagePresentation) -> String {
         .unwrap_or_else(|| run.font.clone());
     let size = run.size.unwrap_or(12.0);
     let mut out = String::new();
-    let offsets = run
-        .offsets
-        .as_deref()
-        .filter(|offsets| offsets.iter().any(|point| point.x != 0.0 || point.y != 0.0));
-    if let Some(offsets) = offsets {
-        let rtl = run.direction == TextDirection::Rtl;
-        let glyph_chars: Vec<char> = if rtl {
-            text.chars().rev().collect()
-        } else {
-            text.chars().collect()
-        };
-        if offsets.len() == 1 {
-            // Canonical SVG coordinates are PSM top-left (x right, y down),
-            // so offsets add directly.
-            let visual: String = glyph_chars.iter().collect();
-            out.push_str(&format!(
-                "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
-                number(run.baseline.x + offsets[0].x),
-                number(run.baseline.y + offsets[0].y),
-                escape(&font_name),
-                number(size),
-                escape(&visual)
-            ));
-        } else if offsets.len() == glyph_chars.len() && !glyph_chars.is_empty() {
-            let reversed_advances: Vec<f64>;
-            let advances: &[f64] = if rtl {
-                reversed_advances = run.advances.iter().rev().copied().collect();
-                &reversed_advances
+    if is_horizontal(run) {
+        let offsets = run
+            .offsets
+            .as_deref()
+            .filter(|offsets| offsets.iter().any(|point| point.x != 0.0 || point.y != 0.0));
+        if let Some(offsets) = offsets {
+            let rtl = run.direction == TextDirection::Rtl;
+            let glyph_chars: Vec<char> = if rtl {
+                text.chars().rev().collect()
             } else {
-                &run.advances
+                text.chars().collect()
             };
-            let visual_offsets: Vec<Point> = if rtl {
-                offsets.iter().rev().copied().collect()
-            } else {
-                offsets.to_vec()
-            };
-            let frame = SvgFrame::new(run);
-            let mut cursor = 0.0;
-            for (index, character) in glyph_chars.iter().enumerate() {
-                let (base_x, base_y) = frame.point(cursor, 0.0);
+            if offsets.len() == 1 {
+                // Canonical SVG coordinates are PSM top-left (x right, y down),
+                // so offsets add directly.
+                let visual: String = glyph_chars.iter().collect();
                 out.push_str(&format!(
                     "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
-                    number(base_x + visual_offsets[index].x),
-                    number(base_y + visual_offsets[index].y),
+                    number(run.baseline.x + offsets[0].x),
+                    number(run.baseline.y + offsets[0].y),
                     escape(&font_name),
                     number(size),
-                    escape(&character.to_string())
+                    escape(&visual)
                 ));
-                cursor += advances
-                    .get(index)
-                    .copied()
-                    .filter(|value| value.is_finite())
-                    .unwrap_or(size * 0.5);
+            } else if offsets.len() == glyph_chars.len() && !glyph_chars.is_empty() {
+                let reversed_advances: Vec<f64>;
+                let advances: &[f64] = if rtl {
+                    reversed_advances = run.advances.iter().rev().copied().collect();
+                    &reversed_advances
+                } else {
+                    &run.advances
+                };
+                let visual_offsets: Vec<Point> = if rtl {
+                    offsets.iter().rev().copied().collect()
+                } else {
+                    offsets.to_vec()
+                };
+                let frame = SvgFrame::new(run);
+                let mut cursor = 0.0;
+                for (index, character) in glyph_chars.iter().enumerate() {
+                    let (base_x, base_y) = frame.point(cursor, 0.0);
+                    out.push_str(&format!(
+                        "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
+                        number(base_x + visual_offsets[index].x),
+                        number(base_y + visual_offsets[index].y),
+                        escape(&font_name),
+                        number(size),
+                        escape(&character.to_string())
+                    ));
+                    cursor += advances
+                        .get(index)
+                        .copied()
+                        .filter(|value| value.is_finite())
+                        .unwrap_or(size * 0.5);
+                }
+            } else {
+                out.push_str(&format!(
+                    "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
+                    run.baseline.x,
+                    run.baseline.y,
+                    escape(&font_name),
+                    size,
+                    escape(&text)
+                ));
             }
         } else {
             out.push_str(&format!(
@@ -271,17 +282,123 @@ fn glyph_text(run: &GlyphRun, page: &PagePresentation) -> String {
             ));
         }
     } else {
-        out.push_str(&format!(
-            "  <text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\">{}</text>\n",
-            run.baseline.x,
-            run.baseline.y,
-            escape(&font_name),
-            size,
-            escape(&text)
-        ));
+        out.push_str(&transformed_glyph_text(run, &text, &font_name, size));
     }
     out.push_str(&glyph_decorations(run));
     out
+}
+
+/// Whether `run` is drawn with the identity text frame (upright `ltr`/`rtl`
+/// runs). Rotated runs and `ttb` runs need a rotated SVG transform.
+fn is_horizontal(run: &GlyphRun) -> bool {
+    run.orientation != Orientation::Rotated && run.direction != TextDirection::Ttb
+}
+
+/// SVG rotation angle (degrees, clockwise in the y-down SVG canvas) for a
+/// non-horizontal run.
+///
+/// [`text_matrix_frame`] gives the run's PDF text-space basis `(a, b, c, d)`:
+/// local `+x` (the advance direction) maps to PDF `(a, b)`. Flipping the
+/// y-axis for SVG maps it to SVG `(a, -b)`, so for an SVG text rotation
+/// `rotate(theta)` — whose local `+x` maps to `(cos theta, sin theta)` —
+/// `cos theta = a` and `sin theta = -b`: `+90` for upright `ttb` columns
+/// (glyphs advance down the page) and `-90` for rotated runs (glyphs advance
+/// up the column from its bottom anchor), matching the PDF renderer.
+fn svg_rotation_angle(orientation: Orientation, direction: TextDirection) -> f64 {
+    match (orientation, direction) {
+        (Orientation::Rotated, _) => -90.0,
+        (Orientation::Upright, TextDirection::Ttb) => 90.0,
+        _ => 0.0,
+    }
+}
+
+/// Emits a non-horizontal run (`ttb` upright/rotated or `Orientation::Rotated`)
+/// as one SVG `<text>` element carrying a `translate(...) rotate(...)`
+/// transform. When `advances` matches the character count, the element's
+/// `x`/`y` glyph-position lists place every glyph along the run's local
+/// advance axis (with per-glyph offsets converted from canonical SVG axes
+/// into the rotated text frame); otherwise the whole run is placed at the
+/// baseline. Mirrors the PDF renderer's per-glyph `Tm` placement.
+fn transformed_glyph_text(run: &GlyphRun, text: &str, font_name: &str, size: f64) -> String {
+    let angle = svg_rotation_angle(run.orientation, run.direction);
+    let rtl = run.direction == TextDirection::Rtl;
+    let glyph_chars: Vec<char> = if rtl {
+        text.chars().rev().collect()
+    } else {
+        text.chars().collect()
+    };
+    let reversed_advances: Vec<f64>;
+    let advances: &[f64] = if rtl {
+        reversed_advances = run.advances.iter().rev().copied().collect();
+        &reversed_advances
+    } else {
+        &run.advances
+    };
+    let positioned = glyph_chars.len() > 1
+        && advances.len() == glyph_chars.len()
+        && advances.iter().all(|value| value.is_finite());
+    let visual_offsets: Option<Vec<Point>> = match run.offsets.as_deref() {
+        Some(offsets) if offsets.iter().any(|point| point.x != 0.0 || point.y != 0.0) => {
+            if rtl {
+                Some(offsets.iter().rev().copied().collect())
+            } else {
+                Some(offsets.to_vec())
+            }
+        }
+        _ => None,
+    };
+    let mut per_glyph_offsets: Option<Vec<Point>> = None;
+    let mut uniform_offset = Point { x: 0.0, y: 0.0 };
+    if let Some(offsets) = visual_offsets {
+        if offsets.len() == 1 {
+            uniform_offset = offsets[0];
+        } else if offsets.len() == glyph_chars.len() {
+            if positioned {
+                per_glyph_offsets = Some(offsets);
+            } else if offsets.iter().all(|point| *point == offsets[0]) {
+                uniform_offset = offsets[0];
+            }
+        }
+    }
+    let visual: String = glyph_chars.iter().collect();
+    let mut attributes = format!(
+        "transform=\"translate({} {}) rotate({})\"",
+        number(run.baseline.x + uniform_offset.x),
+        number(run.baseline.y + uniform_offset.y),
+        number(angle),
+    );
+    if positioned {
+        // In the rotated text frame local `+x` is the advance axis and the
+        // frame's `(a, b)` is the rotation's `(cos, sin)`; the inverse
+        // rotation maps a canonical SVG offset into local text space.
+        let frame = SvgFrame::new(run);
+        let mut xs = Vec::with_capacity(glyph_chars.len());
+        let mut ys = Vec::with_capacity(glyph_chars.len());
+        let mut cursor = 0.0;
+        for (index, _) in glyph_chars.iter().enumerate() {
+            if index > 0 {
+                cursor += advances[index - 1];
+            }
+            let offset = per_glyph_offsets
+                .as_ref()
+                .map(|offsets| offsets[index])
+                .unwrap_or(Point { x: 0.0, y: 0.0 });
+            let local_x = cursor + frame.a * offset.x + frame.b * offset.y;
+            let local_y = -frame.b * offset.x + frame.a * offset.y;
+            xs.push(number(local_x));
+            ys.push(number(local_y));
+        }
+        attributes.push_str(&format!(" x=\"{}\"", xs.join(" ")));
+        if ys.iter().any(|value| value != "0") {
+            attributes.push_str(&format!(" y=\"{}\"", ys.join(" ")));
+        }
+    }
+    format!(
+        "  <text {attributes} font-family=\"{}\" font-size=\"{}\">{}</text>\n",
+        escape(font_name),
+        number(size),
+        escape(&visual)
+    )
 }
 
 /// Maps a run's text-space frame into the SVG canvas (canonical top-left,
