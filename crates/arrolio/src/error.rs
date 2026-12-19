@@ -47,6 +47,9 @@ pub enum ModelError {
     },
     #[error("pdf error: {0}")]
     Pdf(#[from] claricle_pdf::Error),
+    /// Malformed or unsupported ZIP archive (package container).
+    #[error("zip error: {0}")]
+    Zip(String),
 }
 
 pub type Result<T> = std::result::Result<T, ModelError>;

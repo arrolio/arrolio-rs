@@ -47,7 +47,7 @@
               "type": "object",
               "properties": {
                 "stage": {
-                  "enum": ["content", "layoutspec", "engine", "psm", "pps", "renderer", "frontend-fo", "frontend-css"]
+                  "enum": ["content", "layoutspec", "engine", "psm", "pps", "renderer", "frontend-fo", "frontend-css", "frontend-idml"]
                 },
                 "node": {
                   "$ref": "common.schema.json#/$defs/id"

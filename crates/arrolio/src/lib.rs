@@ -44,6 +44,7 @@ pub mod geometry;
 pub mod gsub;
 pub mod harness;
 pub mod hierarchy;
+pub mod idml;
 pub mod language;
 pub mod layout_spec;
 pub mod layoutspec;
@@ -64,6 +65,7 @@ pub mod table;
 pub mod text_direction;
 pub mod textlayout;
 pub mod toc_builder;
+pub mod zip;
 
 pub use annotation_lanes::{annotation_text_block_id, place_annotations, render_annotations};
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
@@ -81,6 +83,7 @@ pub use envelope::{
 pub use error::{ModelError, Result};
 pub use fontmetrics::GlyphMeasurer;
 pub use geometry::{length_to_pt, page_size_pt, PageGeometry};
+pub use idml::{parse_idml, to_idml, IdmlDocument, IDML_MIMETYPE};
 pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
 pub use numerals::chinese_numeral;
 pub use pps::{lower_psm, lower_psm_with_diagnostics, PagePresentation};
