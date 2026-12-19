@@ -4,6 +4,13 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (CHAM inline markers)
+
+- `arrolio::cham::parse_inline_markers`: strips `{N}`/`{/N}` markers,
+  returns half-open character-offset ranges on clean text (overlapping
+  and enclosed ranges), and emits typed ARO-CONTENT-001/002 diagnostics
+  for unmatched, unclosed and duplicate markers.
+
 ### Added — 2026-12-19 (paged engine and PSM emission)
 
 - `arrolio::engine::layout_text`: paginates `TextFlowable`s on a page
