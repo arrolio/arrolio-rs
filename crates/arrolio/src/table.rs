@@ -1097,6 +1097,8 @@ impl TableFlowable {
 fn styled_run(text: impl Into<String>, style: &TextStyle) -> ParagraphRun {
     let mut run = ParagraphRun::plain(text, style.font_size);
     run.font = Some(style.font_name.clone());
+    run.fill_color = style.fill_color.clone();
+    run.underline = style.underline;
     run
 }
 

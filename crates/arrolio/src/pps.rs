@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::common::{PathCommand, Point, Rect, Style};
+use crate::common::{DecorationKind, PathCommand, Point, Rect, Style};
 use crate::psm::{Orientation, TextDirection};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -404,20 +404,61 @@ fn lower_text_block(
     for line in &block.lines {
         for run in &line.items {
             if let Run::TextRun(text) = run {
+                let (baseline, offsets) = shifted_baseline(line.baseline, text);
+                let mut style = text.style.clone();
+                if let Some(decorations) = &text.decorations {
+                    if decorations.iter().any(|decoration| {
+                        decoration.kind == crate::psm::RunDecorationKind::Underline
+                    }) {
+                        let target = style.get_or_insert_with(Style::default);
+                        if target.decoration.is_none() {
+                            target.decoration = Some(DecorationKind::Underline);
+                        }
+                    }
+                }
+                let link = text
+                    .style
+                    .as_ref()
+                    .and_then(|style| style.extra.get("href"))
+                    .and_then(|value| value.as_str())
+                    .filter(|href| !href.is_empty())
+                    .map(str::to_string);
+                let annotation_id = link.as_ref().map(|_| format!("link-{}", text.id));
+                if let Some(href) = link {
+                    let char_count = text
+                        .text
+                        .as_deref()
+                        .map_or(0, |value| value.chars().count());
+                    ops.push(Op::BeginAnnotation {
+                        kind: AnnotationOpKind::Link,
+                        id: annotation_id.clone(),
+                        rect: Some(Rect {
+                            x: baseline.x,
+                            y: baseline.y - text.size,
+                            width: char_count as f64 * text.size * 0.5,
+                            height: text.size + 2.0,
+                        }),
+                        struct_parent: None,
+                        target: Some(AnnotationTarget::Text(href)),
+                    });
+                }
                 ops.push(Op::GlyphText {
                     run: GlyphRun {
                         font: context.fonts.get(&text.font).cloned().unwrap_or_default(),
                         glyphs: text.glyphs.clone(),
                         text: text.text.clone(),
                         advances: text.advances.clone().unwrap_or_default(),
-                        offsets: text.offsets.clone(),
+                        offsets,
                         direction: text.direction,
                         orientation: text.orientation,
-                        baseline: line.baseline,
+                        baseline,
                         size: Some(text.size),
-                        style: text.style.clone(),
+                        style,
                     },
                 });
+                if let Some(id) = annotation_id {
+                    ops.push(Op::EndAnnotation { id: Some(id) });
+                }
             }
         }
     }
@@ -425,6 +466,32 @@ fn lower_text_block(
         ops.push(Op::EndMarkedContent);
     }
     mcid
+}
+
+/// Folds a uniform run offset carried in the PSM `TextRun.offsets` array
+/// into the run baseline: the first sub/superscript baseline shift and
+/// the per-run horizontal offset within the line are stored as one point
+/// there (canonical top-left coordinates, y down) and consumed here.
+/// Non-uniform offsets (per-glyph positioning) pass through untouched.
+fn shifted_baseline(base: Point, run: &crate::psm::TextRun) -> (Point, Option<Vec<Point>>) {
+    let Some(offsets) = run.offsets.as_deref() else {
+        return (base, None);
+    };
+    if let Some(first) = offsets.first() {
+        let uniform = offsets
+            .iter()
+            .all(|point| point.x == first.x && point.y == first.y);
+        if uniform && (first.x != 0.0 || first.y != 0.0) {
+            return (
+                Point {
+                    x: base.x + first.x,
+                    y: base.y + first.y,
+                },
+                None,
+            );
+        }
+    }
+    (base, run.offsets.clone())
 }
 
 fn lower_image(

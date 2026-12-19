@@ -70,6 +70,8 @@ struct Signature {
     font_size_scale: f64,
     character_spacing: f64,
     word_spacing: f64,
+    fill_color: Option<String>,
+    underline: bool,
     baseline_shift: Option<BaselineShift>,
     href: Option<String>,
 }
@@ -82,6 +84,8 @@ impl Signature {
             font_size_scale: run.font_size_scale,
             character_spacing: run.character_spacing,
             word_spacing: run.word_spacing,
+            fill_color: run.fill_color.clone(),
+            underline: run.underline,
             baseline_shift: run.baseline_shift,
             href: run.href.clone(),
         }
@@ -95,6 +99,8 @@ impl Signature {
             font_size_scale: self.font_size_scale,
             character_spacing: self.character_spacing,
             word_spacing: self.word_spacing,
+            fill_color: self.fill_color,
+            underline: self.underline,
             baseline_shift: self.baseline_shift,
             href: self.href,
         }

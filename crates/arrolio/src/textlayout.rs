@@ -22,6 +22,8 @@ pub struct ParagraphRun {
     pub font_size_scale: f64,
     pub character_spacing: f64,
     pub word_spacing: f64,
+    pub fill_color: Option<String>,
+    pub underline: bool,
     pub baseline_shift: Option<BaselineShift>,
     pub href: Option<String>,
 }
@@ -35,6 +37,8 @@ impl ParagraphRun {
             font_size_scale: 1.0,
             character_spacing: 0.0,
             word_spacing: 0.0,
+            fill_color: None,
+            underline: false,
             baseline_shift: None,
             href: None,
         }

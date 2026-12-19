@@ -386,6 +386,16 @@ impl Definition {
         self.margin_bottom
     }
 
+    /// `fill_color` when it is a string, mirroring the Ruby emitter's
+    /// `style.fill_color if style.fill_color.is_a?(String)` projection
+    /// onto the PSM style `color` field.
+    pub fn fill_color_string(&self) -> Option<String> {
+        self.fill_color
+            .as_ref()
+            .and_then(StyleValue::as_str)
+            .map(str::to_string)
+    }
+
     /// Returns the full attribute map (`Definition#to_h` shape).
     pub fn to_map(&self) -> BTreeMap<String, StyleValue> {
         let mut map = BTreeMap::new();
