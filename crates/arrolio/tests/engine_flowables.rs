@@ -44,6 +44,8 @@ fn style() -> TextStyle {
         page_break_after: false,
         line_break: LineBreak::Greedy,
         writing_mode: WritingMode::LrTb,
+        text_orientation: Default::default(),
+        combine_upright: None,
     }
 }
 

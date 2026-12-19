@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use arrolio::common::{Alignment, Direction, Length, Rect, WritingMode};
+use arrolio::common::{
+    Alignment, Direction, Length, Rect, TextCombineUpright, TextOrientation, WritingMode,
+};
 use arrolio::engine::layout_flowables;
 use arrolio::flowables::{Flowable, LineBreak, TextFlowable, TextStyle};
 use arrolio::fontmetrics::GlyphMeasurer;
@@ -169,12 +171,16 @@ fn vertical_layout_orders_columns_by_writing_mode() {
         Alignment::Left,
         LineBreak::Greedy,
     );
-    assert_eq!(tb_rl.columns.len(), 3);
-    assert!((tb_rl.width - 36.0).abs() < 1e-9);
+    // The unknown Test-CJK font falls back to an em vertical advance
+    // (10pt at 10pt) for upright glyphs — vertical layout measures with
+    // vertical metrics, not the horizontal 0.5em width — so each 20pt
+    // column fits two ideographs.
+    assert_eq!(tb_rl.columns.len(), 5);
+    assert!((tb_rl.width - 60.0).abs() < 1e-9);
     assert!((tb_rl.height - 20.0).abs() < 1e-9);
     let xs: Vec<f64> = tb_rl.columns.iter().map(|column| column.x).collect();
     assert!(xs.windows(2).all(|pair| pair[0] > pair[1]), "{xs:?}");
-    assert!((xs[0] - 24.0).abs() < 1e-9);
+    assert!((xs[0] - 48.0).abs() < 1e-9);
     let column_texts: Vec<String> = tb_rl
         .columns
         .iter()
@@ -187,7 +193,7 @@ fn vertical_layout_orders_columns_by_writing_mode() {
                 .collect()
         })
         .collect();
-    assert_eq!(column_texts, vec!["漢字漢字", "漢字漢字", "漢字"]);
+    assert_eq!(column_texts, vec!["漢字", "漢字", "漢字", "漢字", "漢字"]);
     assert!(tb_rl
         .columns
         .iter()
@@ -480,4 +486,169 @@ fn vertical_text_flows_through_psm_pps_and_pdf_with_vertical_matrices() {
         "rotated matrix missing:\n{content}"
     );
     assert!(content.contains("(a) Tj"), "{content}");
+}
+
+#[test]
+fn style_definition_parses_text_orientation_and_combine_upright() {
+    let registry = Loader::load(
+        "vertical:\n  font_name: Times-Roman\n  text-orientation: upright\n  text-combine-upright: digits 2\nchild:\n  parent: vertical\n  text_orientation: sideways-right\n",
+    )
+    .expect("YAML loads");
+    let vertical = registry.resolve("vertical");
+    assert_eq!(vertical.text_orientation, Some(TextOrientation::Upright));
+    assert_eq!(
+        vertical.text_combine_upright,
+        Some(TextCombineUpright::Digits(2))
+    );
+    let map = vertical.to_map();
+    assert_eq!(
+        map.get("text_orientation"),
+        Some(&StyleValue::Str("upright".to_string()))
+    );
+    assert_eq!(
+        map.get("text_combine_upright"),
+        Some(&StyleValue::Str("digits 2".to_string()))
+    );
+    assert_eq!(Definition::from_map(&map), vertical);
+    let child = registry.resolve("child");
+    assert_eq!(child.text_orientation, Some(TextOrientation::Sideways));
+    assert_eq!(
+        child.text_combine_upright,
+        Some(TextCombineUpright::Digits(2))
+    );
+    let text_style = TextStyle::from(&vertical);
+    assert_eq!(text_style.text_orientation, TextOrientation::Upright);
+    assert_eq!(
+        text_style.combine_upright,
+        Some(TextCombineUpright::Digits(2))
+    );
+    assert_eq!(Definition::default().text_orientation, None);
+    assert_eq!(Definition::default().text_combine_upright, None);
+    assert_eq!(
+        Definition::from_pairs([("text-orientation", StyleValue::from("sideways"))])
+            .text_orientation,
+        Some(TextOrientation::Sideways)
+    );
+    assert_eq!(
+        Definition::from_pairs([("text-combine-upright", StyleValue::from("none"))])
+            .text_combine_upright,
+        None
+    );
+    assert_eq!(
+        TextStyle::default().text_orientation,
+        TextOrientation::Mixed
+    );
+    assert_eq!(TextStyle::default().combine_upright, None);
+}
+
+#[test]
+fn engine_text_orientation_upright_turns_latin_upright_with_vertical_advances() {
+    let style = TextStyle {
+        font_name: "Test-CJK".to_string(),
+        font_size: 10.0,
+        writing_mode: WritingMode::TbRl,
+        text_orientation: TextOrientation::Upright,
+        ..TextStyle::default()
+    };
+    let flowable = Flowable::Text(TextFlowable::new(
+        vec![ParagraphRun::plain("abc", 10.0)],
+        style,
+    ));
+    let document = layout_flowables(&master(), "body", &[flowable], document_info(), None);
+    let block = body_block(&document);
+    let runs = text_runs(block);
+    assert_eq!(runs.len(), 1);
+    let run = runs[0];
+    assert_eq!(run.text.as_deref(), Some("abc"));
+    assert_eq!(run.orientation, Orientation::Upright);
+    assert_eq!(run.direction, TextDirection::Ttb);
+    let advances = run.advances.as_ref().expect("advances");
+    assert_eq!(advances.len(), 3);
+    for advance in advances {
+        assert!((advance - 10.0).abs() < 1e-9, "{advances:?}");
+    }
+    assert_eq!(
+        block
+            .style
+            .as_ref()
+            .and_then(|style| style.text_orientation),
+        Some(TextOrientation::Upright)
+    );
+}
+
+#[test]
+fn engine_text_orientation_sideways_rotates_cjk() {
+    let style = TextStyle {
+        font_name: "Test-CJK".to_string(),
+        font_size: 10.0,
+        writing_mode: WritingMode::TbRl,
+        text_orientation: TextOrientation::Sideways,
+        ..TextStyle::default()
+    };
+    let flowable = Flowable::Text(TextFlowable::new(
+        vec![ParagraphRun::plain("漢字", 10.0)],
+        style,
+    ));
+    let document = layout_flowables(&master(), "body", &[flowable], document_info(), None);
+    let block = body_block(&document);
+    let runs = text_runs(block);
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].text.as_deref(), Some("漢字"));
+    assert_eq!(runs[0].orientation, Orientation::Rotated);
+    assert_eq!(runs[0].direction, TextDirection::Ttb);
+    let advances = runs[0].advances.as_ref().expect("advances");
+    // Rotated glyphs advance by their horizontal width (0.5em fallback).
+    for advance in advances {
+        assert!((advance - 5.0).abs() < 1e-9, "{advances:?}");
+    }
+}
+
+#[test]
+fn engine_tate_chu_yoko_renders_digits_as_one_upright_cell() {
+    let style = TextStyle {
+        font_name: "Test-CJK".to_string(),
+        font_size: 10.0,
+        writing_mode: WritingMode::TbRl,
+        combine_upright: Some(TextCombineUpright::All),
+        ..TextStyle::default()
+    };
+    let flowable = Flowable::Text(TextFlowable::new(
+        vec![ParagraphRun::plain("漢123字", 10.0)],
+        style,
+    ));
+    let document = layout_flowables(&master(), "body", &[flowable], document_info(), None);
+    let block = body_block(&document);
+    let runs = text_runs(block);
+    let texts: Vec<&str> = runs.iter().filter_map(|run| run.text.as_deref()).collect();
+    assert_eq!(texts, vec!["漢", "123", "字"]);
+    for run in &runs {
+        assert_eq!(run.orientation, Orientation::Upright);
+        assert_eq!(run.direction, TextDirection::Ttb);
+    }
+    let digits = runs
+        .iter()
+        .find(|run| run.text.as_deref() == Some("123"))
+        .expect("tcy run");
+    let advances = digits.advances.as_ref().expect("advances");
+    assert_eq!(advances.len(), 3);
+    let total: f64 = advances.iter().sum();
+    assert!(
+        (total - 10.0).abs() < 1e-9,
+        "tate-chu-yoko group must occupy one em cell: {advances:?}"
+    );
+    let run_style = digits.style.as_ref().expect("style");
+    assert_eq!(
+        run_style
+            .extra
+            .get("text_combine_upright")
+            .and_then(|value| value.as_str()),
+        Some("all")
+    );
+    assert_eq!(
+        block
+            .style
+            .as_ref()
+            .and_then(|style| style.text_combine_upright),
+        Some(TextCombineUpright::All)
+    );
 }

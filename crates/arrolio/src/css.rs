@@ -49,7 +49,7 @@ use serde_json::{json, Map, Value};
 
 use crate::common::{
     Alignment, BoxEdges, BreakValue, Breaks, DecorationKind, FontStyle, FontWeight, Indent, Keep,
-    Length, Space, Style, WritingMode,
+    Length, Space, Style, TextCombineUpright, TextOrientation, WritingMode,
 };
 use crate::diagnostics::{Diagnostic, Severity};
 use crate::layoutspec::{
@@ -805,6 +805,8 @@ enum SlotValue {
     Align(Alignment),
     Decoration(DecorationKind),
     WritingMode(WritingMode),
+    TextOrientation(TextOrientation),
+    CombineUpright(Option<TextCombineUpright>),
     Break(BreakValue),
     Bool(bool),
     Uint(u32),
@@ -1953,24 +1955,24 @@ fn parse_style_property(
                 }
             }
         }
-        "text-orientation" => match trimmed.to_ascii_lowercase().as_str() {
-            "mixed" | "upright" | "sideways" | "sideways-right" => single(
-                "text_orientation",
-                SlotValue::Text(trimmed.to_ascii_lowercase()),
-            ),
-            _ => Err(PropertyProblem::Invalid),
+        "text-orientation" => match TextOrientation::from_name(trimmed) {
+            Some(orientation) => {
+                single("text_orientation", SlotValue::TextOrientation(orientation))
+            }
+            None => Err(PropertyProblem::Invalid),
         },
         "text-combine-upright" => {
             let lower = trimmed.to_ascii_lowercase();
-            let valid = matches!(lower.as_str(), "none" | "all" | "digits")
-                || lower
-                    .strip_prefix("digits ")
-                    .map(|count| count.trim().parse::<u32>().is_ok())
-                    .unwrap_or(false);
-            if valid {
-                single("text_combine_upright", SlotValue::Text(lower))
+            if lower == "none" {
+                single("text_combine_upright", SlotValue::CombineUpright(None))
             } else {
-                Err(PropertyProblem::Invalid)
+                match TextCombineUpright::from_name(&lower) {
+                    Some(combine) => single(
+                        "text_combine_upright",
+                        SlotValue::CombineUpright(Some(combine)),
+                    ),
+                    None => Err(PropertyProblem::Invalid),
+                }
             }
         }
         "text-emphasis" | "text-emphasis-style" => {
@@ -2982,13 +2984,15 @@ impl Compiler {
 // Finalization: cascade, styles, page masters, generated content
 // ---------------------------------------------------------------------------
 
-const INHERITABLE_SLOTS: [&str; 8] = [
+const INHERITABLE_SLOTS: [&str; 10] = [
     "font",
     "size",
     "color",
     "align",
     "leading",
     "writing_mode",
+    "text_orientation",
+    "text_combine_upright",
     "font_weight",
     "font_style",
 ];
@@ -3207,6 +3211,16 @@ fn finalize_style(map: &BTreeMap<String, SlotValue>) -> Style {
             "writing_mode" => {
                 if let SlotValue::WritingMode(mode) = value {
                     style.writing_mode = Some(*mode);
+                }
+            }
+            "text_orientation" => {
+                if let SlotValue::TextOrientation(orientation) = value {
+                    style.text_orientation = Some(*orientation);
+                }
+            }
+            "text_combine_upright" => {
+                if let SlotValue::CombineUpright(combine) = value {
+                    style.text_combine_upright = *combine;
                 }
             }
             "indent" => {

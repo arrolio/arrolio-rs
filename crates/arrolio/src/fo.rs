@@ -54,7 +54,7 @@ use serde_json::{Map, Value};
 
 use crate::common::{
     Alignment, BoxEdges, BreakValue, Breaks, DecorationKind, FontStyle, FontWeight, Indent, Keep,
-    Length, LengthUnit, Size, Space, Style, WritingMode,
+    Length, LengthUnit, Size, Space, Style, TextCombineUpright, TextOrientation, WritingMode,
 };
 use crate::diagnostics::{Diagnostic, Severity};
 use crate::error::ModelError;
@@ -307,6 +307,8 @@ struct FoStyle {
     break_after: Option<BreakValue>,
     break_inside: Option<BreakValue>,
     writing_mode: Option<WritingMode>,
+    text_orientation: Option<TextOrientation>,
+    text_combine_upright: Option<TextCombineUpright>,
     indent: Option<f64>,
     text_transform: Option<String>,
     vertical_align: Option<String>,
@@ -347,6 +349,10 @@ impl FoStyle {
         if let Some(mode) = self.writing_mode {
             style.writing_mode = mode;
         }
+        if let Some(orientation) = self.text_orientation {
+            style.text_orientation = orientation;
+        }
+        style.combine_upright = self.text_combine_upright;
         style.margin_top = self
             .space_before
             .resolved()
@@ -424,6 +430,8 @@ impl FoStyle {
             style.decoration = Some(DecorationKind::Overline);
         }
         style.writing_mode = self.writing_mode;
+        style.text_orientation = self.text_orientation;
+        style.text_combine_upright = self.text_combine_upright;
         if let Some(indent) = self.indent {
             style.indent = Some(Indent::Length(length_value(indent)));
         }
@@ -2677,6 +2685,21 @@ impl Context {
                 Some(value) => style.writing_mode = Some(value),
                 None => self.bad_value(element, key, raw),
             },
+            "text-orientation" => match TextOrientation::from_name(raw) {
+                Some(value) => style.text_orientation = Some(value),
+                None => self.bad_value(element, key, raw),
+            },
+            "text-combine-upright" | "text-combine-horizontal" => {
+                let trimmed = raw.trim();
+                if trimmed.eq_ignore_ascii_case("none") {
+                    style.text_combine_upright = None;
+                } else {
+                    match TextCombineUpright::from_name(trimmed) {
+                        Some(value) => style.text_combine_upright = Some(value),
+                        None => self.bad_value(element, key, raw),
+                    }
+                }
+            }
             "vertical-align" => self.apply_vertical_align(element, style, key, raw),
             "alignment-baseline" => self.apply_alignment_baseline(element, style, raw),
             "baseline-shift" => match raw.trim() {

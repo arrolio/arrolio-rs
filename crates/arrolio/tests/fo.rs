@@ -1,3 +1,4 @@
+use arrolio::common::{TextCombineUpright, TextOrientation};
 use arrolio::flowables::{Flowable, TextFlowable};
 use arrolio::fo::compile;
 use arrolio::geometry::length_to_pt;
@@ -76,4 +77,43 @@ fn compiles_page_masters_blocks_and_diagnostics() {
 #[test]
 fn rejects_documents_without_fo_root() {
     assert!(compile("<html/>").is_err());
+}
+
+#[test]
+fn compiles_vertical_text_orientation_and_tate_chu_yoko() {
+    let xml = r#"
+<fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">
+  <fo:layout-master-set>
+    <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="20mm">
+      <fo:region-body/>
+    </fo:simple-page-master>
+  </fo:layout-master-set>
+  <fo:page-sequence master-reference="A4">
+    <fo:flow flow-name="xsl-region-body">
+      <fo:block font-family="Times-Roman" font-size="10pt" writing-mode="tb-rl" text-orientation="upright" text-combine-upright="digits 2">縦書き12</fo:block>
+      <fo:block text-combine-horizontal="all">縦書き34</fo:block>
+    </fo:flow>
+  </fo:page-sequence>
+</fo:root>
+"#;
+    let compiled = compile(xml).expect("compiles");
+    let blocks: Vec<&TextFlowable> = compiled
+        .flowables
+        .iter()
+        .filter_map(|flowable| match flowable {
+            Flowable::Text(text) => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0].style.text_orientation, TextOrientation::Upright);
+    assert_eq!(
+        blocks[0].style.combine_upright,
+        Some(TextCombineUpright::Digits(2))
+    );
+    assert_eq!(
+        blocks[1].style.combine_upright,
+        Some(TextCombineUpright::All)
+    );
+    assert_eq!(blocks[1].style.text_orientation, TextOrientation::Mixed);
 }

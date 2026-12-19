@@ -15,6 +15,7 @@ use ttf_parser::{head, hhea, loca, maxp, os2, vorg, GlyphId};
 
 use crate::error::{ModelError, Result};
 use crate::font_tables;
+use crate::gsub::VerticalSubstitutions;
 
 /// Whether `character` is a Unicode variation selector (VS1–VS16 in
 /// U+FE00–U+FE0F or VS17–VS256 in U+E0100–U+E01EF).
@@ -112,6 +113,9 @@ pub struct EmbeddedFont {
     pub cap_height: i64,
     /// Vertical metrics for PDF vertical writing (`/DW2`, `/W2`, `/VORG`).
     pub vertical_metrics: VerticalMetrics,
+    /// Vertical glyph substitutions (`vert` / `vrt2`) from the source
+    /// font's `GSUB` table, keyed by original glyph id.
+    pub vertical_substitutions: BTreeMap<u16, u16>,
 }
 
 impl EmbeddedFont {
@@ -163,6 +167,7 @@ pub struct Embedder {
     vertical_ascender: Option<i16>,
     vorg_default_y: Option<i16>,
     vorg_origins: BTreeMap<u16, i16>,
+    vertical_substitutions: VerticalSubstitutions,
     units_per_em: u16,
     font_bbox: [i64; 4],
     ascent: i64,
@@ -203,6 +208,9 @@ impl Embedder {
             }
             None => (None, BTreeMap::new()),
         };
+        let vertical_substitutions = font_tables::table(&face, b"GSUB")
+            .map(VerticalSubstitutions::from_gsub_table)
+            .unwrap_or_default();
         let head_table = font_tables::table(&face, b"head").and_then(head::Table::parse);
         let units_per_em = head_table.map(|head| head.units_per_em).unwrap_or(1000);
         let font_bbox = match head_table {
@@ -246,6 +254,7 @@ impl Embedder {
             vertical_ascender,
             vorg_default_y,
             vorg_origins,
+            vertical_substitutions,
             units_per_em,
             font_bbox,
             ascent,
@@ -295,6 +304,54 @@ impl Embedder {
     /// The original `cmap` glyph id for `codepoint`, or 0 when absent.
     pub fn glyph_id_for_codepoint(&self, codepoint: u32) -> u16 {
         self.unicode_to_gid.get(&codepoint).copied().unwrap_or(0)
+    }
+
+    /// The font's `GSUB` vertical glyph substitutions (`vrt2` preferred
+    /// over `vert`).
+    pub fn vertical_substitutions(&self) -> &VerticalSubstitutions {
+        &self.vertical_substitutions
+    }
+
+    /// The vertical-form glyph id for `glyph_id` (`vert` / `vrt2`), or
+    /// `glyph_id` when the font has no vertical substitution.
+    pub fn vertical_glyph_id(&self, glyph_id: u16) -> u16 {
+        self.vertical_substitutions.substitute(glyph_id)
+    }
+
+    /// The original-font vertical-form glyph id for `codepoint`.
+    pub fn vertical_glyph_id_for_codepoint(&self, codepoint: u32) -> u16 {
+        self.vertical_glyph_id(self.glyph_id_for_codepoint(codepoint))
+    }
+
+    /// The original-font vertical-form glyph id for `codepoint` with an
+    /// optional Ideographic Variation Sequence selector, applied after
+    /// the variation glyph is selected.
+    pub fn vertical_glyph_id_for_codepoint_with_variation(
+        &self,
+        codepoint: u32,
+        variation_selector: Option<u32>,
+    ) -> u16 {
+        self.vertical_glyph_id(
+            self.glyph_id_for_codepoint_with_variation(codepoint, variation_selector),
+        )
+    }
+
+    /// The subset-state vertical-form glyph id for `codepoint` after
+    /// [`Embedder::embed`] / [`Embedder::embed_with_variations_and_vertical`].
+    pub fn subset_vertical_gid_for_codepoint(&self, codepoint: u32) -> u16 {
+        self.subset_vertical_gid_for_codepoint_with_variation(codepoint, None)
+    }
+
+    /// Subset-state counterpart of
+    /// [`Embedder::vertical_glyph_id_for_codepoint_with_variation`].
+    pub fn subset_vertical_gid_for_codepoint_with_variation(
+        &self,
+        codepoint: u32,
+        variation_selector: Option<u32>,
+    ) -> u16 {
+        self.vertical_glyph_id(
+            self.subset_gid_for_codepoint_with_variation(codepoint, variation_selector),
+        )
     }
 
     fn variation_gid(&self, base: u32, selector: u32) -> Option<u16> {
@@ -378,7 +435,19 @@ impl Embedder {
         codepoints: &[u32],
         variations: &[(char, char)],
     ) -> Result<SubsetFont> {
-        let build = self.build_subset(codepoints, variations)?;
+        self.subset_with_variations_and_vertical(codepoints, variations, false)
+    }
+
+    /// Like [`Embedder::subset_with_variations`], also retaining the
+    /// vertical glyph substitutions (`vrt2` / `vert`) of every requested
+    /// glyph when `vertical` is true.
+    pub fn subset_with_variations_and_vertical(
+        &self,
+        codepoints: &[u32],
+        variations: &[(char, char)],
+        vertical: bool,
+    ) -> Result<SubsetFont> {
+        let build = self.build_subset(codepoints, variations, vertical)?;
         Ok(SubsetFont {
             bytes: build.bytes,
             gid_map: build.gid_map,
@@ -391,6 +460,12 @@ impl Embedder {
         self.embed_with_variations(codepoints, &[])
     }
 
+    /// Like [`Embedder::embed`], also retaining the vertical glyph
+    /// substitutions of every requested glyph.
+    pub fn embed_vertical(&mut self, codepoints: &[u32]) -> Result<EmbeddedFont> {
+        self.embed_with_variations_and_vertical(codepoints, &[], true)
+    }
+
     /// Like [`Embedder::embed`], also retaining the Ideographic Variation
     /// Sequences `(base, selector)`. Variation glyphs are added to the
     /// subset glyph closure and their `ToUnicode` entry maps back to the
@@ -401,7 +476,21 @@ impl Embedder {
         codepoints: &[u32],
         variations: &[(char, char)],
     ) -> Result<EmbeddedFont> {
-        let build = self.build_subset(codepoints, variations)?;
+        self.embed_with_variations_and_vertical(codepoints, variations, false)
+    }
+
+    /// Like [`Embedder::embed_with_variations`], also retaining the
+    /// vertical glyph substitutions (`vrt2` / `vert`) of every requested
+    /// glyph when `vertical` is true. Substituted glyphs are included in
+    /// the subset closure, their widths, and `ToUnicode` (mapped back to
+    /// the base code point unless another code point owns the glyph).
+    pub fn embed_with_variations_and_vertical(
+        &mut self,
+        codepoints: &[u32],
+        variations: &[(char, char)],
+        vertical: bool,
+    ) -> Result<EmbeddedFont> {
+        let build = self.build_subset(codepoints, variations, vertical)?;
         let cp_to_gid: BTreeMap<u32, u16> = self
             .unicode_to_gid
             .iter()
@@ -417,6 +506,32 @@ impl Embedder {
             if let std::collections::btree_map::Entry::Vacant(entry) = gid_to_cp.entry(gid) {
                 entry.insert(base);
                 to_unicode_order.push((gid, base));
+            }
+        }
+        // Vertical substitution glyphs likewise map back to their base
+        // code point (or variation's base code point) in ToUnicode.
+        if vertical {
+            let mut candidates: Vec<(u16, u32)> = cp_to_gid
+                .iter()
+                .map(|(&codepoint, &gid)| (gid, codepoint))
+                .collect();
+            candidates.extend(
+                build
+                    .variation_to_gid
+                    .iter()
+                    .map(|(&(base, _selector), &gid)| (gid, base)),
+            );
+            for (gid, base_codepoint) in candidates {
+                let substituted = self.vertical_glyph_id(gid);
+                if substituted == gid || !build.closure.contains(&substituted) {
+                    continue;
+                }
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    gid_to_cp.entry(substituted)
+                {
+                    entry.insert(base_codepoint);
+                    to_unicode_order.push((substituted, base_codepoint));
+                }
             }
         }
         let units_per_em = i64::from(self.units_per_em.max(1));
@@ -451,6 +566,7 @@ impl Embedder {
             descent: self.descent,
             cap_height: self.cap_height,
             vertical_metrics,
+            vertical_substitutions: self.vertical_substitutions.substitutions().clone(),
         })
     }
 
@@ -490,7 +606,12 @@ impl Embedder {
         }
     }
 
-    fn build_subset(&self, codepoints: &[u32], variations: &[(char, char)]) -> Result<SubsetBuild> {
+    fn build_subset(
+        &self,
+        codepoints: &[u32],
+        variations: &[(char, char)],
+        vertical: bool,
+    ) -> Result<SubsetBuild> {
         let face = font_tables::raw_face(&self.data).ok_or_else(|| {
             ModelError::Validation(format!("failed to parse font {}", self.font_path.display()))
         })?;
@@ -523,6 +644,13 @@ impl Embedder {
             if let Some(gid) = self.glyph_id_for_variation(base, selector) {
                 requested.insert(gid);
             }
+        }
+        if vertical {
+            let substituted: Vec<u16> = requested
+                .iter()
+                .map(|gid| self.vertical_glyph_id(*gid))
+                .collect();
+            requested.extend(substituted);
         }
         requested.insert(0);
         for gid in &requested {
@@ -636,33 +764,62 @@ impl Embedder {
 
 /// Converts a Unicode string into a 2-byte-big-endian glyph-id sequence
 /// for an Identity-H-encoded CIDFont, mirroring Ruby
-/// `Arrolio::Font::TextEncoder`.
+/// `Arrolio::Font::TextEncoder`. A vertical encoder additionally applies
+/// the font's `vrt2` / `vert` glyph substitutions to every encoded glyph.
 #[derive(Debug, Clone, Copy)]
 pub struct TextEncoder<'a> {
     embedder: &'a Embedder,
+    vertical: bool,
 }
 
 impl<'a> TextEncoder<'a> {
+    /// Creates a horizontal (non-vertical-substituting) encoder.
     pub fn new(embedder: &'a Embedder) -> Self {
-        Self { embedder }
+        Self {
+            embedder,
+            vertical: false,
+        }
+    }
+
+    /// Creates an encoder, enabling `vrt2` / `vert` vertical glyph
+    /// substitution when `vertical` is true.
+    pub fn with_vertical(embedder: &'a Embedder, vertical: bool) -> Self {
+        Self { embedder, vertical }
     }
 
     pub fn embedder(&self) -> &'a Embedder {
         self.embedder
     }
 
+    /// Whether horizontal glyph substitution is replaced by vertical
+    /// `vrt2` / `vert` substitution.
+    pub fn vertical(&self) -> bool {
+        self.vertical
+    }
+
     /// Encodes `text` as big-endian glyph ids. A base character followed
     /// by a variation selector (`U+FE00`–`U+FE0F` or `U+E0100`–`U+E01EF`)
     /// is emitted as a single glyph id resolved through the font's UVS
     /// mapping (falling back to the base glyph when the sequence is
-    /// undefined); the selector itself is not encoded.
+    /// undefined); the selector itself is not encoded. In vertical mode
+    /// each glyph id is replaced by its `vrt2` / `vert` substitute.
     pub fn encode(&self, text: &str) -> Vec<u8> {
+        self.encode_with(text, self.vertical)
+    }
+
+    /// Encodes `text` with vertical `vrt2` / `vert` glyph substitution,
+    /// regardless of this encoder's configured mode.
+    pub fn encode_vertical(&self, text: &str) -> Vec<u8> {
+        self.encode_with(text, true)
+    }
+
+    fn encode_with(&self, text: &str, vertical: bool) -> Vec<u8> {
         let characters: Vec<char> = text.chars().collect();
         let mut bytes = Vec::with_capacity(characters.len() * 2);
         let mut index = 0;
         while index < characters.len() {
             let character = characters[index];
-            if !is_variation_selector(character) {
+            let mut gid = if !is_variation_selector(character) {
                 if let Some(&selector) = characters
                     .get(index + 1)
                     .filter(|next| is_variation_selector(**next))
@@ -671,14 +828,22 @@ impl<'a> TextEncoder<'a> {
                         u32::from(character),
                         Some(u32::from(selector)),
                     );
-                    bytes.extend_from_slice(&gid.to_be_bytes());
                     index += 2;
-                    continue;
+                    gid
+                } else {
+                    let gid = self.embedder.subset_gid_for_codepoint(u32::from(character));
+                    index += 1;
+                    gid
                 }
+            } else {
+                let gid = self.embedder.subset_gid_for_codepoint(u32::from(character));
+                index += 1;
+                gid
+            };
+            if vertical {
+                gid = self.embedder.vertical_glyph_id(gid);
             }
-            let gid = self.embedder.subset_gid_for_codepoint(u32::from(character));
             bytes.extend_from_slice(&gid.to_be_bytes());
-            index += 1;
         }
         bytes
     }

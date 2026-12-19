@@ -139,6 +139,13 @@
     "writing_mode": {
       "enum": ["lr_tb", "rl_tb", "tb_rl", "tb_lr"]
     },
+    "text_orientation": {
+      "enum": ["mixed", "upright", "sideways"]
+    },
+    "text_combine_upright": {
+      "type": "string",
+      "pattern": "^(all|digits( [1-4])?)$"
+    },
     "direction": {
       "enum": ["ltr", "rtl"]
     },
@@ -287,6 +294,12 @@
         },
         "writing_mode": {
           "$ref": "#/$defs/writing_mode"
+        },
+        "text_orientation": {
+          "$ref": "#/$defs/text_orientation"
+        },
+        "text_combine_upright": {
+          "$ref": "#/$defs/text_combine_upright"
         },
         "indent": {
           "oneOf": [

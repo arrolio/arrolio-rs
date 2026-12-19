@@ -9,6 +9,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::error::{ModelError, Result};
 use crate::font_tables;
+use crate::gsub::VerticalSubstitutions;
 
 const UNITS_PER_EM: f64 = 1000.0;
 
@@ -185,6 +186,7 @@ pub struct TrueTypeMetrics {
     vertical_advances: Option<Vec<u16>>,
     vertical_ascender: Option<i16>,
     vertical_descender: Option<i16>,
+    vertical_substitutions: VerticalSubstitutions,
 }
 
 impl TrueTypeMetrics {
@@ -213,6 +215,9 @@ impl TrueTypeMetrics {
             .map(|os2| os2.capital_height().unwrap_or(700));
         let vertical_advances = font_tables::vertical_glyph_advances(&face);
         let vhea = font_tables::table(&face, b"vhea").and_then(ttf_parser::vhea::Table::parse);
+        let vertical_substitutions = font_tables::table(&face, b"GSUB")
+            .map(VerticalSubstitutions::from_gsub_table)
+            .unwrap_or_default();
         Ok(Self {
             font_name: font_name.to_string(),
             units_per_em,
@@ -224,6 +229,7 @@ impl TrueTypeMetrics {
             vertical_advances,
             vertical_ascender: vhea.map(|table| table.ascender),
             vertical_descender: vhea.map(|table| table.descender),
+            vertical_substitutions,
         })
     }
 
@@ -305,7 +311,9 @@ impl TrueTypeMetrics {
     }
 
     /// Vertical advance of `gid` scaled by `font_size`. Uses `vmtx` when
-    /// present and the em advance (`units_per_em`) otherwise.
+    /// present and the em advance (`units_per_em`) otherwise. `gid` is
+    /// taken as-is (already resolved through the vertical substitution
+    /// map when applicable).
     pub fn vertical_advance_by_gid(&self, gid: u16, font_size: f64) -> f64 {
         let advance = self
             .vertical_advances
@@ -315,12 +323,28 @@ impl TrueTypeMetrics {
         f64::from(advance) * font_size / self.units_per_em()
     }
 
-    /// Vertical advance of `character` scaled by `font_size` (0 when the
+    /// Vertical-form glyph id for `character` (`vrt2` / `vert`
+    /// substitution applied to the cmap glyph), or `None` when the
+    /// character is not in the font's cmap.
+    pub fn vertical_glyph_id(&self, character: char) -> Option<u16> {
+        let gid = self.cmap.get(&(character as u32)).copied()?;
+        Some(self.vertical_substitutions.substitute(gid))
+    }
+
+    /// The font's vertical glyph substitutions (`vrt2` preferred over
+    /// `vert`).
+    pub fn vertical_substitutions(&self) -> &VerticalSubstitutions {
+        &self.vertical_substitutions
+    }
+
+    /// Vertical advance of `character` scaled by `font_size`, using the
+    /// vertical-form glyph when the font substitutes one (0 when the
     /// character is not in the font's cmap).
     pub fn vertical_advance(&self, character: char, font_size: f64) -> f64 {
         let Some(gid) = self.cmap.get(&(character as u32)).copied() else {
             return 0.0;
         };
+        let gid = self.vertical_substitutions.substitute(gid);
         self.vertical_advance_by_gid(gid, font_size)
     }
 }
@@ -414,6 +438,15 @@ impl Metrics {
         match self {
             Metrics::Afm(metrics) => metrics.vertical_advance(character, font_size),
             Metrics::TrueType(metrics) => metrics.vertical_advance(character, font_size),
+        }
+    }
+
+    /// Vertical-form glyph id for `character`, when the font has `GSUB`
+    /// vertical substitutions.
+    pub fn vertical_glyph_id(&self, character: char) -> Option<u16> {
+        match self {
+            Metrics::Afm(_) => None,
+            Metrics::TrueType(metrics) => metrics.vertical_glyph_id(character),
         }
     }
 }
@@ -662,6 +695,15 @@ impl GlyphMeasurer {
             Some(metrics) => metrics.vertical_advance(character, font_size),
             None => font_size,
         }
+    }
+
+    /// Vertical-form glyph id for `character`, or `None` when the
+    /// resolved metrics have no vertical substitution or the character
+    /// is unknown.
+    pub fn vertical_glyph_id(&self, character: char) -> Option<u16> {
+        self.metrics
+            .as_ref()
+            .and_then(|metrics| metrics.vertical_glyph_id(character))
     }
 
     pub fn space_width(&self, font_size: f64) -> f64 {

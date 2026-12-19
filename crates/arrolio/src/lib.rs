@@ -40,6 +40,7 @@ pub mod frame;
 pub mod generic_adapter;
 pub mod generic_flow_builder;
 pub mod geometry;
+pub mod gsub;
 pub mod harness;
 pub mod language;
 pub mod layout_spec;

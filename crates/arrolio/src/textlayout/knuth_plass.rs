@@ -7,9 +7,13 @@
 //! The breaker minimizes total demerits over an active-node dynamic
 //! program and returns the same `Line` shape as `greedy_layout`.
 
-use super::{measurer_for, BaselineShift, Line, ParagraphRun, PlacedRun, RunDirection};
+use super::{
+    measurer_for, BaselineShift, HorizontalMeasure, InlineMeasure, Line, ParagraphRun, PlacedRun,
+    RunDirection,
+};
 use crate::common::Alignment;
 use crate::fontmetrics::GlyphMeasurer;
+use crate::psm::Orientation;
 
 /// Penalty attached to a hyphen break.
 const HYPHEN_PENALTY: f64 = 50.0;
@@ -78,6 +82,8 @@ struct Signature {
     side_line: Option<String>,
     baseline_shift: Option<BaselineShift>,
     href: Option<String>,
+    vertical_orientation: Option<Orientation>,
+    tate_chu_yoko: bool,
 }
 
 impl Signature {
@@ -96,6 +102,8 @@ impl Signature {
             side_line: run.side_line.clone(),
             baseline_shift: run.baseline_shift,
             href: run.href.clone(),
+            vertical_orientation: run.vertical_orientation,
+            tate_chu_yoko: run.tate_chu_yoko,
         }
     }
 
@@ -116,6 +124,8 @@ impl Signature {
             baseline_shift: self.baseline_shift,
             href: self.href,
             direction: None,
+            vertical_orientation: self.vertical_orientation,
+            tate_chu_yoko: self.tate_chu_yoko,
         }
     }
 }
@@ -163,19 +173,30 @@ pub fn knuth_plass_layout_with_direction(
     align: Alignment,
     direction: Option<RunDirection>,
 ) -> Vec<Line> {
-    let items = build_items(runs, measurer);
-    let line_widths = [width];
-    let breaker = Breaker::new(&items, &line_widths, runs, align);
-    super::bidi::reorder_lines(breaker.layout(), runs, measurer, direction)
+    knuth_plass_layout_with_measure(runs, measurer, width, align, direction, &HorizontalMeasure)
 }
 
-fn measure(measurer: &GlyphMeasurer, text: &str, run: &ParagraphRun) -> f64 {
-    measurer.width_of_run(
-        text,
-        run.font_size * run.font_size_scale,
-        run.character_spacing,
-        0.0,
-    )
+pub(crate) fn knuth_plass_layout_with_measure(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    width: f64,
+    align: Alignment,
+    direction: Option<RunDirection>,
+    measure: &dyn InlineMeasure,
+) -> Vec<Line> {
+    let items = build_items(runs, measurer, measure);
+    let line_widths = [width];
+    let breaker = Breaker::new(&items, &line_widths, runs, align);
+    super::bidi::reorder_lines_with_measure(breaker.layout(), runs, measurer, direction, measure)
+}
+
+fn measure_text(
+    measurer: &GlyphMeasurer,
+    run: &ParagraphRun,
+    text: &str,
+    measure: &dyn InlineMeasure,
+) -> f64 {
+    measure.text_width(measurer, run, text)
 }
 
 /// Ruby's `\s` is ASCII whitespace only.
@@ -222,10 +243,14 @@ fn word_pieces(text: &str, base_offset: usize) -> Vec<WordPiece> {
     pieces
 }
 
-fn build_items(runs: &[ParagraphRun], measurer: &GlyphMeasurer) -> Vec<Item> {
+fn build_items(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    measure: &dyn InlineMeasure,
+) -> Vec<Item> {
     let mut items = Vec::new();
     for (run_index, run) in runs.iter().enumerate() {
-        build_items_for_run(run, run_index, measurer, &mut items);
+        build_items_for_run(run, run_index, measurer, measure, &mut items);
     }
     // Parfillskip: zero-width glue with infinite stretch before the
     // FINISHED penalty, so short final lines are always feasible.
@@ -246,6 +271,7 @@ fn build_items_for_run(
     run: &ParagraphRun,
     run_index: usize,
     fallback: &GlyphMeasurer,
+    measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
     if run.text.is_empty() {
@@ -253,9 +279,9 @@ fn build_items_for_run(
     }
     let run_measurer = measurer_for(run, fallback);
     if run.text.contains('\n') {
-        build_newline_items(run, run_index, &run_measurer, &run.text, items);
+        build_newline_items(run, run_index, &run_measurer, &run.text, measure, items);
     } else {
-        build_word_items(run, run_index, &run_measurer, &run.text, 0, items);
+        build_word_items(run, run_index, &run_measurer, &run.text, 0, measure, items);
     }
 }
 
@@ -266,13 +292,14 @@ fn build_newline_items(
     run_index: usize,
     run_measurer: &GlyphMeasurer,
     text: &str,
+    measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
     let segments: Vec<&str> = text.split('\n').collect();
     let mut base = 0usize;
     for (index, segment) in segments.iter().enumerate() {
         if !segment.is_empty() {
-            build_word_items(run, run_index, run_measurer, segment, base, items);
+            build_word_items(run, run_index, run_measurer, segment, base, measure, items);
         }
         base += segment.chars().count() + 1;
         if index + 1 < segments.len() {
@@ -291,14 +318,15 @@ fn build_word_items(
     run_measurer: &GlyphMeasurer,
     text: &str,
     base_offset: usize,
+    measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
-    let space_width = measure(run_measurer, " ", run);
+    let space_width = measure_text(run_measurer, run, " ", measure);
     let stretch = space_width * 0.5;
     let shrink = space_width * 0.33;
     for piece in word_pieces(text, base_offset) {
         if piece.whitespace {
-            let width = measure(run_measurer, &piece.text, run);
+            let width = measure_text(run_measurer, run, &piece.text, measure);
             items.push(Item::Glue {
                 width,
                 stretch,
@@ -311,6 +339,7 @@ fn build_word_items(
                 run_measurer,
                 &piece.text,
                 piece.offset,
+                measure,
                 items,
             );
         } else if !piece.text.is_empty() {
@@ -320,6 +349,7 @@ fn build_word_items(
                 run_measurer,
                 &piece.text,
                 piece.offset,
+                measure,
                 items,
             );
         }
@@ -336,6 +366,7 @@ fn push_word_boxes(
     run_measurer: &GlyphMeasurer,
     text: &str,
     offset: usize,
+    measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
     let chars: Vec<char> = text.chars().collect();
@@ -347,7 +378,7 @@ fn push_word_boxes(
             continue;
         }
         let segment: String = chars[start..cut].iter().collect();
-        let width = measure(run_measurer, &segment, run);
+        let width = measure_text(run_measurer, run, &segment, measure);
         items.push(Item::Box {
             width,
             run_index,
@@ -373,6 +404,7 @@ fn build_hyphenated_word(
     run_measurer: &GlyphMeasurer,
     word: &str,
     offset: usize,
+    measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
     let mut part_offset = offset;
@@ -382,7 +414,7 @@ fn build_hyphenated_word(
         if character == '-' {
             if !chunk.is_empty() {
                 let char_length = chunk.chars().count();
-                let width = measure(run_measurer, &chunk, run);
+                let width = measure_text(run_measurer, run, &chunk, measure);
                 items.push(Item::Box {
                     width,
                     run_index,
@@ -392,7 +424,7 @@ fn build_hyphenated_word(
                 part_offset += char_length;
                 chunk.clear();
             }
-            let hyphen_width = measure(run_measurer, "-", run);
+            let hyphen_width = measure_text(run_measurer, run, "-", measure);
             items.push(Item::Box {
                 width: hyphen_width,
                 run_index,
@@ -415,7 +447,7 @@ fn build_hyphenated_word(
     }
     if !chunk.is_empty() {
         let char_length = chunk.chars().count();
-        let width = measure(run_measurer, &chunk, run);
+        let width = measure_text(run_measurer, run, &chunk, measure);
         items.push(Item::Box {
             width,
             run_index,

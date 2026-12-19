@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::common::WritingMode;
+use crate::common::{TextCombineUpright, TextOrientation, WritingMode};
 use crate::error::{ModelError, Result};
 
 /// A YAML-shaped scalar style attribute. Ruby symbols are represented as
@@ -275,6 +275,12 @@ pub struct Definition {
     /// `tb_rl`, `tb_lr` or the CSS spellings `horizontal-tb`,
     /// `vertical-rl`, `vertical-lr`.
     pub writing_mode: Option<WritingMode>,
+    /// Vertical text orientation (`text_orientation` / `text-orientation`):
+    /// `mixed`, `upright` or `sideways`.
+    pub text_orientation: Option<TextOrientation>,
+    /// Tate-chu-yoko combination (`text_combine_upright` /
+    /// `text-combine-upright`): `all`, `digits`, or `digits N`.
+    pub text_combine_upright: Option<TextCombineUpright>,
     pub text_transform: Option<StyleValue>,
 }
 
@@ -312,6 +318,8 @@ impl Default for Definition {
             wavy: false,
             side_line: None,
             writing_mode: None,
+            text_orientation: None,
+            text_combine_upright: None,
             text_transform: None,
         }
     }
@@ -328,12 +336,7 @@ impl Definition {
     pub fn from_map(attrs: &BTreeMap<String, StyleValue>) -> Self {
         let mut merged: BTreeMap<String, StyleValue> = default_map();
         for (key, value) in attrs {
-            let normalized = if key == "writing-mode" {
-                "writing_mode"
-            } else {
-                key.as_str()
-            };
-            merged.insert(normalized.to_string(), value.clone());
+            merged.insert(normalized_style_key(key).to_string(), value.clone());
         }
         let get = |key: &str| merged.get(key).cloned().unwrap_or(StyleValue::Null);
         let float = |key: &str| float_value(&get(key));
@@ -377,6 +380,8 @@ impl Definition {
             wavy: flag("wavy"),
             side_line: side_line_value(&get("side_line")),
             writing_mode: writing_mode_value(&get("writing_mode")),
+            text_orientation: text_orientation_value(&get("text_orientation")),
+            text_combine_upright: text_combine_upright_value(&get("text_combine_upright")),
             text_transform: optional("text_transform"),
         }
     }
@@ -504,10 +509,71 @@ impl Definition {
             },
         );
         map.insert(
+            "text_orientation".to_string(),
+            match self.text_orientation {
+                Some(orientation) => StyleValue::Str(orientation.as_str().to_string()),
+                None => StyleValue::Null,
+            },
+        );
+        map.insert(
+            "text_combine_upright".to_string(),
+            match self.text_combine_upright {
+                Some(combine) => StyleValue::Str(combine.css_value()),
+                None => StyleValue::Null,
+            },
+        );
+        map.insert(
             "text_transform".to_string(),
             self.text_transform.clone().unwrap_or(StyleValue::Null),
         );
         map
+    }
+}
+
+/// Normalizes hyphenated style attribute keys (`writing-mode`,
+/// `text-orientation`, `text-combine-upright`) to their `snake_case`
+/// field spellings.
+fn normalized_style_key(key: &str) -> &str {
+    match key {
+        "writing-mode" => "writing_mode",
+        "text-orientation" => "text_orientation",
+        "text-combine-upright" => "text_combine_upright",
+        other => other,
+    }
+}
+
+/// Normalizes the `text_orientation` style attribute (`text_orientation`
+/// or `text-orientation`): CSS keywords map to [`TextOrientation`];
+/// unknown or blank values yield `None`.
+fn text_orientation_value(value: &StyleValue) -> Option<TextOrientation> {
+    match value {
+        StyleValue::Null => None,
+        StyleValue::Str(text) => TextOrientation::from_name(text),
+        other => TextOrientation::from_name(&string_value(other)),
+    }
+}
+
+/// Normalizes the `text_combine_upright` style attribute
+/// (`text_combine_upright` or `text-combine-upright`): CSS keywords map
+/// to [`TextCombineUpright`]; `none`, false, blank and unknown values
+/// yield `None`.
+fn text_combine_upright_value(value: &StyleValue) -> Option<TextCombineUpright> {
+    match value {
+        StyleValue::Null => None,
+        StyleValue::Bool(false) => None,
+        StyleValue::Bool(true) => Some(TextCombineUpright::All),
+        StyleValue::Str(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty()
+                || trimmed.eq_ignore_ascii_case("none")
+                || trimmed.eq_ignore_ascii_case("false")
+            {
+                None
+            } else {
+                TextCombineUpright::from_name(trimmed)
+            }
+        }
+        other => TextCombineUpright::from_name(&string_value(other)),
     }
 }
 
@@ -595,12 +661,7 @@ impl Registry {
         let mut merged: BTreeMap<String, StyleValue> = BTreeMap::new();
         for attrs in chain.iter().rev() {
             for (key, value) in attrs.iter() {
-                let normalized = if key == "writing-mode" {
-                    "writing_mode"
-                } else {
-                    key.as_str()
-                };
-                merged.insert(normalized.to_string(), value.clone());
+                merged.insert(normalized_style_key(key).to_string(), value.clone());
             }
         }
         merged.remove("parent");

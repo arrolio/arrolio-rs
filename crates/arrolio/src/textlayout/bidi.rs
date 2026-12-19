@@ -4,7 +4,7 @@
 
 use unicode_bidi::{Level, ParagraphBidiInfo};
 
-use super::{chunk_widths, measurer_for, Line, ParagraphRun, PlacedRun};
+use super::{chunk_widths, measurer_for, InlineMeasure, Line, ParagraphRun, PlacedRun};
 use crate::fontmetrics::GlyphMeasurer;
 
 /// Resolved inline direction of a laid-out [`ParagraphRun`].
@@ -57,20 +57,26 @@ pub(crate) fn base_direction(
 /// L1/L2. Placement runs are split at level-run boundaries; each resulting
 /// run carries its resolved direction while keeping its text in logical
 /// order (the renderer reverses right-to-left runs when drawing).
-pub(crate) fn reorder_lines(
+pub(crate) fn reorder_lines_with_measure(
     lines: Vec<Line>,
     runs: &[ParagraphRun],
     measurer: &GlyphMeasurer,
     explicit: Option<RunDirection>,
+    measure: &dyn InlineMeasure,
 ) -> Vec<Line> {
     let base = level_for(base_direction(runs, explicit));
     lines
         .into_iter()
-        .map(|line| reorder_line(line, base, measurer))
+        .map(|line| reorder_line(line, base, measurer, measure))
         .collect()
 }
 
-fn reorder_line(mut line: Line, base: Level, measurer: &GlyphMeasurer) -> Line {
+fn reorder_line(
+    mut line: Line,
+    base: Level,
+    measurer: &GlyphMeasurer,
+    measure: &dyn InlineMeasure,
+) -> Line {
     let original = std::mem::take(&mut line.placed_runs);
     let mut text = String::new();
     let mut cells: Vec<(usize, char)> = Vec::new();
@@ -130,13 +136,8 @@ fn reorder_line(mut line: Line, base: Level, measurer: &GlyphMeasurer) -> Line {
                 .collect();
             sub_run.direction = Some(direction);
             let run_measurer = measurer_for(&sub_run, measurer);
-            let widths = chunk_widths(&sub_run, &run_measurer);
-            let run_width = run_measurer.width_of_run(
-                &sub_run.text,
-                sub_run.font_size * sub_run.font_size_scale,
-                sub_run.character_spacing,
-                sub_run.word_spacing,
-            );
+            let widths = chunk_widths(&sub_run, &run_measurer, measure);
+            let run_width = measure.run_width(&run_measurer, &sub_run, &sub_run.text);
             reordered.push(PlacedRun {
                 run: sub_run,
                 x_offset,

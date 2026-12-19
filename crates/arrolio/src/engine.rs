@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::common::{
     Alignment, CharacterGrid, DecorationKind, ImageRef, Length, PathCommand, PathOp, Point, Rect,
-    Size, Style, WritingMode,
+    Size, Style, TextOrientation, WritingMode,
 };
 use crate::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
@@ -27,7 +27,10 @@ use crate::psm::{
     Region, Run, RunDecoration, RunDecorationKind, Stream, StructChild, StructNamespace,
     StructNode, TextBlock, TextDirection, TextRun,
 };
-use crate::textlayout::vertical::{layout_vertical, orientation_for_text, VerticalLayout};
+use crate::textlayout::vertical::{
+    layout_vertical_with, orientation_for_text_with, tcy_cell_advance, vertical_advance,
+    VerticalLayout, VerticalLayoutOptions,
+};
 use crate::textlayout::{BaselineShift, ParagraphRun, RunDirection};
 
 pub use crate::flowables::Flowable;
@@ -690,11 +693,12 @@ fn vertical_text(flowable: &Flowable) -> Option<&TextFlowable> {
 }
 
 /// Lays a vertical text flowable out into columns whose inline length is
-/// bounded by `column_length` (the body region height).
+/// bounded by `column_length` (the body region height), applying the
+/// style's `text-orientation` and `text-combine-upright` settings.
 fn vertical_layout_for(text: &TextFlowable, column_length: f64) -> VerticalLayout {
     let style = &text.style;
     let measurer = GlyphMeasurer::new(&style.font_name);
-    layout_vertical(
+    layout_vertical_with(
         &text.runs,
         &measurer,
         style.writing_mode,
@@ -702,6 +706,10 @@ fn vertical_layout_for(text: &TextFlowable, column_length: f64) -> VerticalLayou
         style.line_height(&measurer),
         style.align,
         style.line_break,
+        VerticalLayoutOptions {
+            text_orientation: style.text_orientation,
+            combine_upright: style.combine_upright,
+        },
     )
 }
 
@@ -1466,10 +1474,13 @@ pub(crate) fn to_psm_block(
 /// becomes a PSM `Line` whose baseline sits at the column's top edge
 /// (canonical top-left coordinates), with `size` covering the column
 /// advance (`width`) by the column length (`height`). Runs carry
-/// `direction: Ttb` and their UAX #50 orientation; rotated runs are
-/// anchored at the bottom of their inline span so the renderer's rotated
-/// frame draws them inside the column, and are shifted right by the
-/// ascender so the glyph ink stays within the column box.
+/// `direction: Ttb` and their resolved vertical orientation (UAX #50 or
+/// the style's `text-orientation`); rotated runs are anchored at the
+/// bottom of their inline span so the renderer's rotated frame draws them
+/// inside the column, and are shifted right by the ascender so the glyph
+/// ink stays within the column box. Upright glyph advances use the font's
+/// vertical metrics; a tate-chu-yoko group advances one em cell in total
+/// and carries a `text_combine_upright` marker in its run style `extra`.
 #[allow(clippy::too_many_arguments)]
 fn to_psm_vertical_block(
     layout: &VerticalLayout,
@@ -1498,9 +1509,20 @@ fn to_psm_vertical_block(
             let run_measurer = GlyphMeasurer::new(&font);
             let text = run.text.clone();
             text_length += text.chars().count();
-            let advances = formatted_advances(run, &text, size, &run_measurer, 0.0);
+            let orientation = run.vertical_orientation.unwrap_or_else(|| {
+                orientation_for_text_with(&text, style.text_orientation, style.combine_upright)
+                    .unwrap_or(Orientation::Upright)
+            });
+            let advances = formatted_vertical_advances(
+                run,
+                &text,
+                orientation,
+                run.tate_chu_yoko,
+                size,
+                &run_measurer,
+                0.0,
+            );
             let run_advance: f64 = advances.iter().sum();
-            let orientation = orientation_for_text(&text).unwrap_or(Orientation::Upright);
             let mut offset_x = 0.0;
             let mut offset_y = inline_offset + placed.x_offset;
             if orientation == Orientation::Rotated {
@@ -1526,6 +1548,17 @@ fn to_psm_vertical_block(
                 run_style.extra.insert(
                     "href".to_string(),
                     serde_json::Value::String(href.to_string()),
+                );
+            }
+            if run.tate_chu_yoko {
+                run_style.extra.insert(
+                    "text_combine_upright".to_string(),
+                    serde_json::Value::String(
+                        style
+                            .combine_upright
+                            .map(|combine| combine.css_value())
+                            .unwrap_or_else(|| "all".to_string()),
+                    ),
                 );
             }
             items.push(Run::TextRun(TextRun {
@@ -1585,6 +1618,45 @@ fn to_psm_vertical_block(
         kind: AnchorKind::Structure,
     });
     (text_block, anchor)
+}
+
+/// Per-glyph advances along a vertical column, in points: upright glyphs
+/// use the font's vertical (`vmtx`) advance, rotated glyphs their
+/// horizontal advance width, and a tate-chu-yoko group distributes one em
+/// cell evenly across its characters so the group advances one cell in
+/// total. Character/word spacing and justification stretch mirror
+/// [`formatted_advances`].
+#[allow(clippy::too_many_arguments)]
+fn formatted_vertical_advances(
+    run: &ParagraphRun,
+    text: &str,
+    orientation: Orientation,
+    tate_chu_yoko: bool,
+    size: f64,
+    measurer: &GlyphMeasurer,
+    justify_stretch: f64,
+) -> Vec<f64> {
+    let chars: Vec<char> = text.chars().collect();
+    if tate_chu_yoko && !chars.is_empty() {
+        let share = tcy_cell_advance(size) / chars.len() as f64;
+        return vec![share; chars.len()];
+    }
+    chars
+        .iter()
+        .enumerate()
+        .map(|(index, character)| {
+            let mut advance = vertical_advance(measurer, *character, size, orientation);
+            if index + 1 < chars.len() {
+                advance += run.character_spacing;
+            }
+            if *character == ' ' {
+                advance += run.word_spacing + justify_stretch;
+            } else if *character == '\u{a0}' {
+                advance += run.word_spacing;
+            }
+            advance
+        })
+        .collect()
 }
 
 /// Per-glyph advances in points, including the run's character spacing
@@ -1762,6 +1834,9 @@ fn style_from_text_style(style: &TextStyle) -> Style {
         align: Some(style.align),
         color: style.fill_color.clone(),
         decoration: single_decoration_kind(&text_style_decorations(style)),
+        text_orientation: (style.text_orientation != TextOrientation::Mixed)
+            .then_some(style.text_orientation),
+        text_combine_upright: style.combine_upright,
         ..Style::default()
     }
 }
