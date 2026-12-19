@@ -4,6 +4,22 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (native LayoutSpec DSL — loom dialect)
+
+- `arrolio::language::layoutspec` (`parse_layoutspec` / `print_layoutspec`):
+  lossless textual LayoutSpec dialect parsed through the PARG model
+  grammar artifact (`layoutspec "<version>" { ... }`), covering page
+  masters, styles, rules with selectors, streams, lanes, generated,
+  layers, hierarchy and publication; canonical printing (deterministic
+  `parse(print(spec)) == spec`).
+- Typed language diagnostics for dialect mismatch, malformed syntax,
+  invalid selectors, unknown constructors and closed-shape fields;
+  open shapes round-trip extras.
+- `docs/language.md` LayoutSpec (loom) section with syntax and a full
+  example; 9 tests in `tests/layoutspec_language.rs` (minimal,
+  magazine, Han layouts, error matrix, schema validation); full suite
+  at 534 tests.
+
 ### Added — 2026-12-20 (justification through layout → PSM → PPS → PDF)
 
 - `textlayout::Line` gains `ends_paragraph` (final and forced-break

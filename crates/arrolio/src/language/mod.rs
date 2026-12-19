@@ -1,5 +1,6 @@
 //! The Arrolio model languages: human-readable textual syntaxes for the
-//! Paged Stream Model (PSM) and the Page Presentation Stream (PPS).
+//! LayoutSpec layout language (loom), the Paged Stream Model (PSM) and the
+//! Page Presentation Stream (PPS).
 //!
 //! Every syntax is a lossless projection into the typed model: parsing a
 //! printed document returns the same model, and printing is deterministic
@@ -17,10 +18,12 @@
 //! # }
 //! ```
 
+pub mod layoutspec;
 pub mod pps;
 pub mod psm;
 mod syntax;
 
+pub use layoutspec::{parse as parse_layoutspec, print as print_layoutspec};
 pub use pps::{parse as parse_pps, print as print_pps};
 pub use psm::{parse as parse_psm, print as print_psm};
 pub use syntax::{Document, Form, Value};

@@ -1,15 +1,18 @@
-# Arrolio model languages — PSM and PPS
+# Arrolio model languages — LayoutSpec, PSM and PPS
 
 Arrolio models are the contract; JSON is one projection, and the **model
 languages** are the human-readable projections:
 
+- **LayoutSpec language** (`layoutspec`, the "loom" dialect) — the layout
+  language: page masters, styles, rules with selectors, streams, annotation
+  lanes, generated constructs, layers, hierarchy and publication.
 - **PSM language** (`psm`) — the Paged Stream Model: pages, regions, boxes,
   lines, runs, streams/fragments, anchors, structure tree, placed annotations,
   diagnostics.
 - **PPS language** (`pps`) — the Page Presentation Stream: one page's ordered
   drawing operations and resources.
 
-Both are lossless (`parse(print(model)) == model`), canonical and
+All are lossless (`parse(print(model)) == model`), canonical and
 deterministic: printing a model always produces the same text. Bare words and
 quoted strings both project to JSON strings in the model; bare words are the
 canonical spelling for enum-like values.
@@ -33,7 +36,7 @@ EBNF:
 
 ```ebnf
 document  = dialect, string, "{", fields, "}" ;
-dialect   = "psm" | "pps" ;
+dialect   = "layoutspec" | "psm" | "pps" ;
 fields    = { (word | string), ":", value, [ "," ] } ;
 value     = string | number | "true" | "false" | "null" | word
           | list | map | call | form ;
@@ -50,7 +53,7 @@ number    = [ "-" ], digit, { digit }, [ ".", digit, { digit } ],
 
 - `#` and `//` start end-of-line comments; whitespace is insignificant.
 - Strings use JSON escapes (`\"`, `\\`, `\n`, `\t`, `\uXXXX`, …).
-- The two dialects share value constructors for geometry:
+- Every dialect shares value constructors for geometry:
 
 | Constructor | JSON value |
 |---|---|
@@ -64,6 +67,82 @@ number    = [ "-" ], digit, { digit }, [ ".", digit, { digit } ],
 Field names match the JSON contract (`media_box`, `page_master`, `struct_id`,
 `break`, …). Tagged variants are written as forms named after their tag value
 (`text_block { … }`, `draw_shape { … }`).
+
+## LayoutSpec language (`layoutspec`, "loom")
+
+Top-level fields: `page_masters`, `styles`, `rules`, `streams`,
+`annotation_lanes`, `generated`, `layers`, `hierarchy`, `publication`. The
+document header carries the schema id (always `arrolio.layoutspec`) and schema
+version. It is a typed, human-readable DSL for the layout language: rules
+select content roles (never a foreign content syntax), and unsupported
+constructs are typed diagnostics.
+
+The canonical projection spells size and character-grid objects as `size(...)`
+and `grid(...)` calls; `rect(...)`, `point(...)`, `range(...)` and path
+commands are accepted wherever their JSON shapes fit. Unknown fields in closed
+model shapes (page masters, regions, columns, rules, streams, lanes,
+counters/string-set/bookmarks, layers, hierarchy levels) and unknown
+forms/constructors raise a typed language error; open shapes (`styles`
+values, `generated`, `targets` items, `publication` and arbitrary maps)
+preserve extra properties.
+
+```
+layoutspec "0.1.0" {
+  page_masters: {
+    body: {
+      size: A4
+      margins: {top: 72, right: 72, bottom: 72, left: 72}
+      bleed: 0
+      regions: {
+        body: {name: "body", side: body, extent: 451.28, alignment: justify}
+        footnote: {name: "footnote", side: body, extent: 100, alignment: left}
+      }
+      columns: {count: 2, gap: 18, rule: {width: 0.5, color: "#000000", style: "solid"}}
+      character_grid: grid(11.0, 18.0, 40, 30)
+    }
+  }
+  styles: {
+    body: {font: "Times-Roman", size: 11, leading: 14, align: justify}
+    heading: {font: "Times-Bold", size: 14, decoration: underline}
+  }
+  rules: [
+    {selector: "paragraph:first", style: {font: "Times-Roman", size: 11}}
+    {selector: "heading:nth(2), caption", style: {font: "Times-Bold", size: 14}}
+  ]
+  streams: [
+    {flow: body, target: ["body"]}
+    {flow: footnote, target: ["footnote"]}
+    {flow: "running:header", target: "body"}
+  ]
+  annotation_lanes: {
+    pron: {lane: over, size_ratio: 0.5, gap: 1, orientation: upright, collision: stack, allow_break: false}
+  }
+  generated: {
+    counters: [{name: "page", style: "decimal"}]
+    string_set: [{name: "section-title", selector: heading}]
+    targets: [{name: "page-ref", selector: heading, format: "decimal"}]
+    bookmarks: [{selector: heading, level: 1}]
+  }
+  layers: [{id: "layer-main", name: "Main", default: true}]
+  hierarchy: {levels: [{name: "part", toc: true}, {name: "chapter", numbering: "roman", toc: true}]}
+  publication: {
+    title: "Example Bulletin"
+    languages: ["en", "fr"]
+    content_types: ["article", {kind: "column", page_template: "column"}]
+    templates: {article: {page_master: "body"}}
+  }
+}
+```
+
+- Selectors are quoted strings: `name`, `name:first`, `name:left`,
+  `name:right`, `name:nth(2)`, and comma-separated lists (`"caption, note"`).
+- Stream flows are `body`, `footnote`, `float`, `annotation` or
+  `"running:<name>"`; targets are a region name or a list of region names.
+- Lengths are bare numbers (points) or `{value: 10.0, unit: mm}`.
+- `annotation_lanes` map a lane name to a `LaneSpec` (`lane`: `over`,
+  `under`, `inline_after`, `margin`, `marks`, `interlinear`, `marker`,
+  `side-line`, `annotation`).
+- `character_grid` uses the `grid(...)` constructor (Han 字格/行格).
 
 ## PSM language
 
@@ -228,13 +307,18 @@ pps "0.1.0" {
 ## Rust API
 
 ```rust
-use arrolio::language::{parse_psm, print_psm, parse_pps, print_pps};
+use arrolio::language::{
+    parse_layoutspec, parse_pps, parse_psm, print_layoutspec, print_pps, print_psm,
+};
 
 let text = print_psm(&document)?;          // canonical PSM source
 let parsed = parse_psm(&text)?;            // typed LayoutDocument
 
 let pps_text = print_pps(&page)?;          // canonical PPS source
 let page = parse_pps(&pps_text)?;          // typed PagePresentation
+
+let loom_text = print_layoutspec(&spec)?;  // canonical LayoutSpec ("loom") source
+let spec = parse_layoutspec(&loom_text)?;  // typed LayoutSpec
 ```
 
 Syntax errors are typed `ModelError::Language { line, column, message }`;
