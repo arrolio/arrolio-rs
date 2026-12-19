@@ -1,0 +1,593 @@
+//! Style definitions, registries and YAML loading mirroring Ruby
+//! `Arrolio::Style::Definition`, `Arrolio::Style::Registry` and
+//! `Arrolio::Style::Loader`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::Value;
+
+use crate::error::{ModelError, Result};
+
+/// A YAML-shaped scalar style attribute. Ruby symbols are represented as
+/// plain strings.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StyleValue {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+}
+
+impl StyleValue {
+    /// Converts a JSON/YAML value into a style scalar. Collections fall back
+    /// to their JSON text representation.
+    pub fn from_json(value: &Value) -> Self {
+        match value {
+            Value::Null => StyleValue::Null,
+            Value::Bool(flag) => StyleValue::Bool(*flag),
+            Value::Number(number) => {
+                if let Some(integer) = number.as_i64() {
+                    StyleValue::Int(integer)
+                } else if let Some(float) = number.as_f64() {
+                    StyleValue::Float(float)
+                } else {
+                    StyleValue::Str(number.to_string())
+                }
+            }
+            Value::String(text) => StyleValue::Str(text.clone()),
+            other => StyleValue::Str(other.to_string()),
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            StyleValue::Str(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            StyleValue::Bool(flag) => Some(*flag),
+            _ => None,
+        }
+    }
+
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            StyleValue::Int(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            StyleValue::Float(value) => Some(*value),
+            StyleValue::Int(value) => Some(*value as f64),
+            _ => None,
+        }
+    }
+}
+
+impl From<&str> for StyleValue {
+    fn from(value: &str) -> Self {
+        StyleValue::Str(value.to_string())
+    }
+}
+
+impl From<String> for StyleValue {
+    fn from(value: String) -> Self {
+        StyleValue::Str(value)
+    }
+}
+
+impl From<bool> for StyleValue {
+    fn from(value: bool) -> Self {
+        StyleValue::Bool(value)
+    }
+}
+
+impl From<i64> for StyleValue {
+    fn from(value: i64) -> Self {
+        StyleValue::Int(value)
+    }
+}
+
+impl From<f64> for StyleValue {
+    fn from(value: f64) -> Self {
+        StyleValue::Float(value)
+    }
+}
+
+/// Ruby truthiness rule for keep flags: `true`, `"true"`, `"always"`, and
+/// positive integers are true; everything else is false.
+pub fn truthy(value: &StyleValue) -> bool {
+    match value {
+        StyleValue::Bool(true) => true,
+        StyleValue::Str(text) if text == "true" || text == "always" => true,
+        StyleValue::Int(integer) => *integer > 0,
+        _ => false,
+    }
+}
+
+pub fn string_value(value: &StyleValue) -> String {
+    match value {
+        StyleValue::Null => String::new(),
+        StyleValue::Bool(flag) => flag.to_string(),
+        StyleValue::Int(integer) => integer.to_string(),
+        StyleValue::Float(float) => ruby_float_to_s(*float),
+        StyleValue::Str(text) => text.clone(),
+    }
+}
+
+pub fn float_value(value: &StyleValue) -> f64 {
+    match value {
+        StyleValue::Null => 0.0,
+        StyleValue::Int(integer) => *integer as f64,
+        StyleValue::Float(float) => *float,
+        StyleValue::Str(text) => ruby_to_f(text),
+        StyleValue::Bool(_) => 0.0,
+    }
+}
+
+pub fn int_value(value: &StyleValue) -> i64 {
+    match value {
+        StyleValue::Null => 0,
+        StyleValue::Int(integer) => *integer,
+        StyleValue::Float(float) => *float as i64,
+        StyleValue::Str(text) => ruby_to_i(text),
+        StyleValue::Bool(_) => 0,
+    }
+}
+
+/// Ruby `String#to_f`: parses the longest numeric prefix, returning 0.0 on
+/// failure.
+pub(crate) fn ruby_to_f(text: &str) -> f64 {
+    match leading_number(text) {
+        Some(prefix) => prefix.parse::<f64>().unwrap_or(0.0),
+        None => 0.0,
+    }
+}
+
+/// Ruby `String#to_i`: parses the longest integer prefix, returning 0 on
+/// failure.
+pub(crate) fn ruby_to_i(text: &str) -> i64 {
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    let start = index;
+    if index < bytes.len() && (bytes[index] == b'+' || bytes[index] == b'-') {
+        index += 1;
+    }
+    let digits_start = index;
+    while index < bytes.len() && bytes[index].is_ascii_digit() {
+        index += 1;
+    }
+    if index == digits_start {
+        return 0;
+    }
+    text[start..index].parse::<i64>().unwrap_or(0)
+}
+
+fn leading_number(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    let start = index;
+    if index < bytes.len() && (bytes[index] == b'+' || bytes[index] == b'-') {
+        index += 1;
+    }
+    let integer_start = index;
+    while index < bytes.len() && bytes[index].is_ascii_digit() {
+        index += 1;
+    }
+    let mut has_digit = index > integer_start;
+    if index < bytes.len() && bytes[index] == b'.' {
+        index += 1;
+        let fraction_start = index;
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            index += 1;
+        }
+        if index > fraction_start {
+            has_digit = true;
+        }
+    }
+    if !has_digit {
+        return None;
+    }
+    let exponent_start = index;
+    if index < bytes.len() && (bytes[index] == b'e' || bytes[index] == b'E') {
+        let mut cursor = index + 1;
+        if cursor < bytes.len() && (bytes[cursor] == b'+' || bytes[cursor] == b'-') {
+            cursor += 1;
+        }
+        let digits_start = cursor;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
+            cursor += 1;
+        }
+        if cursor > digits_start {
+            index = cursor;
+        } else {
+            index = exponent_start;
+        }
+    }
+    let prefix = &text[start..index];
+    if prefix.ends_with('.') {
+        Some(&text[start..index - 1])
+    } else {
+        Some(prefix)
+    }
+}
+
+fn ruby_float_to_s(value: f64) -> String {
+    if value.is_finite() && value.trunc() == value && value.abs() < 1e16 {
+        format!("{value:.1}")
+    } else {
+        format!("{value}")
+    }
+}
+
+/// Ruby `Arrolio::Style::Definition`: an immutable style value object.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Definition {
+    pub font_name: String,
+    pub font_size: f64,
+    pub fill_color: Option<StyleValue>,
+    pub stroke_color: Option<StyleValue>,
+    pub line_spacing: f64,
+    pub align: String,
+    pub valign: String,
+    pub margin_top: f64,
+    pub margin_right: f64,
+    pub margin_bottom: f64,
+    pub margin_left: f64,
+    pub padding_top: f64,
+    pub padding_right: f64,
+    pub padding_bottom: f64,
+    pub padding_left: f64,
+    pub character_spacing: f64,
+    pub word_spacing: f64,
+    pub line_break: String,
+    pub keep_together: bool,
+    pub page_break_before: bool,
+    pub page_break_after: bool,
+    pub keep_with_next: bool,
+    pub widows: i64,
+    pub orphans: i64,
+    pub parent: Option<String>,
+    pub underline: bool,
+    pub text_transform: Option<StyleValue>,
+}
+
+impl Default for Definition {
+    fn default() -> Self {
+        Definition {
+            font_name: "Helvetica".to_string(),
+            font_size: 12.0,
+            fill_color: None,
+            stroke_color: None,
+            line_spacing: 1.2,
+            align: "left".to_string(),
+            valign: "top".to_string(),
+            margin_top: 0.0,
+            margin_right: 0.0,
+            margin_bottom: 0.0,
+            margin_left: 0.0,
+            padding_top: 0.0,
+            padding_right: 0.0,
+            padding_bottom: 0.0,
+            padding_left: 0.0,
+            character_spacing: 0.0,
+            word_spacing: 0.0,
+            line_break: "greedy".to_string(),
+            keep_together: false,
+            page_break_before: false,
+            page_break_after: false,
+            keep_with_next: false,
+            widows: 1,
+            orphans: 1,
+            parent: None,
+            underline: false,
+            text_transform: None,
+        }
+    }
+}
+
+impl Definition {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Builds a definition from a style attribute map, applying the Ruby
+    /// defaults for unspecified keys and coercing values like
+    /// `Definition#initialize`.
+    pub fn from_map(attrs: &BTreeMap<String, StyleValue>) -> Self {
+        let mut merged: BTreeMap<String, StyleValue> = default_map();
+        for (key, value) in attrs {
+            merged.insert(key.clone(), value.clone());
+        }
+        let get = |key: &str| merged.get(key).cloned().unwrap_or(StyleValue::Null);
+        let float = |key: &str| float_value(&get(key));
+        let flag = |key: &str| truthy(&get(key));
+        let optional = |key: &str| match get(key) {
+            StyleValue::Null => None,
+            value => Some(value),
+        };
+        Definition {
+            font_name: string_value(&get("font_name")),
+            font_size: float("font_size"),
+            fill_color: optional("fill_color"),
+            stroke_color: optional("stroke_color"),
+            line_spacing: float("line_spacing"),
+            align: string_value(&get("align")),
+            valign: string_value(&get("valign")),
+            margin_top: float("margin_top"),
+            margin_right: float("margin_right"),
+            margin_bottom: float("margin_bottom"),
+            margin_left: float("margin_left"),
+            padding_top: float("padding_top"),
+            padding_right: float("padding_right"),
+            padding_bottom: float("padding_bottom"),
+            padding_left: float("padding_left"),
+            character_spacing: float("character_spacing"),
+            word_spacing: float("word_spacing"),
+            line_break: string_value(&get("line_break")),
+            keep_together: flag("keep_together"),
+            page_break_before: flag("page_break_before"),
+            page_break_after: flag("page_break_after"),
+            keep_with_next: flag("keep_with_next"),
+            widows: int_value(&get("widows")),
+            orphans: int_value(&get("orphans")),
+            parent: match get("parent") {
+                StyleValue::Null => None,
+                value => Some(string_value(&value)),
+            },
+            underline: flag("underline"),
+            text_transform: optional("text_transform"),
+        }
+    }
+
+    pub fn from_pairs<I, K>(pairs: I) -> Self
+    where
+        I: IntoIterator<Item = (K, StyleValue)>,
+        K: Into<String>,
+    {
+        let mut attrs = BTreeMap::new();
+        for (key, value) in pairs {
+            attrs.insert(key.into(), value);
+        }
+        Self::from_map(&attrs)
+    }
+
+    /// Returns a new definition with the overrides merged over `self`
+    /// (Ruby `Definition#with`).
+    pub fn with<I, K>(&self, overrides: I) -> Self
+    where
+        I: IntoIterator<Item = (K, StyleValue)>,
+        K: Into<String>,
+    {
+        let mut attrs = self.to_map();
+        for (key, value) in overrides {
+            attrs.insert(key.into(), value);
+        }
+        Self::from_map(&attrs)
+    }
+
+    pub fn space_before(&self) -> f64 {
+        self.margin_top
+    }
+
+    pub fn space_after(&self) -> f64 {
+        self.margin_bottom
+    }
+
+    /// Returns the full attribute map (`Definition#to_h` shape).
+    pub fn to_map(&self) -> BTreeMap<String, StyleValue> {
+        let mut map = BTreeMap::new();
+        map.insert(
+            "font_name".to_string(),
+            StyleValue::Str(self.font_name.clone()),
+        );
+        map.insert("font_size".to_string(), StyleValue::Float(self.font_size));
+        map.insert(
+            "fill_color".to_string(),
+            self.fill_color.clone().unwrap_or(StyleValue::Null),
+        );
+        map.insert(
+            "stroke_color".to_string(),
+            self.stroke_color.clone().unwrap_or(StyleValue::Null),
+        );
+        map.insert(
+            "line_spacing".to_string(),
+            StyleValue::Float(self.line_spacing),
+        );
+        map.insert("align".to_string(), StyleValue::Str(self.align.clone()));
+        map.insert("valign".to_string(), StyleValue::Str(self.valign.clone()));
+        for (key, value) in [
+            ("margin_top", self.margin_top),
+            ("margin_right", self.margin_right),
+            ("margin_bottom", self.margin_bottom),
+            ("margin_left", self.margin_left),
+            ("padding_top", self.padding_top),
+            ("padding_right", self.padding_right),
+            ("padding_bottom", self.padding_bottom),
+            ("padding_left", self.padding_left),
+            ("character_spacing", self.character_spacing),
+            ("word_spacing", self.word_spacing),
+        ] {
+            map.insert(key.to_string(), StyleValue::Float(value));
+        }
+        map.insert(
+            "line_break".to_string(),
+            StyleValue::Str(self.line_break.clone()),
+        );
+        for (key, value) in [
+            ("keep_together", self.keep_together),
+            ("page_break_before", self.page_break_before),
+            ("page_break_after", self.page_break_after),
+            ("keep_with_next", self.keep_with_next),
+        ] {
+            map.insert(key.to_string(), StyleValue::Bool(value));
+        }
+        map.insert("widows".to_string(), StyleValue::Int(self.widows));
+        map.insert("orphans".to_string(), StyleValue::Int(self.orphans));
+        map.insert(
+            "parent".to_string(),
+            match &self.parent {
+                Some(parent) => StyleValue::Str(parent.clone()),
+                None => StyleValue::Null,
+            },
+        );
+        map.insert("underline".to_string(), StyleValue::Bool(self.underline));
+        map.insert(
+            "text_transform".to_string(),
+            self.text_transform.clone().unwrap_or(StyleValue::Null),
+        );
+        map
+    }
+}
+
+fn default_map() -> BTreeMap<String, StyleValue> {
+    Definition::default().to_map()
+}
+
+/// Ruby `Arrolio::Style::Registry`: named style overrides resolved along
+/// parent chains with cycle protection.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Registry {
+    overrides: BTreeMap<String, BTreeMap<String, StyleValue>>,
+}
+
+impl Registry {
+    pub fn new(overrides: BTreeMap<String, BTreeMap<String, StyleValue>>) -> Self {
+        Self { overrides }
+    }
+
+    /// Registers or replaces a named style override; returns the
+    /// normalized name.
+    pub fn register(
+        &mut self,
+        name: impl Into<String>,
+        attrs: BTreeMap<String, StyleValue>,
+    ) -> String {
+        let name = name.into();
+        self.overrides.insert(name.clone(), attrs);
+        name
+    }
+
+    /// Resolves a style name, returning the default definition for unknown
+    /// names.
+    pub fn resolve(&self, name: &str) -> Definition {
+        self.resolve_with_fallback(name, Definition::default())
+    }
+
+    /// Resolves a style name, returning `fallback` when the name is not
+    /// registered.
+    pub fn resolve_with_fallback(&self, name: &str, fallback: Definition) -> Definition {
+        if !self.overrides.contains_key(name) {
+            return fallback;
+        }
+        let mut chain: Vec<&BTreeMap<String, StyleValue>> = Vec::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut cursor = Some(name.to_string());
+        while let Some(key) = cursor {
+            if !self.overrides.contains_key(&key) || !seen.insert(key.clone()) {
+                break;
+            }
+            let attrs = &self.overrides[&key];
+            chain.push(attrs);
+            cursor = attrs.get("parent").and_then(parent_name);
+        }
+        let mut merged: BTreeMap<String, StyleValue> = BTreeMap::new();
+        for attrs in chain.iter().rev() {
+            for (key, value) in attrs.iter() {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
+        merged.remove("parent");
+        Definition::from_map(&merged)
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.overrides.keys().cloned().collect()
+    }
+
+    pub fn contains_key(&self, name: &str) -> bool {
+        self.overrides.contains_key(name)
+    }
+
+    pub fn get(&self, name: &str) -> Option<&BTreeMap<String, StyleValue>> {
+        self.overrides.get(name)
+    }
+
+    pub fn overrides(&self) -> &BTreeMap<String, BTreeMap<String, StyleValue>> {
+        &self.overrides
+    }
+}
+
+fn parent_name(value: &StyleValue) -> Option<String> {
+    match value {
+        StyleValue::Null => None,
+        StyleValue::Str(text) => Some(text.clone()),
+        other => Some(string_value(other)),
+    }
+}
+
+fn attrs_from_value(value: &Value) -> BTreeMap<String, StyleValue> {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| (key.clone(), StyleValue::from_json(value)))
+            .collect(),
+        _ => BTreeMap::new(),
+    }
+}
+
+/// Ruby `Arrolio::Style::Loader`.
+pub struct Loader;
+
+impl Loader {
+    /// Loads a style registry from a YAML document.
+    pub fn load(source: &str) -> Result<Registry> {
+        let value = parse_yaml(source)?;
+        Ok(Self::load_value(&value))
+    }
+
+    /// Loads a style registry from an already-parsed JSON/YAML value.
+    pub fn load_value(value: &Value) -> Registry {
+        match value {
+            Value::Object(map) => {
+                let overrides = map
+                    .iter()
+                    .map(|(name, attrs)| (name.clone(), attrs_from_value(attrs)))
+                    .collect();
+                Registry::new(overrides)
+            }
+            _ => Registry::new(BTreeMap::new()),
+        }
+    }
+
+    pub fn load_hash(overrides: BTreeMap<String, BTreeMap<String, StyleValue>>) -> Registry {
+        Registry::new(overrides)
+    }
+}
+
+pub(crate) fn parse_yaml(source: &str) -> Result<Value> {
+    if yaml_is_empty(source) {
+        return Ok(Value::Null);
+    }
+    yeptris::from_str::<Value>(source)
+        .map_err(|error| ModelError::Validation(format!("could not parse YAML: {error}")))
+}
+
+fn yaml_is_empty(source: &str) -> bool {
+    source.lines().all(|line| {
+        let trimmed = line.trim();
+        trimmed.is_empty() || trimmed.starts_with('#') || trimmed == "---" || trimmed == "..."
+    })
+}

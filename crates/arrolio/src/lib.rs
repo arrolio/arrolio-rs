@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod asset_resolver;
 pub mod canonical;
 pub mod cham;
 pub mod color;
@@ -15,6 +16,7 @@ pub mod cross_reference;
 pub mod css;
 pub mod diagnostics;
 pub mod diff;
+pub mod embedded_block_extractor;
 pub mod engine;
 pub mod envelope;
 pub mod error;
@@ -25,6 +27,7 @@ pub mod font;
 pub mod fontmetrics;
 pub mod geometry;
 pub mod language;
+pub mod layout_spec;
 pub mod layoutspec;
 pub mod math_ml;
 pub mod pps;
@@ -33,6 +36,7 @@ pub mod registry;
 pub mod render_html;
 pub mod render_pdf;
 pub mod render_svg;
+pub mod style;
 pub mod table;
 pub mod text_direction;
 pub mod textlayout;
