@@ -4,9 +4,20 @@
 
 use crate::common::Alignment;
 use crate::fontmetrics::GlyphMeasurer;
+use crate::textlayout::knuth_plass::knuth_plass_layout;
 use crate::textlayout::{greedy_layout, Line, ParagraphRun};
 
 pub const MATH_LINE_FACTOR: f64 = 1.9;
+
+/// Paragraph line-breaking strategy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineBreak {
+    /// First-fit greedy breaking (Ruby `TextLayout::Greedy`).
+    #[default]
+    Greedy,
+    /// Optimal Knuth-Plass breaking (`TextLayout::KnuthPlass`).
+    KnuthPlass,
+}
 
 /// Overlap subtracted from the incoming flowable's consumption:
 /// `min(previous space_after, current space_before)`.
@@ -23,6 +34,7 @@ pub struct TextStyle {
     pub margin_top: f64,
     pub margin_bottom: f64,
     pub widows: u32,
+    pub line_break: LineBreak,
 }
 
 impl Default for TextStyle {
@@ -35,6 +47,7 @@ impl Default for TextStyle {
             margin_top: 0.0,
             margin_bottom: 0.0,
             widows: 1,
+            line_break: LineBreak::Greedy,
         }
     }
 }
@@ -107,12 +120,21 @@ impl TextFlowable {
     }
 
     pub fn laid_out(&self, width: f64) -> Vec<Line> {
-        greedy_layout(
-            &self.runs,
-            &self.measurer,
-            width - self.hanging_indent,
-            self.style.align,
-        )
+        let effective_width = width - self.hanging_indent;
+        match self.style.line_break {
+            LineBreak::KnuthPlass => knuth_plass_layout(
+                &self.runs,
+                &self.measurer,
+                effective_width,
+                self.style.align,
+            ),
+            LineBreak::Greedy => greedy_layout(
+                &self.runs,
+                &self.measurer,
+                effective_width,
+                self.style.align,
+            ),
+        }
     }
 
     fn text_height(&self, lines: &[Line]) -> f64 {

@@ -4,6 +4,8 @@
 use crate::common::Alignment;
 use crate::fontmetrics::GlyphMeasurer;
 
+pub mod knuth_plass;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParagraphRun {
     pub text: String,

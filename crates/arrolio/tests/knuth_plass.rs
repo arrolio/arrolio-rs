@@ -1,0 +1,94 @@
+use arrolio::common::Alignment;
+use arrolio::flowables::{LineBreak, TextFlowable, TextStyle};
+use arrolio::fontmetrics::GlyphMeasurer;
+use arrolio::textlayout::knuth_plass::knuth_plass_layout;
+use arrolio::textlayout::ParagraphRun;
+
+fn times() -> GlyphMeasurer {
+    GlyphMeasurer::new("Times-Roman")
+}
+
+fn style(line_break: LineBreak) -> TextStyle {
+    TextStyle {
+        font_name: "Times-Roman".to_string(),
+        font_size: 10.0,
+        line_spacing: 1.2,
+        align: Alignment::Left,
+        margin_top: 0.0,
+        margin_bottom: 0.0,
+        widows: 1,
+        line_break,
+    }
+}
+
+#[test]
+fn short_paragraph_fits_on_one_line() {
+    let runs = vec![ParagraphRun::plain("Hello world", 10.0)];
+    let measurer = times();
+    let lines = knuth_plass_layout(&runs, &measurer, 200.0, Alignment::Left);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].placed_runs.len(), 1);
+    assert_eq!(lines[0].placed_runs[0].run.text, "Hello world");
+    assert_eq!(lines[0].max_width, 200.0);
+    assert_eq!(lines[0].align, Alignment::Left);
+    let expected = measurer.width_of_string("Hello world", 10.0);
+    assert!((lines[0].width - expected).abs() < 1e-6);
+    let chunks = &lines[0].placed_runs[0].chunk_widths;
+    assert_eq!(chunks.len(), 2);
+    assert!((chunks.iter().sum::<f64>() - expected).abs() < 1e-6);
+}
+
+#[test]
+fn paragraph_wraps_into_multiple_lines() {
+    let runs = vec![ParagraphRun::plain("aaa bbb ccc", 10.0)];
+    let measurer = times();
+    let lines = knuth_plass_layout(&runs, &measurer, 35.0, Alignment::Left);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].placed_runs.len(), 1);
+    assert_eq!(lines[0].placed_runs[0].run.text, "aaa bbb");
+    assert_eq!(lines[1].placed_runs[0].run.text, "ccc");
+    let first_width = (3.0 * 444.0 + 250.0 + 3.0 * 500.0) / 100.0;
+    // The Ruby breaker's `build_lines` starts the next line at the
+    // break item (the glue), so a continuation line's width includes
+    // that leading glue.
+    let second_width = (250.0 + 3.0 * 444.0) / 100.0;
+    assert!((lines[0].width - first_width).abs() < 1e-6);
+    assert!((lines[1].width - second_width).abs() < 1e-6);
+    assert!(lines.iter().all(|line| line.max_width == 35.0));
+}
+
+#[test]
+fn forced_newline_splits_paragraph() {
+    let runs = vec![ParagraphRun::plain("aaa\nbbb", 10.0)];
+    let lines = knuth_plass_layout(&runs, &times(), 100.0, Alignment::Left);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].placed_runs.len(), 1);
+    assert_eq!(lines[0].placed_runs[0].run.text, "aaa");
+    assert_eq!(lines[1].placed_runs.len(), 1);
+    assert_eq!(lines[1].placed_runs[0].run.text, "bbb");
+}
+
+#[test]
+fn empty_input_lays_out_one_empty_line() {
+    let lines = knuth_plass_layout(&[], &times(), 100.0, Alignment::Left);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].empty());
+}
+
+#[test]
+fn text_flowable_dispatches_to_knuth_plass_when_selected() {
+    let runs = vec![ParagraphRun::plain("aaa bbb ccc", 10.0)];
+    let measurer = times();
+    let flowable = TextFlowable::new(runs.clone(), style(LineBreak::KnuthPlass))
+        .with_measurer(measurer.clone());
+    let lines = flowable.laid_out(35.0);
+    let direct = knuth_plass_layout(&runs, &measurer, 35.0, Alignment::Left);
+    assert_eq!(lines, direct);
+    assert_eq!(lines[0].placed_runs[0].run.text, "aaa bbb");
+
+    let greedy = TextFlowable::new(runs, style(LineBreak::Greedy)).with_measurer(measurer);
+    let greedy_lines = greedy.laid_out(35.0);
+    assert_eq!(greedy_lines[0].placed_runs[0].run.text, "aaa bbb ");
+    assert_ne!(lines, greedy_lines);
+    assert_eq!(TextStyle::default().line_break, LineBreak::Greedy);
+}

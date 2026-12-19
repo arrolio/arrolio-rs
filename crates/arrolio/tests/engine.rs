@@ -1,6 +1,6 @@
 use arrolio::common::{Alignment, Length};
 use arrolio::engine::layout_text;
-use arrolio::flowables::{TextFlowable, TextStyle};
+use arrolio::flowables::{LineBreak, TextFlowable, TextStyle};
 use arrolio::language::{parse_psm, print_psm};
 use arrolio::layoutspec::{Margins, PageMaster, PageSize, PageSizeName};
 use arrolio::pps::lower_psm;
@@ -28,6 +28,7 @@ fn style() -> TextStyle {
         margin_top: 0.0,
         margin_bottom: 0.0,
         widows: 1,
+        line_break: LineBreak::Greedy,
     }
 }
 
