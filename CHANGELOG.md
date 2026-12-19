@@ -4,6 +4,13 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (text flowable and margin collapse)
+
+- `arrolio::flowables`: `TextFlowable` parity with Ruby — height/emit
+  with margins counted inside, math-line factor, `min_keep_height` for
+  widows, `do_split` head/tail re-flow with line-boundary separators,
+  `margin_overlap` = `min(prev space_after, curr space_before)`.
+
 ### Added — 2026-12-19 (greedy text layout)
 
 - `arrolio::textlayout`: paragraph line breaking ported from Ruby
