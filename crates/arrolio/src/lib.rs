@@ -9,6 +9,7 @@ pub mod canonical;
 pub mod cham;
 pub mod common;
 pub mod content;
+pub mod css;
 pub mod diagnostics;
 pub mod diff;
 pub mod engine;

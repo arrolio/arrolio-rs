@@ -4,6 +4,14 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (CSS Paged Media front end)
+
+- `arrolio::css::compile`: `@page` rules (size, margins, named page
+  selectors) compile to `PageMaster`s and simple style rules
+  (font-family, font-size, color, text-align) compile to `Style`s;
+  unsupported at-rules/selectors/properties emit typed ARO-CSS-001/002/003
+  diagnostics.
+
 ### Added — 2026-12-19 (CHAM inline markers)
 
 - `arrolio::cham::parse_inline_markers`: strips `{N}`/`{/N}` markers,
