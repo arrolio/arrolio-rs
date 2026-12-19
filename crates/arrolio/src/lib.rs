@@ -67,7 +67,10 @@ pub mod textlayout;
 pub mod toc_builder;
 pub mod zip;
 
-pub use annotation_lanes::{annotation_text_block_id, place_annotations, render_annotations};
+pub use annotation_lanes::{
+    annotation_column_text_block_id, annotation_text_block_id, place_annotations,
+    render_annotations,
+};
 pub use canonical::{canonical_compact_json, canonical_json, canonical_value};
 pub use content::{annotation_plain_text, inlines_plain_text, Content};
 pub use diagnostics::{

@@ -295,16 +295,7 @@ pub fn lower_psm_with_diagnostics(
 ) -> (Vec<PagePresentation>, Vec<Diagnostic>) {
     let mut context = LoweringContext {
         struct_ids: index_structure(&document.structure),
-        annotation_blocks: document
-            .annotations
-            .iter()
-            .map(|placed| {
-                (
-                    crate::annotation_lanes::annotation_text_block_id(&placed.annotation),
-                    placed.clone(),
-                )
-            })
-            .collect(),
+        annotation_blocks: index_annotation_blocks(&document.annotations),
         ..LoweringContext::default()
     };
     for page in &document.pages {
@@ -489,6 +480,25 @@ fn index_structure(node: &crate::psm::StructNode) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     collect_struct_ids(node, &mut map);
     map
+}
+
+/// Maps rendered annotation text block ids to their placed annotation: the
+/// single `ann-{id}` block, plus the `ann-{id}-c1` / `ann-{id}-c2`
+/// sub-column blocks of a split vertical `inline_after` annotation.
+fn index_annotation_blocks(
+    annotations: &[crate::psm::PlacedAnnotation],
+) -> BTreeMap<String, crate::psm::PlacedAnnotation> {
+    let mut blocks = BTreeMap::new();
+    for placed in annotations {
+        for id in [
+            crate::annotation_lanes::annotation_text_block_id(&placed.annotation),
+            crate::annotation_lanes::annotation_column_text_block_id(&placed.annotation, 1),
+            crate::annotation_lanes::annotation_column_text_block_id(&placed.annotation, 2),
+        ] {
+            blocks.insert(id, placed.clone());
+        }
+    }
+    blocks
 }
 
 fn collect_struct_ids(node: &crate::psm::StructNode, map: &mut BTreeMap<String, String>) {
