@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 
-use arrolio::common::{Point, Style};
+use arrolio::common::{Point, Rect, Style};
 use arrolio::flow_context::HeadingEntry;
-use arrolio::pps::{FontResource, GlyphRun, Op, PagePresentation, PageRef, Resources};
+use arrolio::pps::{
+    AnnotationOpKind, AnnotationTarget, FontResource, GlyphRun, Op, PagePresentation, PageRef,
+    Resources,
+};
 use arrolio::psm::{Orientation, TextDirection};
 use arrolio::render_pdf::{render_document, DocumentMetadata, PdfPage};
 use claricle_pdf::model::{Document, Value};
@@ -687,4 +690,254 @@ fn invalid_page_size_is_an_error() {
         },
     ];
     assert!(render_document(&pages, None, &[]).is_err());
+}
+
+#[test]
+fn structure_tree_covers_every_ruby_standard_role() {
+    let roles: [(&str, &str); 20] = [
+        ("document", "Document"),
+        ("part", "Part"),
+        ("section", "Sect"),
+        ("heading", "H"),
+        ("heading1", "H1"),
+        ("heading2", "H2"),
+        ("heading3", "H3"),
+        ("paragraph", "P"),
+        ("table", "Table"),
+        ("table_row", "TR"),
+        ("table_header", "TH"),
+        ("table_data", "TD"),
+        ("list", "L"),
+        ("list_item", "LI"),
+        ("figure", "Figure"),
+        ("caption", "Caption"),
+        ("footnote", "Footnote"),
+        ("link", "Link"),
+        ("quote", "BlockQuote"),
+        ("code", "Code"),
+    ];
+    let mut ops = Vec::new();
+    for (index, (role, _)) in roles.iter().enumerate() {
+        ops.push(Op::BeginMarkedContent {
+            tag: (*role).to_string(),
+            mcid: index as u32,
+            struct_id: format!("struct-{index}"),
+        });
+        ops.push(Op::EndMarkedContent);
+    }
+    ops.push(Op::BeginMarkedContent {
+        tag: "unknown".to_string(),
+        mcid: roles.len() as u32,
+        struct_id: "struct-unknown".to_string(),
+    });
+    ops.push(Op::EndMarkedContent);
+    let page = presentation(1, ops);
+    let pages = [PdfPage {
+        presentation: &page,
+        width: 612.0,
+        height: 792.0,
+    }];
+    let bytes = render_document(&pages, None, &[]).expect("renders document");
+    let document = parse_document(&bytes);
+    let catalog = catalog(&document);
+    let struct_root = resolve(
+        &document,
+        catalog
+            .get(b"StructTreeRoot")
+            .expect("catalog StructTreeRoot"),
+    );
+    let Some(Value::Array(struct_refs)) = struct_root.get(b"K") else {
+        panic!("StructTreeRoot K is not an array");
+    };
+    assert_eq!(struct_refs.len(), roles.len() + 1);
+    for (struct_ref, (role, expected)) in struct_refs.iter().zip(roles) {
+        let element = resolve(&document, struct_ref);
+        assert_eq!(
+            element.get(b"S"),
+            Some(&Value::name(expected.as_bytes().to_vec())),
+            "structure type for role {role}"
+        );
+    }
+    let unknown = resolve(&document, &struct_refs[roles.len()]);
+    assert_eq!(unknown.get(b"S"), Some(&Value::name(b"P")));
+
+    // Every marked-content op emits a balanced BDC/EMC pair with its MCID.
+    let page_object = objects_of_type(&document, b"Page");
+    let page_value = page_object[0].1;
+    let contents = resolve(
+        &document,
+        page_value.get(b"Contents").expect("page Contents"),
+    );
+    let Value::Stream { bytes, .. } = contents else {
+        panic!("page content is not a stream");
+    };
+    let content = String::from_utf8_lossy(bytes);
+    assert_eq!(content.matches("BDC").count(), roles.len() + 1);
+    assert_eq!(content.matches("EMC").count(), roles.len() + 1);
+    assert!(
+        content.contains("/paragraph << /MCID 7 >> BDC"),
+        "{content}"
+    );
+    assert!(content.contains("/code << /MCID 19 >> BDC"), "{content}");
+}
+
+#[test]
+fn link_annotations_record_rect_uri_and_flush_per_page() {
+    let first = presentation(
+        1,
+        vec![
+            Op::BeginAnnotation {
+                kind: AnnotationOpKind::Link,
+                id: Some("link-a".to_string()),
+                rect: Some(Rect {
+                    x: 10.0,
+                    y: 20.0,
+                    width: 30.0,
+                    height: 12.0,
+                }),
+                struct_parent: None,
+                target: Some(AnnotationTarget::Text("https://example.org/a".to_string())),
+            },
+            Op::EndAnnotation {
+                id: Some("link-a".to_string()),
+            },
+            Op::BeginAnnotation {
+                kind: AnnotationOpKind::Link,
+                id: Some("link-b".to_string()),
+                rect: Some(Rect {
+                    x: 100.0,
+                    y: 50.0,
+                    width: 40.0,
+                    height: 10.0,
+                }),
+                struct_parent: None,
+                target: Some(AnnotationTarget::Text("https://example.org/b".to_string())),
+            },
+            Op::EndAnnotation {
+                id: Some("link-b".to_string()),
+            },
+        ],
+    );
+    let second = presentation(2, vec![text_op("No links here", 100.0)]);
+    let pages = [
+        PdfPage {
+            presentation: &first,
+            width: 612.0,
+            height: 792.0,
+        },
+        PdfPage {
+            presentation: &second,
+            width: 612.0,
+            height: 792.0,
+        },
+    ];
+    let bytes = render_document(&pages, None, &[]).expect("renders document");
+    let document = parse_document(&bytes);
+    let catalog = catalog(&document);
+    let pages_dict = resolve(&document, catalog.get(b"Pages").expect("catalog Pages"));
+    let Some(Value::Array(kids)) = pages_dict.get(b"Kids") else {
+        panic!("/Pages has no Kids");
+    };
+    assert_eq!(kids.len(), 2);
+
+    let first_page = resolve(&document, &kids[0]);
+    let Some(Value::Array(annots)) = first_page.get(b"Annots") else {
+        panic!("first page has no Annots array");
+    };
+    assert_eq!(annots.len(), 2);
+
+    // Rect is flipped into PDF user space from the top-left rects.
+    let expected = [
+        ([10.0, 760.0, 40.0, 772.0], "https://example.org/a"),
+        ([100.0, 732.0, 140.0, 742.0], "https://example.org/b"),
+    ];
+    for (annot_ref, (rect, uri)) in annots.iter().zip(expected) {
+        let annot = resolve(&document, annot_ref);
+        assert_eq!(annot.get(b"Type"), Some(&Value::name(b"Annot")));
+        assert_eq!(annot.get(b"Subtype"), Some(&Value::name(b"Link")));
+        let Some(Value::Array(rect_values)) = annot.get(b"Rect") else {
+            panic!("annotation has no Rect");
+        };
+        assert_eq!(
+            rect_values.iter().map(number).collect::<Vec<_>>(),
+            rect.to_vec()
+        );
+        let Some(Value::Array(border)) = annot.get(b"Border") else {
+            panic!("annotation has no Border");
+        };
+        assert_eq!(
+            border,
+            &vec![Value::Integer(0), Value::Integer(0), Value::Integer(0)]
+        );
+        let action = resolve(&document, annot.get(b"A").expect("annotation A"));
+        assert_eq!(action.get(b"S"), Some(&Value::name(b"URI")));
+        assert_eq!(
+            string_bytes(action.get(b"URI").expect("action URI")),
+            uri.as_bytes().to_vec()
+        );
+    }
+
+    // Flushing clears the pending list: the second page has no /Annots.
+    let second_page = resolve(&document, &kids[1]);
+    assert!(second_page.get(b"Annots").is_none());
+    assert_eq!(objects_of_type(&document, b"Annot").len(), 2);
+}
+
+#[test]
+fn xmp_emits_all_namespaces_modify_date_and_escapes_values() {
+    let page = presentation(1, marked("paragraph", 0, "struct-p", "Body"));
+    let pages = [PdfPage {
+        presentation: &page,
+        width: 612.0,
+        height: 792.0,
+    }];
+    let metadata = DocumentMetadata {
+        title: Some("A & B < C > D".to_string()),
+        author: Some("Jane \"Doe\"".to_string()),
+        producer: Some("P&Q <tools>".to_string()),
+        creator_tool: Some("Tool \"X\" & Y".to_string()),
+        created_at: Some("2026-01-02T03:04:05Z".to_string()),
+        modified_at: Some("2026-02-03T04:05:06Z".to_string()),
+    };
+    let bytes = render_document(&pages, Some(&metadata), &[]).expect("renders document");
+    let document = parse_document(&bytes);
+    let catalog = catalog(&document);
+    let metadata_stream = resolve(
+        &document,
+        catalog.get(b"Metadata").expect("catalog Metadata"),
+    );
+    let Value::Stream {
+        bytes: xmp_bytes, ..
+    } = metadata_stream
+    else {
+        panic!("Metadata is not a stream");
+    };
+    let xmp = String::from_utf8_lossy(xmp_bytes);
+    assert!(xmp.contains("<?xpacket begin=\"\u{FEFF}\""), "{xmp}");
+    assert!(xmp.contains("<?xpacket end=\"w\"?>"), "{xmp}");
+    assert!(xmp.contains("xmlns:rdf="), "{xmp}");
+    assert!(xmp.contains("xmlns:dc="), "{xmp}");
+    assert!(xmp.contains("xmlns:pdf="), "{xmp}");
+    assert!(xmp.contains("xmlns:xmp="), "{xmp}");
+    assert!(xmp.contains("A &amp; B &lt; C &gt; D"), "{xmp}");
+    assert!(!xmp.contains("A & B < C > D"), "{xmp}");
+    assert!(xmp.contains("Jane &quot;Doe&quot;"), "{xmp}");
+    assert!(xmp.contains("<dc:title>"), "{xmp}");
+    assert!(xmp.contains("<dc:creator>"), "{xmp}");
+    assert!(
+        xmp.contains("<pdf:Producer>P&amp;Q &lt;tools&gt;</pdf:Producer>"),
+        "{xmp}"
+    );
+    assert!(
+        xmp.contains("<xmp:CreatorTool>Tool &quot;X&quot; &amp; Y</xmp:CreatorTool>"),
+        "{xmp}"
+    );
+    assert!(
+        xmp.contains("<xmp:CreateDate>2026-01-02T03:04:05Z</xmp:CreateDate>"),
+        "{xmp}"
+    );
+    assert!(
+        xmp.contains("<xmp:ModifyDate>2026-02-03T04:05:06Z</xmp:ModifyDate>"),
+        "{xmp}"
+    );
 }

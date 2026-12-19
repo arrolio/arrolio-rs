@@ -12,8 +12,8 @@ use crate::flow_context::HeadingEntry;
 use crate::pps::PagePresentation;
 
 use super::{
-    assemble, prepare_embedded_fonts, render_page, sanitize_name, EmbeddedFontRecord, FontRegistry,
-    ImageRegistry, LinkAnnotation, RenderOptions, RenderedPage,
+    assemble, prepare_embedded_fonts, render_page, EmbeddedFontRecord, FontRegistry, ImageRegistry,
+    LinkAnnotation, RenderOptions, RenderedPage,
 };
 
 const DEFAULT_PRODUCER: &str = "arrolio";
@@ -424,8 +424,8 @@ fn collect_struct_entries(pages: &[PdfPage<'_>]) -> Vec<StructEntry> {
 }
 
 /// Map a marked-content tag / PSM role to a standard PDF structure type
-/// (mirroring Ruby `StructureTreeBuilder::STRUCT_TYPES`). Unknown tags keep
-/// their sanitized name so the structure type is still a valid PDF name.
+/// (mirroring Ruby `StructureTreeBuilder::STRUCT_TYPES`). Unknown tags fall
+/// back to `P`, matching Ruby's `STRUCT_TYPES.fetch(type, :P)`.
 fn structure_type_for(tag: &str) -> String {
     let trimmed = tag.trim();
     if trimmed.is_empty() {
@@ -437,7 +437,7 @@ fn structure_type_for(tag: &str) -> String {
             return (*standard).to_string();
         }
     }
-    sanitize_name(trimmed)
+    "P".to_string()
 }
 
 /// Standard PDF structure types from PDF 1.7 Table 10.20 keyed by PSM role.

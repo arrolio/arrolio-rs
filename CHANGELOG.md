@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (Frame, SignatureConfig, harness modules, renderer-helper parity)
+
+- `arrolio::frame`: `Frame` cursor helper (`remaining_height`,
+  `is_full` at ≤ 0.5, `consume`, `cursor_y`, `clone_empty`).
+- `arrolio::signature_config`: `SignatureConfig` and `CertLevel`
+  (certification level codes, `valid`, Ruby-matching equality).
+- `arrolio::harness`: `text_diff` (token Jaccard similarity, paragraph
+  matching), `text_extractor` (`pdftotext` pages with safe fallback),
+  `pdf_diff` (per-page text similarity/missing/extra), `pixel_diff`
+  (`pdftoppm` rasterization, PNG dimension/pixel comparison).
+- Renderer-helper parity: unknown structure tags now fall back to `P`
+  (Ruby `STRUCT_TYPES.fetch(type, :P)`); tests for every structure
+  role, link annotations, XMP namespaces/escaping, and outline nesting.
+- Ported strict-mode spec cases to `tests/config_driven_pipeline.rs`.
+- 33 new tests (`frame` 5, `signature_config` 4, `harness` 21,
+  renderer parity 3); full suite at 460 tests.
+
 ### Added — 2026-12-20 (PDF font embedding and raster image embedding)
 
 - `render_pdf::RenderOptions` with `render_pdf_with_options` and
