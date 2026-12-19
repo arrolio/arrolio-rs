@@ -285,10 +285,7 @@ fn strict_mode_errors_when_a_font_file_is_missing() {
 #[test]
 fn missing_fonts_are_exposed_on_the_strict_mode_error() {
     let dir = temp_flavor_dir("missing-fields");
-    write_minimal_flavor(
-        &dir,
-        "  MissingA: /nope/a.ttf\n  MissingB: /nope/b.ttf\n",
-    );
+    write_minimal_flavor(&dir, "  MissingA: /nope/a.ttf\n  MissingB: /nope/b.ttf\n");
     let pipeline = ConfigDrivenPipeline::new(&dir)
         .expect("pipeline loads")
         .with_strict(true);
@@ -297,7 +294,10 @@ fn missing_fonts_are_exposed_on_the_strict_mode_error() {
         .expect_err("strict mode fails");
     match error {
         ModelError::Render { missing_fonts, .. } => {
-            let names: Vec<&str> = missing_fonts.iter().map(|(name, _)| name.as_str()).collect();
+            let names: Vec<&str> = missing_fonts
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect();
             assert!(names.contains(&"MissingA"));
             assert!(names.contains(&"MissingB"));
         }
