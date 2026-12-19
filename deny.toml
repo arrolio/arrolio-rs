@@ -1,5 +1,8 @@
 [advisories]
 version = 2
+# RUSTSEC-2026-0192: ttf-parser is flagged unmaintained (no vulnerability).
+# It only parses local font files; migrating to skrifa is a follow-up.
+ignore = ["RUSTSEC-2026-0192"]
 
 [licenses]
 version = 2
