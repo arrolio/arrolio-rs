@@ -42,6 +42,7 @@ pub mod generic_flow_builder;
 pub mod geometry;
 pub mod gsub;
 pub mod harness;
+pub mod hierarchy;
 pub mod language;
 pub mod layout_spec;
 pub mod layoutspec;

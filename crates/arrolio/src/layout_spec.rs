@@ -12,7 +12,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use crate::common::CharacterGrid;
+use crate::common::{CharacterGrid, HierarchySchema};
 use crate::error::{ModelError, Result};
 use crate::geometry::page_size_pt;
 use crate::layoutspec::{Generated, PageSize, PageSizeName};
@@ -467,6 +467,9 @@ pub struct LayoutSpec {
     /// Optional generated-content declarations (`generated` in the flavor
     /// `layout_spec.yml`, or the schema-side [`Generated`] model).
     pub generated: Option<Generated>,
+    /// Optional configurable text hierarchy (`hierarchy` in the flavor
+    /// `layout_spec.yml`): drives section heading numbering and TOC display.
+    pub hierarchy: Option<HierarchySchema>,
 }
 
 impl LayoutSpec {
@@ -494,6 +497,7 @@ impl LayoutSpec {
             annotation_lanes: BTreeMap::new(),
             layers: Vec::new(),
             generated: None,
+            hierarchy: None,
         })
     }
 
@@ -529,6 +533,13 @@ impl LayoutSpec {
 
     pub fn with_generated(mut self, generated: Option<Generated>) -> Self {
         self.generated = generated;
+        self
+    }
+
+    /// Sets the configurable text hierarchy schema (`layout_spec.yml`
+    /// `hierarchy`).
+    pub fn with_hierarchy(mut self, hierarchy: Option<HierarchySchema>) -> Self {
+        self.hierarchy = hierarchy;
         self
     }
 
@@ -609,6 +620,7 @@ impl Loader {
             build_annotation_lanes(hash.get("annotation_lanes").unwrap_or(&Value::Null))?;
         let layers = build_layers(hash.get("layers"));
         let generated = build_generated(hash.get("generated"))?;
+        let hierarchy = build_hierarchy(hash.get("hierarchy"))?;
 
         let mut spec = LayoutSpec::new(page_templates, default_page_template, styles, flows)?;
         spec = spec
@@ -618,9 +630,45 @@ impl Loader {
             .with_font_manifest_config(font_manifest)
             .with_annotation_lanes(annotation_lanes)
             .with_layers(layers)
-            .with_generated(generated);
+            .with_generated(generated)
+            .with_hierarchy(hierarchy);
         Ok(spec)
     }
+}
+
+fn build_hierarchy(value: Option<&Value>) -> Result<Option<HierarchySchema>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let schema = match value {
+        Value::Array(items) => {
+            let levels = items
+                .iter()
+                .map(|item| match item {
+                    Value::String(name) => serde_json::json!({ "name": name }),
+                    other => other.clone(),
+                })
+                .collect::<Vec<_>>();
+            serde_json::from_value::<HierarchySchema>(serde_json::json!({ "levels": levels }))
+        }
+        other => serde_json::from_value::<HierarchySchema>(other.clone()),
+    }
+    .map_err(|error| {
+        ModelError::Validation(format!("invalid layout spec hierarchy section: {error}"))
+    })?;
+    if schema
+        .levels
+        .iter()
+        .any(|level| level.name.trim().is_empty())
+    {
+        return Err(ModelError::Validation(
+            "layout spec hierarchy level name must not be empty".to_string(),
+        ));
+    }
+    Ok(Some(schema))
 }
 
 fn build_generated(value: Option<&Value>) -> Result<Option<Generated>> {

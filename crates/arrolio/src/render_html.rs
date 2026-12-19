@@ -11,10 +11,12 @@
 //! The two paths share only text escaping; no layout information flows from
 //! PSM into the reflowable output.
 
-use crate::common::{Direction, PathOp};
+use crate::common::{Direction, HierarchySchema, PathOp};
 use crate::content::{
-    Block, Content, FigureContent, Inline, List, Table, TableCell, TableRow, Xref, XrefTarget,
+    Block, Content, FigureContent, Inline, List, Section, Table, TableCell, TableRow, Xref,
+    XrefTarget,
 };
+use crate::hierarchy;
 use crate::pps::{
     layer_display_name, AnnotationOpKind, AnnotationTarget, DrawBody, GlyphRun, Op,
     PagePresentation, ShapeKind,
@@ -340,23 +342,36 @@ pub(crate) struct HeadingEntry {
 }
 
 /// Collect Section and Part headings from a Content tree, in document
-/// order. Titles are plain text (safe to reuse as link labels).
+/// order. Titles are plain text (safe to reuse as link labels) and include
+/// the section's schema-derived label when an active hierarchy is present
+/// and the title does not already carry it. Sections at a level whose active
+/// hierarchy sets `toc: false` are omitted (their descendants are still
+/// collected).
 pub(crate) fn collect_headings(content: &Content) -> Vec<HeadingEntry> {
+    let hierarchy = hierarchy::effective_hierarchy(content);
     let mut headings = Vec::new();
-    collect_headings_from_blocks(&content.body, &mut headings);
+    collect_headings_from_blocks(&content.body, hierarchy, &mut headings);
     headings
 }
 
-fn collect_headings_from_blocks(blocks: &[Block], headings: &mut Vec<HeadingEntry>) {
+fn collect_headings_from_blocks(
+    blocks: &[Block],
+    hierarchy: Option<&HierarchySchema>,
+    headings: &mut Vec<HeadingEntry>,
+) {
     for block in blocks {
         match block {
             Block::Section(section) => {
-                headings.push(HeadingEntry {
-                    level: section.level.clamp(1, 6),
-                    id: section.id.clone(),
-                    title: inline_plain_text(&section.title),
-                });
-                collect_headings_from_blocks(&section.blocks, headings);
+                let included =
+                    hierarchy.is_none_or(|schema| hierarchy::toc_included(schema, section.level));
+                if included {
+                    headings.push(HeadingEntry {
+                        level: section.level.clamp(1, 6),
+                        id: section.id.clone(),
+                        title: heading_text(section, hierarchy.is_some()),
+                    });
+                }
+                collect_headings_from_blocks(&section.blocks, hierarchy, headings);
             }
             Block::Part(part) => {
                 if let Some(title) = &part.title {
@@ -367,19 +382,23 @@ fn collect_headings_from_blocks(blocks: &[Block], headings: &mut Vec<HeadingEntr
                     });
                 }
                 if let Some(blocks) = &part.blocks {
-                    collect_headings_from_blocks(blocks, headings);
+                    collect_headings_from_blocks(blocks, hierarchy, headings);
                 }
             }
-            Block::Note(note) => collect_headings_from_blocks(&note.blocks, headings),
-            Block::Example(example) => collect_headings_from_blocks(&example.blocks, headings),
-            Block::Definition(definition) => {
-                collect_headings_from_blocks(&definition.blocks, headings)
+            Block::Note(note) => collect_headings_from_blocks(&note.blocks, hierarchy, headings),
+            Block::Example(example) => {
+                collect_headings_from_blocks(&example.blocks, hierarchy, headings)
             }
-            Block::Stanza(stanza) => collect_headings_from_blocks(&stanza.blocks, headings),
+            Block::Definition(definition) => {
+                collect_headings_from_blocks(&definition.blocks, hierarchy, headings)
+            }
+            Block::Stanza(stanza) => {
+                collect_headings_from_blocks(&stanza.blocks, hierarchy, headings)
+            }
             Block::List(list) => {
                 for item in &list.items {
                     if let Some(blocks) = &item.blocks {
-                        collect_headings_from_blocks(blocks, headings);
+                        collect_headings_from_blocks(blocks, hierarchy, headings);
                     }
                 }
             }
@@ -387,7 +406,7 @@ fn collect_headings_from_blocks(blocks: &[Block], headings: &mut Vec<HeadingEntr
                 for row in &table.rows {
                     for cell in &row.cells {
                         if let Some(blocks) = &cell.blocks {
-                            collect_headings_from_blocks(blocks, headings);
+                            collect_headings_from_blocks(blocks, hierarchy, headings);
                         }
                     }
                 }
@@ -397,10 +416,58 @@ fn collect_headings_from_blocks(blocks: &[Block], headings: &mut Vec<HeadingEntr
     }
 }
 
+/// The section's label when labels are active (a hierarchy schema is in
+/// force) and the label is not already present at the start of the title.
+fn heading_label(section: &Section, show_label: bool) -> Option<&str> {
+    if !show_label {
+        return None;
+    }
+    let label = section.label.as_deref()?.trim();
+    if label.is_empty() {
+        return None;
+    }
+    let title = inline_plain_text(&section.title);
+    let title = title.trim();
+    if title == label {
+        return None;
+    }
+    if let Some(rest) = title.strip_prefix(label) {
+        if rest.chars().next().is_some_and(char::is_whitespace) {
+            return None;
+        }
+    }
+    Some(label)
+}
+
+/// Plain-text heading title for TOC/nav labels, including the section label
+/// when labels are active and the title does not already carry it.
+fn heading_text(section: &Section, show_label: bool) -> String {
+    let title = inline_plain_text(&section.title);
+    match heading_label(section, show_label) {
+        Some(label) if title.trim().is_empty() => label.to_string(),
+        Some(label) => format!("{label} {title}"),
+        None => title,
+    }
+}
+
+/// Rendered heading contents, including the section label when labels are
+/// active and the title does not already carry it.
+fn heading_contents(section: &Section, show_label: bool) -> String {
+    let Some(label) = heading_label(section, show_label) else {
+        return render_inlines(&section.title);
+    };
+    if inline_plain_text(&section.title).trim().is_empty() {
+        escape(label)
+    } else {
+        format!("{} {}", escape(label), render_inlines(&section.title))
+    }
+}
+
 /// Render the Content body as a reflowable semantic HTML fragment (no
 /// document wrapper, no layout geometry).
 pub fn render_reflowable_body(content: &Content) -> String {
-    render_blocks(&content.body)
+    let hierarchy = hierarchy::effective_hierarchy(content);
+    render_blocks(&content.body, hierarchy)
 }
 
 /// Render a Content document as a full reflowable HTML5 document with
@@ -457,7 +524,8 @@ pub fn render_reflowable_html_with(content: &Content, options: &ReflowableHtmlOp
         }
     }
     out.push_str("<main class=\"arrolio-content\">\n");
-    out.push_str(&render_blocks(&content.body));
+    let hierarchy = hierarchy::effective_hierarchy(content);
+    out.push_str(&render_blocks(&content.body, hierarchy));
     out.push_str("</main>\n</body>\n</html>\n");
     out
 }
@@ -478,28 +546,39 @@ fn render_toc(headings: &[HeadingEntry], href_prefix: &str) -> String {
     out
 }
 
-fn render_blocks(blocks: &[Block]) -> String {
+fn render_blocks(blocks: &[Block], hierarchy: Option<&HierarchySchema>) -> String {
     let mut out = String::new();
     for block in blocks {
-        out.push_str(&render_block(block));
+        out.push_str(&render_block(block, hierarchy));
     }
     out
 }
 
-fn render_block(block: &Block) -> String {
+fn render_block(block: &Block, hierarchy: Option<&HierarchySchema>) -> String {
     match block {
         Block::Section(section) => {
             let level = section.level.clamp(1, 6);
-            let mut out = format!(
-                "<section id=\"{}\" class=\"section\" data-level=\"{}\">\n",
+            let mut attrs = format!(
+                "<section id=\"{}\" class=\"section\" data-level=\"{}\"",
                 escape(&section.id),
                 section.level
             );
+            if let Some(level_name) = section
+                .level_name
+                .as_deref()
+                .filter(|name| !name.is_empty())
+            {
+                attrs.push_str(&format!(" data-level-name=\"{}\"", escape(level_name)));
+            }
+            if let Some(label) = section.label.as_deref().filter(|label| !label.is_empty()) {
+                attrs.push_str(&format!(" data-label=\"{}\"", escape(label)));
+            }
+            let mut out = format!("{attrs}>\n");
             out.push_str(&format!(
                 "<h{level}>{}</h{level}>\n",
-                render_inlines(&section.title)
+                heading_contents(section, hierarchy.is_some())
             ));
-            out.push_str(&render_blocks(&section.blocks));
+            out.push_str(&render_blocks(&section.blocks, hierarchy));
             out.push_str("</section>\n");
             out
         }
@@ -508,8 +587,8 @@ fn render_block(block: &Block) -> String {
             escape(&para.id),
             render_inlines(&para.inlines)
         ),
-        Block::List(list) => render_list(list),
-        Block::Table(table) => render_table(table),
+        Block::List(list) => render_list(list, hierarchy),
+        Block::Table(table) => render_table(table, hierarchy),
         Block::Figure(figure) => {
             let mut out = format!("<figure id=\"{}\">\n", escape(&figure.id));
             match &figure.content {
@@ -561,18 +640,18 @@ fn render_block(block: &Block) -> String {
         Block::Note(note) => format!(
             "<aside id=\"{}\" class=\"note\">\n{}</aside>\n",
             escape(&note.id),
-            render_blocks(&note.blocks)
+            render_blocks(&note.blocks, hierarchy)
         ),
         Block::Example(example) => format!(
             "<aside id=\"{}\" class=\"example\">\n{}</aside>\n",
             escape(&example.id),
-            render_blocks(&example.blocks)
+            render_blocks(&example.blocks, hierarchy)
         ),
         Block::Definition(definition) => format!(
             "<dl id=\"{}\">\n<dt>{}</dt>\n<dd>\n{}</dd>\n</dl>\n",
             escape(&definition.id),
             render_inlines(&definition.term),
-            render_blocks(&definition.blocks)
+            render_blocks(&definition.blocks, hierarchy)
         ),
         Block::VerseLine(line) => format!(
             "<div id=\"{}\" class=\"verse-line\">{}</div>\n",
@@ -582,7 +661,7 @@ fn render_block(block: &Block) -> String {
         Block::Stanza(stanza) => format!(
             "<div id=\"{}\" class=\"stanza\">\n{}</div>\n",
             escape(&stanza.id),
-            render_blocks(&stanza.blocks)
+            render_blocks(&stanza.blocks, hierarchy)
         ),
         Block::TextBlock(text_block) => format!(
             "<div id=\"{}\" class=\"text-block\">{}</div>\n",
@@ -602,7 +681,7 @@ fn render_block(block: &Block) -> String {
                 ));
             }
             if let Some(blocks) = &part.blocks {
-                out.push_str(&render_blocks(blocks));
+                out.push_str(&render_blocks(blocks, hierarchy));
             }
             out.push_str("</section>\n");
             out
@@ -623,7 +702,7 @@ fn render_block(block: &Block) -> String {
     }
 }
 
-fn render_list(list: &List) -> String {
+fn render_list(list: &List, hierarchy: Option<&HierarchySchema>) -> String {
     let tag = if list.ordered.unwrap_or(false) {
         "ol"
     } else {
@@ -636,7 +715,7 @@ fn render_list(list: &List) -> String {
             out.push_str(&render_inlines(inlines));
         }
         if let Some(blocks) = &item.blocks {
-            out.push_str(&render_blocks(blocks));
+            out.push_str(&render_blocks(blocks, hierarchy));
         }
         out.push_str("</li>\n");
     }
@@ -644,7 +723,7 @@ fn render_list(list: &List) -> String {
     out
 }
 
-fn render_table(table: &Table) -> String {
+fn render_table(table: &Table, hierarchy: Option<&HierarchySchema>) -> String {
     let mut out = format!("<table id=\"{}\">\n", escape(&table.id));
     let header_count = table
         .header_rows
@@ -654,14 +733,14 @@ fn render_table(table: &Table) -> String {
     if !header_rows.is_empty() {
         out.push_str("<thead>\n");
         for row in header_rows {
-            out.push_str(&render_table_row(row, true));
+            out.push_str(&render_table_row(row, true, hierarchy));
         }
         out.push_str("</thead>\n");
     }
     if !body_rows.is_empty() {
         out.push_str("<tbody>\n");
         for row in body_rows {
-            out.push_str(&render_table_row(row, false));
+            out.push_str(&render_table_row(row, false, hierarchy));
         }
         out.push_str("</tbody>\n");
     }
@@ -669,16 +748,20 @@ fn render_table(table: &Table) -> String {
     out
 }
 
-fn render_table_row(row: &TableRow, header: bool) -> String {
+fn render_table_row(row: &TableRow, header: bool, hierarchy: Option<&HierarchySchema>) -> String {
     let mut out = format!("<tr id=\"{}\">", escape(&row.id));
     for cell in &row.cells {
-        out.push_str(&render_table_cell(cell, header));
+        out.push_str(&render_table_cell(cell, header, hierarchy));
     }
     out.push_str("</tr>\n");
     out
 }
 
-fn render_table_cell(cell: &TableCell, header: bool) -> String {
+fn render_table_cell(
+    cell: &TableCell,
+    header: bool,
+    hierarchy: Option<&HierarchySchema>,
+) -> String {
     let tag = if header { "th" } else { "td" };
     let mut attrs = format!(" id=\"{}\"", escape(&cell.id));
     if let Some(colspan) = cell.colspan {
@@ -699,7 +782,7 @@ fn render_table_cell(cell: &TableCell, header: bool) -> String {
         inner.push_str(&render_inlines(inlines));
     }
     if let Some(blocks) = &cell.blocks {
-        inner.push_str(&render_blocks(blocks));
+        inner.push_str(&render_blocks(blocks, hierarchy));
     }
     format!("<{tag}{attrs}>{inner}</{tag}>\n")
 }
