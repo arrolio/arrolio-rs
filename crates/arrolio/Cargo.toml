@@ -20,6 +20,7 @@ thiserror = { workspace = true }
 claricle-pdf = { workspace = true }
 leptris = { workspace = true }
 parsanol = { workspace = true }
+ttf-parser = { workspace = true }
 yeptris = { workspace = true }
 
 [dev-dependencies]

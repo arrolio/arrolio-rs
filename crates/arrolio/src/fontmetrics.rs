@@ -1,8 +1,14 @@
-//! Glyph metrics for the 14 PDF standard Type 1 fonts from AFM data,
-//! mirroring the Ruby `Arrolio::GlyphMeasurer` / `FontMetrics::AfmMetrics`.
+//! Glyph metrics for the 14 PDF standard Type 1 fonts from AFM data and
+//! for TrueType/OpenType fonts, mirroring the Ruby `Arrolio::GlyphMeasurer`
+//! / `FontMetrics::AfmMetrics` / `FontMetrics::TrueTypeMetrics` /
+//! `FontMetrics::Registry`.
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::sync::{Arc, OnceLock, RwLock};
+
+use crate::error::{ModelError, Result};
+use crate::font_tables;
 
 const UNITS_PER_EM: f64 = 1000.0;
 
@@ -78,6 +84,10 @@ impl AfmMetrics {
         }
     }
 
+    pub fn units_per_em(&self) -> f64 {
+        UNITS_PER_EM
+    }
+
     pub fn advance_width(&self, character: char) -> f64 {
         self.widths.get(&(character as u32)).copied().unwrap_or(0.0)
     }
@@ -137,19 +147,285 @@ pub fn standard_metrics(font_name: &str) -> Option<&'static AfmMetrics> {
     standard_fonts().get(font_name)
 }
 
-/// Measures text in a standard-14 font, or falls back to the Ruby
-/// estimate (0.5em per character) for unknown fonts.
+/// Glyph-width lookup from a TrueType/OpenType font file, mirroring Ruby
+/// `Arrolio::FontMetrics::TrueTypeMetrics`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrueTypeMetrics {
+    font_name: String,
+    units_per_em: u16,
+    cmap: BTreeMap<u32, u16>,
+    advances: Option<Vec<u16>>,
+    ascender: Option<i16>,
+    descender: Option<i16>,
+    cap_height: Option<i16>,
+}
+
+impl TrueTypeMetrics {
+    pub fn from_file(font_name: &str, path: &Path) -> Result<Self> {
+        let data = std::fs::read(path).map_err(|error| {
+            ModelError::Validation(format!(
+                "failed to read font '{font_name}' from {}: {error}",
+                path.display()
+            ))
+        })?;
+        Self::from_bytes(font_name, &data)
+    }
+
+    pub fn from_bytes(font_name: &str, data: &[u8]) -> Result<Self> {
+        let face = font_tables::raw_face(data)
+            .ok_or_else(|| ModelError::Validation(format!("failed to parse font '{font_name}'")))?;
+        let units_per_em = font_tables::table(&face, b"head")
+            .and_then(ttf_parser::head::Table::parse)
+            .map(|head| head.units_per_em)
+            .unwrap_or(1000);
+        let cmap = font_tables::unicode_mappings(data);
+        let advances = font_tables::glyph_advances(&face);
+        let hhea = font_tables::table(&face, b"hhea").and_then(ttf_parser::hhea::Table::parse);
+        let cap_height = font_tables::table(&face, b"OS/2")
+            .and_then(ttf_parser::os2::Table::parse)
+            .map(|os2| os2.capital_height().unwrap_or(700));
+        Ok(Self {
+            font_name: font_name.to_string(),
+            units_per_em,
+            cmap,
+            advances,
+            ascender: hhea.map(|table| table.ascender),
+            descender: hhea.map(|table| table.descender),
+            cap_height,
+        })
+    }
+
+    pub fn font_name(&self) -> &str {
+        &self.font_name
+    }
+
+    pub fn units_per_em(&self) -> f64 {
+        f64::from(self.units_per_em)
+    }
+
+    /// Advance width of `character` in font units (0 when absent).
+    pub fn advance_width(&self, character: char) -> f64 {
+        let Some(gid) = self.cmap.get(&(character as u32)).copied() else {
+            return 0.0;
+        };
+        let Some(advances) = &self.advances else {
+            return 0.0;
+        };
+        f64::from(advances.get(gid as usize).copied().unwrap_or(0))
+    }
+
+    pub fn width_of_string(&self, text: &str, font_size: f64) -> f64 {
+        let scale = font_size / self.units_per_em();
+        text.chars()
+            .map(|character| self.advance_width(character) * scale)
+            .sum()
+    }
+
+    pub fn ascender(&self, font_size: f64) -> f64 {
+        match self.ascender {
+            Some(value) => (f64::from(value) / self.units_per_em()) * font_size,
+            None => font_size * 0.8,
+        }
+    }
+
+    pub fn descender(&self, font_size: f64) -> f64 {
+        match self.descender {
+            Some(value) => (f64::from(value) / self.units_per_em()) * font_size,
+            None => -font_size * 0.2,
+        }
+    }
+
+    pub fn cap_height(&self, font_size: f64) -> f64 {
+        match self.cap_height {
+            Some(value) => (f64::from(value) / self.units_per_em()) * font_size,
+            None => font_size * 0.7,
+        }
+    }
+
+    /// CSS/XSL convention: line-height is a multiplier of font-size, not
+    /// derived from the ascender/descender ratio.
+    pub fn line_height(&self, font_size: f64, line_spacing: f64) -> f64 {
+        font_size * line_spacing
+    }
+}
+
+/// A resolved metrics instance: AFM standard-14 or TrueType.
+#[derive(Debug, Clone)]
+pub enum Metrics {
+    Afm(&'static AfmMetrics),
+    TrueType(Arc<TrueTypeMetrics>),
+}
+
+impl Metrics {
+    pub fn font_name(&self) -> &str {
+        match self {
+            Metrics::Afm(metrics) => &metrics.font_name,
+            Metrics::TrueType(metrics) => metrics.font_name(),
+        }
+    }
+
+    pub fn units_per_em(&self) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.units_per_em(),
+            Metrics::TrueType(metrics) => metrics.units_per_em(),
+        }
+    }
+
+    pub fn advance_width(&self, character: char) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.advance_width(character),
+            Metrics::TrueType(metrics) => metrics.advance_width(character),
+        }
+    }
+
+    pub fn width_of_string(&self, text: &str, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.width_of_string(text, font_size),
+            Metrics::TrueType(metrics) => metrics.width_of_string(text, font_size),
+        }
+    }
+
+    pub fn ascender(&self, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.ascender(font_size),
+            Metrics::TrueType(metrics) => metrics.ascender(font_size),
+        }
+    }
+
+    pub fn descender(&self, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.descender(font_size),
+            Metrics::TrueType(metrics) => metrics.descender(font_size),
+        }
+    }
+
+    pub fn cap_height(&self, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.cap_height(font_size),
+            Metrics::TrueType(metrics) => metrics.cap_height(font_size),
+        }
+    }
+
+    pub fn line_height(&self, font_size: f64, line_spacing: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.line_height(font_size, line_spacing),
+            Metrics::TrueType(metrics) => metrics.line_height(font_size, line_spacing),
+        }
+    }
+}
+
+#[derive(Default)]
+struct RegistryState {
+    ttf_paths: BTreeMap<String, String>,
+    cache: BTreeMap<String, Option<Metrics>>,
+}
+
+fn registry_state() -> &'static RwLock<RegistryState> {
+    static STATE: OnceLock<RwLock<RegistryState>> = OnceLock::new();
+    STATE.get_or_init(|| RwLock::new(RegistryState::default()))
+}
+
+fn with_registry_write<T>(operation: impl FnOnce(&mut RegistryState) -> T) -> T {
+    let mut guard = registry_state()
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    operation(&mut guard)
+}
+
+/// Process-global metrics cache keyed by font name, mirroring Ruby
+/// `Arrolio::FontMetrics::Registry`. A registered TTF file takes priority
+/// over the standard-14 AFM data; a failed TTF load falls back to AFM or
+/// `None` instead of raising.
+pub struct Registry;
+
+impl Registry {
+    pub fn register_ttf(font_name: &str, path: &str) {
+        with_registry_write(|state| {
+            state
+                .ttf_paths
+                .insert(font_name.to_string(), path.to_string());
+            state.cache.remove(font_name);
+        });
+    }
+
+    /// Registers every `(font_name, path)` pair. In strict mode, returns a
+    /// [`ModelError::Render`] listing every missing font file after all
+    /// paths have been registered.
+    pub fn register_ttf_all(paths: &BTreeMap<String, String>, strict: bool) -> Result<()> {
+        let mut missing: Vec<(String, String)> = Vec::new();
+        with_registry_write(|state| {
+            for (name, path) in paths {
+                state.ttf_paths.insert(name.clone(), path.clone());
+                state.cache.remove(name);
+                if strict && !Path::new(path).exists() {
+                    missing.push((name.clone(), path.clone()));
+                }
+            }
+        });
+        if strict && !missing.is_empty() {
+            let detail = missing
+                .iter()
+                .map(|(name, path)| format!("{name}={path}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(ModelError::Render {
+                message: format!("strict mode: missing required font files: {detail}"),
+                missing_fonts: missing,
+            });
+        }
+        Ok(())
+    }
+
+    pub fn get(font_name: &str) -> Option<Metrics> {
+        with_registry_write(|state| {
+            if let Some(cached) = state.cache.get(font_name) {
+                return cached.clone();
+            }
+            let ttf_path = state.ttf_paths.get(font_name).cloned();
+            let metrics = match ttf_path {
+                Some(path) if Path::new(&path).exists() => {
+                    match TrueTypeMetrics::from_file(font_name, Path::new(&path)) {
+                        Ok(metrics) => Some(Metrics::TrueType(Arc::new(metrics))),
+                        Err(_) => standard_metrics(font_name).map(Metrics::Afm),
+                    }
+                }
+                _ => standard_metrics(font_name).map(Metrics::Afm),
+            };
+            state.cache.insert(font_name.to_string(), metrics.clone());
+            metrics
+        })
+    }
+
+    pub fn reset() {
+        with_registry_write(|state| {
+            state.ttf_paths.clear();
+            state.cache.clear();
+        });
+    }
+
+    pub fn known(font_name: &str) -> bool {
+        Self::get(font_name).is_some()
+    }
+
+    pub fn ttf_paths() -> BTreeMap<String, String> {
+        with_registry_write(|state| state.ttf_paths.clone())
+    }
+}
+
+/// Measures text in a registered TrueType font, a standard-14 font, or
+/// falls back to the Ruby estimate (0.5em per character) for unknown
+/// fonts.
 #[derive(Debug, Clone)]
 pub struct GlyphMeasurer {
     font_name: String,
-    metrics: Option<&'static AfmMetrics>,
+    metrics: Option<Metrics>,
 }
 
 impl GlyphMeasurer {
     pub fn new(font_name: &str) -> Self {
         Self {
             font_name: font_name.to_string(),
-            metrics: standard_metrics(font_name),
+            metrics: Registry::get(font_name),
         }
     }
 
@@ -161,17 +437,43 @@ impl GlyphMeasurer {
         &self.font_name
     }
 
+    pub fn metrics(&self) -> Option<&Metrics> {
+        self.metrics.as_ref()
+    }
+
     pub fn advance_width(&self, character: char, font_size: f64) -> f64 {
-        match self.metrics {
-            Some(metrics) => metrics.advance_width(character) * font_size / UNITS_PER_EM,
+        match &self.metrics {
+            Some(metrics) => metrics.advance_width(character) * font_size / metrics.units_per_em(),
             None => font_size * 0.5,
         }
     }
 
     pub fn width_of_string(&self, text: &str, font_size: f64) -> f64 {
-        match self.metrics {
+        match &self.metrics {
             Some(metrics) => metrics.width_of_string(text, font_size),
             None => text.chars().count() as f64 * font_size * 0.5,
+        }
+    }
+
+    /// Ruby `GlyphMeasurer#width_of_string(font_name:)`: a paragraph-level
+    /// measurer can price a run that carries another font name.
+    pub fn width_of_string_with_font(
+        &self,
+        text: &str,
+        font_size: f64,
+        font_name: Option<&str>,
+    ) -> f64 {
+        match self.metrics_for(font_name) {
+            Some(metrics) => metrics.width_of_string(text, font_size),
+            None => text.chars().count() as f64 * font_size * 0.5,
+        }
+    }
+
+    fn metrics_for(&self, font_name: Option<&str>) -> Option<Metrics> {
+        match font_name {
+            None => self.metrics.clone(),
+            Some(name) if name == self.font_name => self.metrics.clone(),
+            Some(name) => Registry::get(name),
         }
     }
 
@@ -182,7 +484,18 @@ impl GlyphMeasurer {
         character_spacing: f64,
         word_spacing: f64,
     ) -> f64 {
-        let base = self.width_of_string(text, font_size);
+        self.width_of_run_with_font(text, font_size, character_spacing, word_spacing, None)
+    }
+
+    pub fn width_of_run_with_font(
+        &self,
+        text: &str,
+        font_size: f64,
+        character_spacing: f64,
+        word_spacing: f64,
+        font_name: Option<&str>,
+    ) -> f64 {
+        let base = self.width_of_string_with_font(text, font_size, font_name);
         let character_count = text.chars().count() as f64;
         let word_count = text
             .chars()
@@ -192,27 +505,34 @@ impl GlyphMeasurer {
     }
 
     pub fn ascender(&self, font_size: f64) -> f64 {
-        self.metrics
-            .map(|metrics| metrics.ascender(font_size))
-            .unwrap_or(font_size * 0.8)
+        match &self.metrics {
+            Some(metrics) => metrics.ascender(font_size),
+            None => font_size * 0.8,
+        }
     }
 
     pub fn descender(&self, font_size: f64) -> f64 {
-        self.metrics
-            .map(|metrics| metrics.descender(font_size))
-            .unwrap_or(-font_size * 0.2)
+        match &self.metrics {
+            Some(metrics) => metrics.descender(font_size),
+            None => -font_size * 0.2,
+        }
     }
 
     pub fn cap_height(&self, font_size: f64) -> f64 {
-        self.metrics
-            .map(|metrics| metrics.cap_height(font_size))
-            .unwrap_or(font_size * 0.7)
+        match &self.metrics {
+            Some(metrics) => metrics.cap_height(font_size),
+            None => font_size * 0.7,
+        }
     }
 
     pub fn line_height(&self, font_size: f64, line_spacing: f64) -> f64 {
-        match self.metrics {
+        match &self.metrics {
             Some(metrics) => metrics.line_height(font_size, line_spacing),
             None => font_size * 1.2,
         }
+    }
+
+    pub fn space_width(&self, font_size: f64) -> f64 {
+        self.advance_width(' ', font_size)
     }
 }
