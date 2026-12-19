@@ -15,6 +15,12 @@ pub enum ModelError {
     InvalidFlow(String),
     #[error("validation failed: {0}")]
     Validation(String),
+    #[error("language error at {line}:{column}: {message}")]
+    Language {
+        line: usize,
+        column: usize,
+        message: String,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, ModelError>;
