@@ -17,14 +17,16 @@ canonical spelling for enum-like values.
 ## Shared syntax
 
 The syntax is defined by a **PARG grammar**
-(`grammars/arrolio-model.parg`, Parsanol edition 2) and parsed through its
-sealed artifact `grammars/artifacts/arrolio-model.json`
+(`crates/arrolio/grammars/arrolio-model.parg`, Parsanol edition 2) and
+parsed through its sealed artifact
+`crates/arrolio/grammars/artifacts/arrolio-model.json`
 (`parsanol::PargArtifact`) — the grammar, not a hand-written parser, is the
 syntax authority. Re-bake the artifact after editing the grammar:
 
 ```bash
-parsanol parg test grammars/arrolio-model.parg
-parsanol parg compile grammars/arrolio-model.parg -o grammars/artifacts/arrolio-model.json
+parsanol parg test crates/arrolio/grammars/arrolio-model.parg
+parsanol parg compile crates/arrolio/grammars/arrolio-model.parg \
+  -o crates/arrolio/grammars/artifacts/arrolio-model.json
 ```
 
 EBNF:

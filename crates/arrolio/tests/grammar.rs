@@ -1,8 +1,8 @@
 use arrolio::language::{parse_pps, parse_psm};
 use parsanol::PargArtifact;
 
-const ARTIFACT: &str = include_str!("../../../grammars/artifacts/arrolio-model.json");
-const SOURCE: &str = include_str!("../../../grammars/arrolio-model.parg");
+const ARTIFACT: &str = include_str!("../grammars/artifacts/arrolio-model.json");
+const SOURCE: &str = include_str!("../grammars/arrolio-model.parg");
 
 #[test]
 fn embedded_grammar_artifact_loads_and_replays_its_suite() {

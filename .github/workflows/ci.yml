@@ -83,7 +83,9 @@ jobs:
       - name: Verify the PARG grammar
         run: |
           gem install parsanol -v 1.8.18.0 --no-document
-          parsanol parg test grammars/arrolio-model.parg
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          echo "$(ruby -e 'print Gem.user_dir')/bin" >> "$GITHUB_PATH"
+          parsanol parg test crates/arrolio/grammars/arrolio-model.parg
 
       - name: Check formatting
         run: cargo fmt --all -- --check

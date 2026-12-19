@@ -2,7 +2,8 @@
 //! canonical printer.
 //!
 //! Parsing runs through the sealed PARG artifact compiled from
-//! `grammars/arrolio-model.parg` (`parsanol::PargArtifact`): the grammar
+//! `crates/arrolio/grammars/arrolio-model.parg` (`parsanol::PargArtifact`):
+//! the grammar
 //! defines the syntax, this module decodes the frozen parse tree into the
 //! `Value`/`Form`/`Document` AST the model layers consume, and prints the
 //! canonical text projection. Grammar (EBNF):
@@ -36,8 +37,7 @@ use serde_json::Value as Json;
 
 use crate::error::{ModelError, Result};
 
-const MODEL_GRAMMAR_ARTIFACT: &str =
-    include_str!("../../../../grammars/artifacts/arrolio-model.json");
+const MODEL_GRAMMAR_ARTIFACT: &str = include_str!("../../grammars/artifacts/arrolio-model.json");
 
 const VALUE_CAPTURES: [&str; 9] = [
     "str", "num", "bool", "null", "word", "list", "map", "call", "form",
