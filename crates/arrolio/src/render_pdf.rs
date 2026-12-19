@@ -1,12 +1,18 @@
-//! PPS → PDF renderer: one `PagePresentation` becomes a single-page PDF
-//! (page size `width` x `height` points) in canonical top-left points mapped
-//! into PDF user space (y flipped around the page height).
+//! PPS → PDF renderer: each `PagePresentation` becomes a page (page size
+//! `width` x `height` points) in canonical top-left points mapped into PDF
+//! user space (y flipped around the page height).
 //!
 //! Built on the `claricle-pdf` crate's COS model and serializer. The
 //! published 0.1.0 crate ships the document model, serializer and parser;
 //! the file envelope (classic xref table + trailer) is assembled here from
 //! the crate's [`claricle_pdf::serialize_indirect`] output because 0.1.0's
 //! `to_bytes` counts the subsection without the free object 0 row.
+//!
+//! [`render_pdf`] emits a single-page PDF. [`render_document`] emits one
+//! multi-page PDF with a `/Pages` tree, a shared font dictionary, the
+//! tagged structure tree (`/StructTreeRoot` + `/ParentTree`) built from the
+//! marked-content ops, `/Outlines` from the recorded headings, a `/Info`
+//! dictionary and an XMP `/Metadata` stream.
 //!
 //! Rendered:
 //! * shape draws — rect, ellipse (four cubic Béziers), polygon and line —
@@ -21,8 +27,8 @@
 //!   `advances` matches the character count; otherwise one `Tj` at the
 //!   baseline. Rotated runs and vertical (`ttb`) direction use 90° text
 //!   matrices.
-//! * marked content — `/Tag <</MCID n>> BDC` … `EMC` (balanced; no
-//!   structure tree is built).
+//! * marked content — `/Tag <</MCID n>> BDC` … `EMC` (balanced), with the
+//!   occurrences feeding the document structure tree.
 //! * link annotations — `BeginAnnotation` with a `rect` and a text/`href`
 //!   target become `/Subtype /Link` annotations on the page.
 //!
@@ -32,7 +38,7 @@
 
 use std::collections::BTreeMap;
 
-use claricle_pdf::model::{Document, Object, Value};
+use claricle_pdf::model::{Document, Value};
 
 use crate::common::{PathOp, Style};
 use crate::error::{ModelError, Result};
@@ -41,6 +47,10 @@ use crate::pps::{
     ShapeDraw, ShapeKind,
 };
 use crate::psm::{Orientation, TextDirection};
+
+mod document;
+
+pub use document::{render_document, DocumentMetadata, PdfPage};
 
 /// Render a `PagePresentation` as a one-page PDF of `width` x `height`
 /// points.
@@ -51,19 +61,59 @@ use crate::psm::{Orientation, TextDirection};
 /// positive number, and [`ModelError::Pdf`] when the claricle serializer
 /// fails.
 pub fn render_pdf(page: &PagePresentation, width: f64, height: f64) -> Result<Vec<u8>> {
-    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
-        return Err(ModelError::Validation(format!(
-            "invalid PDF page size {width} x {height}"
-        )));
+    render_document(
+        &[PdfPage {
+            presentation: page,
+            width,
+            height,
+        }],
+        None,
+        &[],
+    )
+}
+
+/// A base font name → PDF resource name ("F1", ...) registry shared by every
+/// page of a document so the font dictionary is emitted once.
+struct FontRegistry {
+    index: BTreeMap<String, String>,
+    /// (PDF resource name, base font name) in registration order.
+    fonts: Vec<(String, String)>,
+}
+
+impl FontRegistry {
+    fn new() -> Self {
+        FontRegistry {
+            index: BTreeMap::new(),
+            fonts: Vec::new(),
+        }
     }
-    let mut renderer = Renderer::new(page, width, height);
-    renderer.render();
-    renderer.into_pdf()
+
+    fn register(&mut self, base: &str) -> String {
+        if let Some(resource) = self.index.get(base) {
+            return resource.clone();
+        }
+        let resource = format!("F{}", self.fonts.len() + 1);
+        self.index.insert(base.to_string(), resource.clone());
+        self.fonts.push((resource.clone(), base.to_string()));
+        resource
+    }
+
+    fn entries(&self) -> &[(String, String)] {
+        &self.fonts
+    }
 }
 
 struct LinkAnnotation {
     rect: [f64; 4],
     uri: Vec<u8>,
+}
+
+/// The rendered content stream and annotations of one page.
+struct RenderedPage {
+    width: f64,
+    height: f64,
+    content: Vec<u8>,
+    annotations: Vec<LinkAnnotation>,
 }
 
 struct PaintSpec {
@@ -74,25 +124,19 @@ struct PaintSpec {
 
 struct Renderer<'a> {
     page: &'a PagePresentation,
-    page_size: (f64, f64),
     height: f64,
     content: Vec<u8>,
-    /// Base font name -> PDF resource name ("F1", ...).
-    font_index: BTreeMap<String, String>,
-    /// (PDF resource name, base font name) in registration order.
-    fonts: Vec<(String, String)>,
+    fonts: &'a mut FontRegistry,
     annotations: Vec<LinkAnnotation>,
 }
 
 impl<'a> Renderer<'a> {
-    fn new(page: &'a PagePresentation, width: f64, height: f64) -> Self {
+    fn new(page: &'a PagePresentation, height: f64, fonts: &'a mut FontRegistry) -> Self {
         Renderer {
             page,
-            page_size: (width, height),
             height,
             content: Vec::new(),
-            font_index: BTreeMap::new(),
-            fonts: Vec::new(),
+            fonts,
             annotations: Vec::new(),
         }
     }
@@ -495,13 +539,7 @@ impl<'a> Renderer<'a> {
     }
 
     fn register_font(&mut self, base: &str) -> String {
-        if let Some(resource) = self.font_index.get(base) {
-            return resource.clone();
-        }
-        let resource = format!("F{}", self.fonts.len() + 1);
-        self.font_index.insert(base.to_string(), resource.clone());
-        self.fonts.push((resource.clone(), base.to_string()));
-        resource
+        self.fonts.register(base)
     }
 
     fn text_colour(&self, style: Option<&Style>) -> [u8; 3] {
@@ -566,135 +604,29 @@ impl<'a> Renderer<'a> {
             uri: href.into_bytes(),
         });
     }
+}
 
-    fn into_pdf(self) -> Result<Vec<u8>> {
-        let name = |text: &str| Value::name(text.as_bytes().to_vec());
-        let real = |value: f64| Value::Real(value);
-        let mut objects: Vec<Object> = Vec::new();
-
-        let mut next_oid: i64 = 5;
-        let mut font_entries: Vec<(Value, Value)> = Vec::new();
-        for (resource, base) in &self.fonts {
-            let oid = next_oid;
-            next_oid += 1;
-            objects.push(Object::indirect(
-                Value::Dictionary(vec![
-                    (name("Type"), name("Font")),
-                    (name("Subtype"), name("Type1")),
-                    (name("BaseFont"), name(base)),
-                    (name("Encoding"), name("WinAnsiEncoding")),
-                ]),
-                oid,
-                0,
-            ));
-            font_entries.push((
-                Value::name(resource.as_bytes().to_vec()),
-                Value::Reference { oid, gen: 0 },
-            ));
-        }
-
-        let mut annotation_entries: Vec<Value> = Vec::new();
-        for annotation in &self.annotations {
-            let oid = next_oid;
-            next_oid += 1;
-            let [x1, y1, x2, y2] = annotation.rect;
-            objects.push(Object::indirect(
-                Value::Dictionary(vec![
-                    (name("Type"), name("Annot")),
-                    (name("Subtype"), name("Link")),
-                    (
-                        name("Rect"),
-                        Value::Array(vec![real(x1), real(y1), real(x2), real(y2)]),
-                    ),
-                    (
-                        name("Border"),
-                        Value::Array(vec![
-                            Value::Integer(0),
-                            Value::Integer(0),
-                            Value::Integer(0),
-                        ]),
-                    ),
-                    (
-                        name("A"),
-                        Value::Dictionary(vec![
-                            (name("S"), name("URI")),
-                            (name("URI"), Value::LiteralString(annotation.uri.clone())),
-                        ]),
-                    ),
-                ]),
-                oid,
-                0,
-            ));
-            annotation_entries.push(Value::Reference { oid, gen: 0 });
-        }
-
-        let mut resource_entries: Vec<(Value, Value)> = Vec::new();
-        if !font_entries.is_empty() {
-            resource_entries.push((name("Font"), Value::Dictionary(font_entries)));
-        }
-
-        let mut page_entries = vec![
-            (name("Type"), name("Page")),
-            (name("Parent"), Value::Reference { oid: 2, gen: 0 }),
-            (
-                name("MediaBox"),
-                Value::Array(vec![
-                    Value::Integer(0),
-                    Value::Integer(0),
-                    real(self.page_size.0),
-                    real(self.page_size.1),
-                ]),
-            ),
-            (name("Resources"), Value::Dictionary(resource_entries)),
-            (name("Contents"), Value::Reference { oid: 4, gen: 0 }),
-        ];
-        if !annotation_entries.is_empty() {
-            page_entries.push((name("Annots"), Value::Array(annotation_entries)));
-        }
-
-        objects.push(Object::indirect(
-            Value::Dictionary(vec![
-                (name("Type"), name("Catalog")),
-                (name("Pages"), Value::Reference { oid: 2, gen: 0 }),
-            ]),
-            1,
-            0,
-        ));
-        objects.push(Object::indirect(
-            Value::Dictionary(vec![
-                (name("Type"), name("Pages")),
-                (
-                    name("Kids"),
-                    Value::Array(vec![Value::Reference { oid: 3, gen: 0 }]),
-                ),
-                (name("Count"), Value::Integer(1)),
-            ]),
-            2,
-            0,
-        ));
-        objects.push(Object::indirect(Value::Dictionary(page_entries), 3, 0));
-        objects.push(Object::indirect(
-            Value::Stream {
-                dict: Vec::new(),
-                bytes: self.content,
-            },
-            4,
-            0,
-        ));
-
-        let mut document = Document {
-            version: Some("2.0".to_string()),
-            ..Document::default()
-        };
-        for object in objects {
-            document.insert(object);
-        }
-        document.trailer = Some(Value::Dictionary(vec![
-            (name("Root"), Value::Reference { oid: 1, gen: 0 }),
-            (name("Size"), Value::Integer(next_oid)),
-        ]));
-        assemble(&document)
+/// Render one page's ops into its content stream, registering fonts in the
+/// shared document registry.
+fn render_page(
+    page: &PagePresentation,
+    width: f64,
+    height: f64,
+    fonts: &mut FontRegistry,
+) -> Result<RenderedPage> {
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return Err(ModelError::Validation(format!(
+            "invalid PDF page size {width} x {height}"
+        )));
     }
+    let mut renderer = Renderer::new(page, height, fonts);
+    renderer.render();
+    Ok(RenderedPage {
+        width,
+        height,
+        content: renderer.content,
+        annotations: renderer.annotations,
+    })
 }
 
 /// Serialize `document` as a PDF with a classic cross-reference table: header,
