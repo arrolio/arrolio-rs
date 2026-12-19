@@ -7,9 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::common::{Alignment, BoxEdges, Length, Style};
 use crate::diagnostics::{Diagnostic, Severity};
-use crate::layoutspec::{
-    LayoutSpec, Margins, PageMaster, PageSize, PageSizeName, RegionSide, RegionSpec,
-};
+use crate::layoutspec::{LayoutSpec, Margins, PageMaster, PageSize, PageSizeName};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CssCompile {
