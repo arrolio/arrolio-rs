@@ -4,6 +4,16 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-19 (Knuth-Plass paragraph breaker)
+
+- `arrolio::textlayout::knuth_plass::knuth_plass_layout`: optimal
+  Knuth-Plass line breaking ported from Ruby (`Box`/`Glue`/`Penalty`
+  items, parfill glue, hyphen penalties, demerits, active-node dynamic
+  program, emergency-stretch pass, forced breaks) returning the
+  `greedy_layout` `Line` shape; `TextStyle` gains
+  `line_break: LineBreak` (`Greedy` default, `KnuthPlass`) and
+  `TextFlowable::laid_out` dispatches on it.
+
 ### Added — 2026-12-19 (PPS to HTML renderer)
 
 - `arrolio::render_html::render_html`: fixed-layout HTML page fragment

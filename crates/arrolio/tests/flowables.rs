@@ -1,5 +1,5 @@
 use arrolio::common::Alignment;
-use arrolio::flowables::{margin_overlap, TextFlowable, TextStyle, MATH_LINE_FACTOR};
+use arrolio::flowables::{margin_overlap, LineBreak, TextFlowable, TextStyle, MATH_LINE_FACTOR};
 use arrolio::textlayout::ParagraphRun;
 
 fn style() -> TextStyle {
@@ -11,6 +11,7 @@ fn style() -> TextStyle {
         margin_top: 2.0,
         margin_bottom: 3.0,
         widows: 1,
+        line_break: LineBreak::Greedy,
     }
 }
 
