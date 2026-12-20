@@ -64,6 +64,17 @@ if [ ! -f "$SRC/src/CMakeLists.txt" ]; then
   rm -f "$TGZ"
 fi
 
+# On Apple clang x86_64, __builtin_cpu_supports lowers to a non-PIC
+# libclang_rt data symbol (__cpu_model) that breaks the Rust cdylib link;
+# fall back to the scalar CPU level there (correctness unchanged).
+cpu_c="$SRC/src/leptris/common/cpu.c"
+if [ "$TARGET" = "x86_64-apple-darwin" ] && [ -f "$cpu_c" ] &&
+  grep -q 'defined(LEPTRIS_ARCH_X86) && (defined(__GNUC__) || defined(__clang__))' "$cpu_c"; then
+  sed 's/#if defined(LEPTRIS_ARCH_X86) && (defined(__GNUC__) || defined(__clang__))/#if defined(LEPTRIS_ARCH_X86) \&\& (defined(__GNUC__) || defined(__clang__)) \&\& !defined(__APPLE__)/' "$cpu_c" > "$cpu_c.tmp"
+  mv "$cpu_c.tmp" "$cpu_c"
+  log "patched cpu.c: scalar CPU detection on Apple x86_64"
+fi
+
 # --- Toolchain selection -------------------------------------------------
 cc_var="CC_$VAR"
 cxx_var="CXX_$VAR"
@@ -103,7 +114,7 @@ ensure_cmake() {
       return 0
     fi
   fi
-  if command -v apt-get >/dev/null 2>&1; then
+  if [ "$(id -u)" = "0" ] && command -v apt-get >/dev/null 2>&1; then
     mkdir -p /var/lib/apt/lists/partial
     apt-get update -qq >&2 || true
     apt-get install -y -qq cmake >&2 || true
@@ -202,8 +213,34 @@ case "$TARGET" in
     if [ -n "$cross" ]; then
       FLAGS+=(-DCMAKE_SYSTEM_NAME=Windows)
     fi
-    # llvm-mingw's headers only declare strndup() under _GNU_SOURCE.
-    FLAGS+=(-DCMAKE_C_FLAGS="-D_GNU_SOURCE")
+    c_flags="-D_GNU_SOURCE"
+    case "$TARGET" in
+      *-gnullvm)
+        # llvm-mingw's headers do not declare strndup(); supply the same
+        # shim port.h carries for MSVC.
+        mkdir -p tmp/win-shim
+        cat > tmp/win-shim/mingw_compat.h <<'HEADER'
+#ifndef ARROLIO_MINGW_COMPAT_H
+#define ARROLIO_MINGW_COMPAT_H
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+static __inline char *leptris_mingw_strndup(const char *s, size_t n) {
+  size_t len = 0;
+  while (len < n && s[len] != '\0') len++;
+  char *p = (char *)malloc(len + 1);
+  if (!p) return 0;
+  memcpy(p, s, len);
+  p[len] = '\0';
+  return p;
+}
+#define strndup(s, n) leptris_mingw_strndup((s), (n))
+#endif
+HEADER
+        c_flags="$c_flags -include $PWD/tmp/win-shim/mingw_compat.h"
+        ;;
+    esac
+    FLAGS+=(-DCMAKE_C_FLAGS="$c_flags")
     ;;
 esac
 
@@ -246,25 +283,6 @@ case "$TARGET" in
     fi
     ;;
 esac
-# Apple clang lowers __builtin_cpu_supports (cpu.c on x86_64) to
-# __cpu_model/__cpu_indicator_init from libclang_rt.osx.a. rustc cdylib
-# links do not pull the clang runtime automatically; fold the x86_64
-# slice of libclang_rt.osx.a into the archive so -lleptris provides them.
-if [ "$TARGET" = "x86_64-apple-darwin" ] && [ -f "$LIB" ]; then
-  if command -v clang >/dev/null 2>&1 && command -v libtool >/dev/null 2>&1; then
-    rt="$(clang --print-resource-dir)/lib/darwin/libclang_rt.osx.a"
-    if [ -f "$rt" ]; then
-      rt_slice="$(dirname "$LIB")/libclang_rt_x86_64.osx.a"
-      if ! lipo -thin x86_64 "$rt" -output "$rt_slice" >&2 2>/dev/null; then
-        cp "$rt" "$rt_slice"
-      fi
-      libtool -static -o "$LIB.merged" "$LIB" "$rt_slice" >&2
-      mv "$LIB.merged" "$LIB"
-      rm "$rt_slice"
-      log "folded libclang_rt.osx.a (x86_64) into $LIB"
-    fi
-  fi
-fi
 if command -v cygpath >/dev/null 2>&1; then
   LIB="$(cygpath -m "$LIB")"
 fi
