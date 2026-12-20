@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.4 by @[object]
+- Cover real idml gem fixture round-trips by @[object]
+
+
+### Other
+
 - Cover real idml gem fixture round-trips by @[object]
 
 
