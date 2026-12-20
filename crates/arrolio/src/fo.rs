@@ -3379,3 +3379,257 @@ fn length(raw: &str) -> Option<f64> {
     };
     number.parse::<f64>().ok().map(|value| value * factor)
 }
+
+/// Result of projecting a [`LayoutSpec`] back to XSL-FO 1.1 XML.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoEmit {
+    pub xml: String,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Emits XSL-FO 1.1 XML for the subset of LayoutSpec that FO expresses,
+/// reporting constructs with no FO representation as typed diagnostics.
+pub fn emit(spec: &LayoutSpec) -> FoEmit {
+    let mut emitter = FoEmitter::default();
+    emitter.emit_spec(spec);
+    FoEmit {
+        xml: emitter.xml,
+        diagnostics: emitter.diagnostics,
+    }
+}
+
+#[derive(Default)]
+struct FoEmitter {
+    xml: String,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl FoEmitter {
+    fn warn(&mut self, message: impl Into<String>) {
+        if let Ok(diagnostic) = Diagnostic::new("ARO-FO-001", Severity::Warning, message) {
+            self.diagnostics.push(diagnostic);
+        }
+    }
+
+    fn emit_spec(&mut self, spec: &LayoutSpec) {
+        self.xml
+            .push_str("<fo:root xmlns:fo=\"http://www.w3.org/1999/XSL/Format\">\n");
+        self.xml.push_str("  <fo:layout-master-set>\n");
+        for (name, master) in &spec.page_masters {
+            self.emit_page_master(name, master);
+        }
+        self.xml.push_str("  </fo:layout-master-set>\n");
+        let default_master = if spec.page_masters.contains_key("body") {
+            "body".to_string()
+        } else {
+            spec.page_masters
+                .keys()
+                .next()
+                .cloned()
+                .unwrap_or_else(|| "body".to_string())
+        };
+        self.xml.push_str(&format!(
+            "  <fo:page-sequence master-reference=\"{}\">\n",
+            xml_attr(&default_master)
+        ));
+        self.xml
+            .push_str("    <fo:flow flow-name=\"xsl-region-body\"/>\n");
+        self.xml.push_str("  </fo:page-sequence>\n");
+        self.xml.push_str("</fo:root>\n");
+        if spec.styles.is_some() {
+            self.warn("FO emitter cannot express LayoutSpec styles without flow content");
+        }
+        if spec.rules.is_some() {
+            self.warn("FO emitter cannot express LayoutSpec rules");
+        }
+        if spec.streams.is_some() {
+            self.warn("FO emitter cannot express explicit stream specs");
+        }
+        if spec.generated.is_some() {
+            self.warn("FO emitter cannot express generated content specs");
+        }
+        if spec.annotation_lanes.is_some() {
+            self.warn("FO emitter cannot express annotation lanes");
+        }
+        if spec.layers.is_some() || spec.hierarchy.is_some() || spec.publication.is_some() {
+            self.warn("FO emitter cannot express layers, hierarchy or publication specs");
+        }
+    }
+
+    fn emit_page_master(&mut self, name: &str, master: &PageMaster) {
+        let mut attributes = vec![format!("master-name=\"{}\"", xml_attr(name))];
+        match &master.size {
+            PageSize::Named(PageSizeName::A3) => attributes.push("size=\"A3\"".to_string()),
+            PageSize::Named(PageSizeName::A4) => attributes.push("size=\"A4\"".to_string()),
+            PageSize::Named(PageSizeName::A5) => attributes.push("size=\"A5\"".to_string()),
+            PageSize::Named(PageSizeName::A6) => attributes.push("size=\"A6\"".to_string()),
+            PageSize::Named(PageSizeName::Letter) => attributes.push("size=\"letter\"".to_string()),
+            PageSize::Named(PageSizeName::Legal) => attributes.push("size=\"legal\"".to_string()),
+            PageSize::Named(PageSizeName::Tabloid) => {
+                attributes.push("size=\"tabloid\"".to_string())
+            }
+            PageSize::Custom(size) => {
+                attributes.push(format!("page-width=\"{}pt\"", trim_fo(size.width)));
+                attributes.push(format!("page-height=\"{}pt\"", trim_fo(size.height)));
+            }
+        }
+        match &master.margins {
+            Margins::Single(length) => {
+                attributes.push(format!("margin=\"{}pt\"", trim_fo(length_pt_value(length))));
+            }
+            Margins::Edges(edges) => {
+                for (attribute, value) in [
+                    ("margin-top", &edges.top),
+                    ("margin-right", &edges.right),
+                    ("margin-bottom", &edges.bottom),
+                    ("margin-left", &edges.left),
+                ] {
+                    if let Some(length) = value {
+                        attributes.push(format!(
+                            "{attribute}=\"{}pt\"",
+                            trim_fo(length_pt_value(length))
+                        ));
+                    }
+                }
+                if let Some(start) = &edges.start {
+                    attributes.push(format!(
+                        "margin-left=\"{}pt\"",
+                        trim_fo(length_pt_value(start))
+                    ));
+                }
+                if let Some(end) = &edges.end {
+                    attributes.push(format!(
+                        "margin-right=\"{}pt\"",
+                        trim_fo(length_pt_value(end))
+                    ));
+                }
+            }
+        }
+        if let Some(bleed) = &master.bleed {
+            match bleed {
+                Margins::Single(length) => {
+                    attributes.push(format!("bleed=\"{}pt\"", trim_fo(length_pt_value(length))))
+                }
+                Margins::Edges(_) => self.warn("FO emitter supports only single-length bleed"),
+            }
+        }
+        self.xml.push_str(&format!(
+            "    <fo:simple-page-master {}>\n",
+            attributes.join(" ")
+        ));
+
+        let mut columns_attributes = String::new();
+        if let Some(columns) = &master.columns {
+            columns_attributes.push_str(&format!(" column-count=\"{}\"", columns.count));
+            if let Some(gap) = &columns.gap {
+                columns_attributes.push_str(&format!(
+                    " column-gap=\"{}pt\"",
+                    trim_fo(length_pt_value(gap))
+                ));
+            }
+            if let Some(width) = &columns.width {
+                columns_attributes.push_str(&format!(
+                    " column-width=\"{}pt\"",
+                    trim_fo(length_pt_value(width))
+                ));
+            }
+            if columns.rule.is_some() {
+                self.warn("FO emitter cannot express column rules");
+            }
+        }
+        let body_region = master.regions.get("body").cloned();
+        if let Some(region) = &body_region {
+            if region.margin.is_some()
+                || region.extent.is_some()
+                || region.alignment.is_some()
+                || region.side.is_some_and(|side| side != RegionSide::Body)
+            {
+                self.warn(format!(
+                    "FO emitter cannot express extended body-region attributes on {name}"
+                ));
+            }
+        }
+        self.xml
+            .push_str(&format!("      <fo:region-body{columns_attributes}/>\n"));
+        for (region_name, region) in &master.regions {
+            if region_name == "body" {
+                continue;
+            }
+            let element = match region_name.as_str() {
+                "before" => Some("region-before"),
+                "after" => Some("region-after"),
+                "start" => Some("region-start"),
+                "end" => Some("region-end"),
+                _ => None,
+            };
+            let Some(element) = element else {
+                self.warn(format!(
+                    "FO emitter cannot express page region {name}.{region_name}"
+                ));
+                continue;
+            };
+            let mut attrs = String::new();
+            if let Some(extent) = &region.extent {
+                attrs.push_str(&format!(
+                    " extent=\"{}pt\"",
+                    trim_fo(length_pt_value(extent))
+                ));
+            }
+            if let Some(margin) = &region.margin {
+                attrs.push_str(&format!(
+                    " margin=\"{}pt\"",
+                    trim_fo(length_pt_value(margin))
+                ));
+            }
+            if let Some(alignment) = region.alignment {
+                let value = match alignment {
+                    Alignment::Top => "before",
+                    Alignment::Center => "center",
+                    Alignment::Bottom => "after",
+                    _ => "before",
+                };
+                attrs.push_str(&format!(" display-align=\"{value}\""));
+            }
+            self.xml
+                .push_str(&format!("      <fo:{element}{attrs}/>\n"));
+        }
+        if master.character_grid.is_some() || master.furniture.is_some() {
+            self.warn(format!(
+                "FO emitter cannot express character grid or furniture on {name}"
+            ));
+        }
+        self.xml.push_str("    </fo:simple-page-master>\n");
+    }
+}
+
+fn length_pt_value(length: &Length) -> f64 {
+    match length {
+        Length::Integer(value) => *value as f64,
+        Length::Float(value) => *value,
+        Length::WithUnit { value, unit } => match unit {
+            LengthUnit::Pt => *value,
+            LengthUnit::Mm => *value * 2.83464567,
+            LengthUnit::Cm => *value * 28.3464567,
+            LengthUnit::In => *value * 72.0,
+            LengthUnit::Pc => *value * 12.0,
+            LengthUnit::Em | LengthUnit::Rem => *value * 12.0,
+            LengthUnit::Percent => *value,
+        },
+    }
+}
+
+fn trim_fo(value: f64) -> String {
+    let text = format!("{value}");
+    if text.contains('.') && !text.contains('e') && !text.contains('E') {
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        text
+    }
+}
+
+fn xml_attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+}
