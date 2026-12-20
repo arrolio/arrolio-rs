@@ -4,6 +4,15 @@
 
 - Round run offsets to six decimals for Ruby golden parity by @[object]
 
+### Other
+
+- Release v0.1.5 by @[object]
+
+
+### Fixed
+
+- Round run offsets to six decimals for Ruby golden parity by @[object]
+
 
 ### Other
 
