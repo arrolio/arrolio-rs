@@ -887,6 +887,71 @@ fn link_annotations_record_rect_uri_and_flush_per_page() {
 }
 
 #[test]
+fn goto_link_annotations_target_a_destination_page() {
+    let target = AnnotationTarget::Structured(
+        serde_json::json!({ "goto": { "page": 2 } })
+            .as_object()
+            .expect("object target")
+            .clone(),
+    );
+    let first = presentation(
+        1,
+        vec![
+            Op::BeginAnnotation {
+                kind: AnnotationOpKind::Link,
+                id: Some("link-goto".to_string()),
+                rect: Some(Rect {
+                    x: 10.0,
+                    y: 20.0,
+                    width: 30.0,
+                    height: 12.0,
+                }),
+                struct_parent: None,
+                target: Some(target),
+            },
+            Op::EndAnnotation {
+                id: Some("link-goto".to_string()),
+            },
+        ],
+    );
+    let second = presentation(2, vec![text_op("Destination page", 100.0)]);
+    let pages = [
+        PdfPage {
+            presentation: &first,
+            width: 612.0,
+            height: 792.0,
+        },
+        PdfPage {
+            presentation: &second,
+            width: 612.0,
+            height: 792.0,
+        },
+    ];
+    let bytes = render_document(&pages, None, &[]).expect("renders document");
+    let document = parse_document(&bytes);
+    let catalog = catalog(&document);
+    let pages_dict = resolve(&document, catalog.get(b"Pages").expect("catalog Pages"));
+    let Some(Value::Array(kids)) = pages_dict.get(b"Kids") else {
+        panic!("/Pages has no Kids");
+    };
+    let first_page = resolve(&document, &kids[0]);
+    let Some(Value::Array(annots)) = first_page.get(b"Annots") else {
+        panic!("first page has no Annots array");
+    };
+    assert_eq!(annots.len(), 1);
+    let annot = resolve(&document, &annots[0]);
+    assert_eq!(annot.get(b"Subtype"), Some(&Value::name(b"Link")));
+    let action = resolve(&document, annot.get(b"A").expect("annotation A"));
+    assert_eq!(action.get(b"S"), Some(&Value::name(b"GoTo")));
+    let Some(Value::Array(destination)) = action.get(b"D") else {
+        panic!("GoTo action has no D destination");
+    };
+    assert_eq!(destination.len(), 2);
+    assert_eq!(destination[0], kids[1]);
+    assert_eq!(destination[1], Value::name(b"Fit"));
+}
+
+#[test]
 fn xmp_emits_all_namespaces_modify_date_and_escapes_values() {
     let page = presentation(1, marked("paragraph", 0, "struct-p", "Body"));
     let pages = [PdfPage {

@@ -8,14 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use claricle_pdf::model::{Document, Object, Value};
 
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{Diagnostic, Severity};
 use crate::error::Result;
 use crate::flow_context::HeadingEntry;
 use crate::pps::PagePresentation;
 
 use super::{
     assemble, prepare_embedded_fonts, render_page, report_unembedded_fonts, EmbeddedFontRecord,
-    LinkAnnotation, PdfConformance, RenderOptions, RenderRegistries, RenderReport, RenderedPage,
+    LinkAnnotation, LinkTarget, PdfConformance, RenderOptions, RenderRegistries, RenderReport,
+    RenderedPage,
 };
 
 const DEFAULT_PRODUCER: &str = "arrolio";
@@ -223,12 +224,34 @@ pub fn render_document_with_options_and_report(
     for (page_index, page) in rendered.iter().enumerate() {
         let mut refs = Vec::new();
         for annotation in &page.annotations {
+            if let LinkTarget::Destination { page: destination } = &annotation.target {
+                if *destination == 0 || *destination as usize > rendered.len() {
+                    super::push_renderer_diagnostic(
+                        &mut diagnostics,
+                        Some((page_index + 1) as u32),
+                        "ARO-RENDERER-006",
+                        Severity::Error,
+                        format!(
+                            "link annotation destination page {destination} is out of range (1..={})",
+                            rendered.len()
+                        ),
+                        None,
+                        serde_json::Map::new(),
+                    );
+                    continue;
+                }
+            }
             let association = annotation.enclosing_mcid.map(|mcid| {
                 let key = next_struct_key;
                 next_struct_key += 1;
                 (key, mcid)
             });
-            let annot_oid = add_annotation(&mut table, annotation, association.map(|(key, _)| key));
+            let annot_oid = add_annotation(
+                &mut table,
+                annotation,
+                association.map(|(key, _)| key),
+                &page_oids,
+            );
             if let Some((key, mcid)) = association {
                 annotation_links.push(AnnotationStructLink {
                     page_index,
@@ -579,8 +602,28 @@ fn add_annotation(
     table: &mut ObjectTable,
     annotation: &LinkAnnotation,
     struct_parent: Option<i64>,
+    page_oids: &[i64],
 ) -> i64 {
     let [x1, y1, x2, y2] = annotation.rect;
+    let action = match &annotation.target {
+        LinkTarget::Uri(uri) => Value::Dictionary(vec![
+            (name("S"), name("URI")),
+            (name("URI"), Value::LiteralString(uri.clone())),
+        ]),
+        LinkTarget::Destination { page } => {
+            let page_oid = page_oids
+                .get((*page).saturating_sub(1) as usize)
+                .copied()
+                .unwrap_or(0);
+            Value::Dictionary(vec![
+                (name("S"), name("GoTo")),
+                (
+                    name("D"),
+                    Value::Array(vec![reference(page_oid), name("Fit")]),
+                ),
+            ])
+        }
+    };
     let mut entries = vec![
         (name("Type"), name("Annot")),
         (name("Subtype"), name("Link")),
@@ -597,13 +640,7 @@ fn add_annotation(
             ]),
         ),
         (name("F"), Value::Integer(4)),
-        (
-            name("A"),
-            Value::Dictionary(vec![
-                (name("S"), name("URI")),
-                (name("URI"), Value::LiteralString(annotation.uri.clone())),
-            ]),
-        ),
+        (name("A"), action),
     ];
     if let Some(key) = struct_parent {
         entries.push((name("StructParent"), Value::Integer(key)));
