@@ -4,6 +4,15 @@
 
 - Resolve global lexicon defaults with inline precedence by @[object]
 
+### Other
+
+- Release v0.1.6 by @[object]
+
+
+### Added
+
+- Resolve global lexicon defaults with inline precedence by @[object]
+
 
 ### Fixed
 
