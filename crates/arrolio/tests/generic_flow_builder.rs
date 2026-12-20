@@ -828,7 +828,7 @@ fn table_flowable_gets_caption_runs_style_and_geometry() {
         == Some(arrolio::textlayout::BaselineShift::Sub)
         && run.font_size_scale == 0.7));
     let caption_style = table.caption_style().clone();
-    assert_eq!(caption_style.align, arrolio::common::Alignment::Left);
+    assert_eq!(caption_style.align, arrolio::common::Alignment::Center);
     assert_eq!(caption_style.font_size, 10.0);
 }
 
@@ -1159,4 +1159,49 @@ fn standalone_body_paragraph_gets_extra_bottom_margin() {
         Flowable::Text(text) => assert_eq!(text.style.margin_bottom, 8.0),
         other => panic!("expected text, got {other:?}"),
     }
+}
+
+#[test]
+fn forced_line_breaks_become_separate_lines() {
+    let spec = Loader::load(fixture_path("oiml", "layout_spec.yml").to_str().unwrap()).unwrap();
+    let rules_text = std::fs::read_to_string(fixture_path("oiml", "flow_rules.yml")).unwrap();
+    let rules = yeptris::from_str::<Value>(&rules_text).unwrap();
+    let builder = GenericFlowBuilder::new(spec, rules, None).unwrap();
+    let texts = [
+        "Bureau International de Métrologie Légale",
+        "\n",
+        " 11, rue Turgot — 75009 Paris — France",
+        "\n",
+        " Telephone: 33 (0)1 48 78 12 82",
+        "\n",
+        " Fax: 33 (0)1 42 82 17 27",
+        "\n",
+        " E-mail:  ",
+        "\n",
+        " Internet: www.oiml.org",
+    ];
+    let runs: Vec<InlineRun> = texts.iter().map(|t| InlineRun::new(*t)).collect();
+    let para = Paragraph::new(runs).with_style_id("body");
+    let document = make_document(
+        metadata(&[("docidentifier", "X")]),
+        vec![section(
+            Some("S"),
+            Some("1"),
+            1,
+            vec![Node::Paragraph(para)],
+        )],
+    );
+    let flowables = builder.build(&document);
+    let mut checked = false;
+    for f in &flowables {
+        if let Flowable::Text(t) = f {
+            if !t.runs.iter().any(|r| r.text.contains("Bureau")) {
+                continue;
+            }
+            let lines = t.laid_out(450.0);
+            assert_eq!(lines.len(), 6);
+            checked = true;
+        }
+    }
+    assert!(checked, "address paragraph flowable not found");
 }

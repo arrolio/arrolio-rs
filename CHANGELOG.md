@@ -4,6 +4,24 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (OIML r060/1 parity round 3, design #45/#47)
+
+- Adapter/flow: forced `\n` line breaks preserved through text
+  splitting, heading xref/stem text extraction, empty `fmt-link`
+  fallback and formatted copy de-duplication, list/note baseline-aligned
+  scaled markers with margins, spurious heading gaps and note body
+  spacing.
+- Flowables/engine: table cell top padding and vertical centering
+  (`TableFlowable::cell_padding_top`/`with_cell_padding_top`/
+  `vertical_padding`/`top_padding`), group/figure split preserves child
+  order and moves to a fresh page when no child fits; OIML spacing
+  calibration (line height 1.2, margins, centered table captions).
+- Parity: page 4 75.2% → 100%, page 12 63.3% → 84.3%, page 24
+  67.9% → 83.8%, page 25 83.9% → 97.2%, page 26 57.2% → 72.7%;
+  overall 82.94% (pixel 95.97%, 28/28 pages, diagnostics 0) — page 8
+  note now moves whole across the page break instead of splitting by
+  bullet. Parity gate default threshold raised to 0.82.
+
 ### Added — 2026-12-20 (OIML r060/1 parity round 2, design #45/#47)
 
 - Parity: overall text similarity 72.52% → 84.43% (pages 28/28,

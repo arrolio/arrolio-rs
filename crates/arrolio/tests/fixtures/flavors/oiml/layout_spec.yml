@@ -84,12 +84,12 @@ styles:
     align: justify
     margin_bottom: 0
     line_break: knuth_plass
-    line_spacing: 1.24
+    line_spacing: 1.2
   heading_1:
     font_size: 14.0
     align: left
-    margin_top: 16pt
-    margin_bottom: 9pt
+    margin_top: 18pt
+    margin_bottom: 8pt
     parent: body
     font_name: Times New Roman Bold
     keep_together: true
@@ -105,21 +105,24 @@ styles:
     margin_top: 0pt
     margin_bottom: 30pt
   heading_2:
-    margin_bottom: 20pt
+    margin_top: 12pt
+    margin_bottom: 12pt
     font_size: 11.0
     parent: body
     font_name: Times New Roman Bold
     keep_together: true
     keep_with_next: true
   heading_3:
-    margin_bottom: 8pt
+    margin_top: 14pt
+    margin_bottom: 9pt
     font_size: 11.0
     parent: body
     font_name: Times New Roman Bold
     keep_together: true
     keep_with_next: true
   heading_4:
-    margin_bottom: 4pt
+    margin_top: 3pt
+    margin_bottom: 8pt
     font_size: 11.0
     parent: body
     font_name: Times New Roman Bold
@@ -218,7 +221,7 @@ styles:
   figure_caption:
     font_weight: normal
     parent: body
-    font_size: 10
+    font_size: 11
     align: center
   toc_title:
     font_size: 14.0

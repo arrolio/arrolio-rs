@@ -193,6 +193,12 @@ selectors:
   span: span
   tab_inline: tab
   break_inline: br
+  # Empty link text falls back to its target (mailto: scheme stripped),
+  # matching the FO link template; the presentation XML mirrors each
+  # plain link as a following `<semx element="link">` formatted copy.
+  link_element: link
+  link_formatted_element: fmt-link
+  link_target_attribute: target
 xsl_templates:
 - name: capitalize_oiml
   match: text()

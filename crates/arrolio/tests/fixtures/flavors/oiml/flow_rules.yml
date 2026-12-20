@@ -306,6 +306,14 @@ heading:
     "1": 11.34
     "2": 8.5
     default: 11.34
+  # FO drops the level-3 space-before from 14pt to 12pt for the first
+  # clause child of a clause (preceding-sibling::mn:clause is empty).
+  first_clause_space_before:
+    "3": 12.0
+paragraph:
+  # FO p-style margin-bottom 8pt; the standalone builder override was
+  # calibrated to the reference paragraph pitch (13.2 + 8 = 21.2pt).
+  standalone_margin_bottom: 8.0
 section:
   heading_style: "{{title_style_id}}"
   body_style: "{{style_id}}"
@@ -354,6 +362,9 @@ toc:
 table:
   min_row_height: 25.45
   cell_padding: 3.3
+  # FO table-cell-style padding-top 0.5mm (no padding-bottom); row heights
+  # add this vertical padding instead of two full horizontal insets.
+  cell_padding_top: 1.42
   footnote_font_size: 9.0
 
 # FOP renders footnote bodies at the bottom of the page carrying
@@ -362,27 +373,35 @@ table:
 page_bottom_footnotes: true
 
 # List marker geometry measured from the reference PDF (p4 foreword):
-# bullet at +18.4pt from the margin, text hanging at +38.2pt,
-# ~5.6pt extra between items (last item line -> next first line 19pt
-# vs the 13.4pt body pitch).
+# bullet at +18.4pt from the margin, text hanging at +38.2pt.
+# FOP spacing: list-block margin-top 8pt and space-after 6pt; list item
+# paragraphs carry margin-bottom 6pt when another item follows
+# (refine_p-style) and the 8pt base paragraph margin on the last item
+# (13.2 + 6 = 19.2pt item pitch; 8 + max(6, next space-before) after).
 list:
-  # mn2pdf renders list markers at the list font size (the Ruby
-  # pipeline uses 0.6x).
-  marker_scale: 1.0
+  # FO ul_labels_ renders the bullet label at 60% font size (reference
+  # marker 4.0 x 8.7pt; the 11pt marker is 6.6 x 12.2pt).
+  marker_scale: 0.6
+  space_before: 8.0
+  space_after: 6.0
+  item_paragraph_margin_between: 6.0
+  item_paragraph_margin_last: 8.0
   defaults:
     bullet_marker: "■ "
   geometry:
     marker_indent: 18.4
     marker_width: 19.8
     body_indent: 0.0
-    item_spacing: 5.6
+    item_spacing: 0.0
     # Ordered markers start at the margin (reference 6.1/6.2 lists:
     # 'a) text' at x=72, text hangs at 92).
     ordered:
       marker_indent: 0.0
       marker_width: 20.0
       body_indent: 0.0
-      item_spacing: 5.6
+      item_spacing: 0.0
+      # Ordered markers (a), 1)) render at full list font size.
+      marker_scale: 1.0
     # Definition lists (3.9's abbreviations): 16pt item pitch
     # (reference p16: rows at 235/251/267...), marker at margin.
     definition:
@@ -390,6 +409,7 @@ list:
       marker_width: 28.0
       body_indent: 0.0
       item_spacing: 2.6
+      marker_scale: 1.0
 
 # Term entry spacing (FOP space-before BETWEEN sibling blocks):
 # the definition's second+ paragraphs ("(For notes...)") and the
@@ -400,10 +420,18 @@ bibliography:
   marker_width: 28
 
 term:
-  definition_paragraph_space_before: 7.6
-  source_space_before: 7.5
-  # Term-embedded notes: +7pt before (definition -> Note 21pt vs
-  # our 14), ~3pt after (list -> next entry 28pt in the reference).
+  # FO term-preferred-block-style line-height 1.1 for the number and
+  # preferred term lines; the definition keeps the body 1.2 pitch.
+  preferred_line_spacing: 1.1
+  preferred_space_after: 6.0
+  # Reference term-entry gaps (glyph tops): number->name 12.5,
+  # name->definition 18.5, definition->SOURCE 21.5, SOURCE->next
+  # number 24.3.
+  source_space_before: 8.0
+  source_space_after: 2.0
+  number_space_before: 11.1
+  definition_paragraph_space_before: 8.0
+  # Term-embedded notes: ~7pt before, ~3pt after.
   note_spacing: 7.0
   note_spacing_after: 3.0
 
@@ -428,8 +456,11 @@ note:
   list:
     marker_indent: 43.7
     marker_width: 20.0
-    item_spacing: 3.6
+    # Reference note bullet pitch 17.5pt (13.2 body pitch + 4.3).
+    item_spacing: 4.3
     bullet_marker: "● "
+    # FO ul_labels_ renders note bullets at 90% (line-height 140%).
+    marker_scale: 0.9
 
 # Part-title block height on the first body page: the reference's
 # title glyph top (y72) to the first heading (y130) measures 58pt.

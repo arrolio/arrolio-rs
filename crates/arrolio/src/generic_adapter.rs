@@ -557,6 +557,19 @@ impl<'a> Conversion<'a> {
         ruby_strip(&normalize_text(&raw))
     }
 
+    /// True when `elem`'s parent carries a formatted `semx` copy for the
+    /// same element kind (`<semx element="…">` sibling).
+    fn formatted_copy_sibling(&self, elem: usize, element_name: &str) -> bool {
+        let Some(parent) = self.parent(elem) else {
+            return false;
+        };
+        self.direct_children(parent).into_iter().any(|sibling| {
+            sibling != elem
+                && self.name(sibling) == "semx"
+                && self.attr(sibling, "element") == Some(element_name)
+        })
+    }
+
     fn collect_visible_text(&self, id: usize, skip: &[&str], out: &mut String) {
         for child in &self.tree.nodes[id].children {
             match child {
@@ -1013,11 +1026,14 @@ impl<'a> Conversion<'a> {
             .selector_str("caption_label_class")
             .unwrap_or("fmt-caption-label");
 
-        self.walk_heading_text(heading_elem, &mut |text, parent| {
+        self.walk_heading_text(heading_elem, false, &mut |text, parent, in_title| {
             parts.push(text.to_string());
             let element_attr = parent.and_then(|id| self.attr(id, "element"));
             let parent_class = parent.and_then(|id| self.attr(id, "class"));
-            if element_attr == Some("autonum")
+            if in_title {
+                title_parts.push(text.to_string());
+                non_number_parts.push(text.to_string());
+            } else if element_attr == Some("autonum")
                 || autonum_class.is_some_and(|class| parent_class == Some(class))
                 || parent_class == Some(autonum_delim_class)
                 || parent_class == Some(caption_label_class)
@@ -1058,20 +1074,69 @@ impl<'a> Conversion<'a> {
         (title, number)
     }
 
-    fn walk_heading_text(&self, element: usize, visit: &mut impl FnMut(&str, Option<usize>)) {
+    /// Walks heading text nodes. `in_title` marks text inside the
+    /// semantic `title` wrapper subtree (including nested inline content
+    /// such as stems and cross-references) so it all counts as title
+    /// text rather than heading-number or stray parts.
+    fn walk_heading_text(
+        &self,
+        element: usize,
+        in_title: bool,
+        visit: &mut impl FnMut(&str, Option<usize>, bool),
+    ) {
+        let stem_name = self.adapter.selector_str("stem").map(str::to_string);
+        let stem_formatted = self
+            .adapter
+            .selector_str("stem_formatted")
+            .map(str::to_string);
+        let math_text = self.adapter.selector_str("math_text").map(str::to_string);
         for child in &self.tree.nodes[element].children {
             match child {
-                XmlChild::Text(text) => visit(text, Some(element)),
+                XmlChild::Text(text) => visit(text, Some(element), in_title),
                 XmlChild::Element(id) => {
                     let id = *id;
-                    if XREF_ELEMENTS.contains(&self.name(id))
-                        || self.attr(id, "element") == Some("xref")
-                    {
+                    let name = self.name(id);
+                    let element_attr = self.attr(id, "element");
+                    // Skip formatted label blocks and the plain xref
+                    // mirror; the formatted `semx` cross-reference copy
+                    // carries the visible reference text.
+                    if name == "fmt-xref-label" || name == "xref" {
                         continue;
                     }
-                    self.walk_heading_text(id, visit);
+                    let node_in_title = in_title || element_attr == Some("title");
+                    if stem_formatted.as_deref() == Some(name) {
+                        if let Some(text) = self.heading_stem_text(id, math_text.as_deref()) {
+                            visit(&text, Some(id), node_in_title);
+                        }
+                        continue;
+                    }
+                    if stem_name.as_deref() == Some(name) {
+                        if !self.sibling_exists(self.parent(id), stem_formatted.as_deref()) {
+                            if let Some(text) = self.heading_stem_text(id, math_text.as_deref()) {
+                                visit(&text, Some(id), node_in_title);
+                            }
+                        }
+                        continue;
+                    }
+                    self.walk_heading_text(id, node_in_title, visit);
                 }
             }
+        }
+    }
+
+    /// Plain-text representation of a stem for heading titles: the
+    /// configured `math_text` (AsciiMath) descendant when present.
+    fn heading_stem_text(&self, elem: usize, math_text: Option<&str>) -> Option<String> {
+        let name = math_text?;
+        let target = self
+            .descendants(elem)
+            .into_iter()
+            .find(|&id| self.name(id) == name)?;
+        let text = self.text_of(Some(target));
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
         }
     }
 
@@ -1905,6 +1970,9 @@ struct InlineWalker<'c, 'a> {
     math_text_name: Option<String>,
     tab_name: Option<String>,
     br_name: Option<String>,
+    link_name: Option<String>,
+    formatted_link_name: Option<String>,
+    link_target_attribute: Option<String>,
     xref_name: Option<String>,
     skip_metadata: Vec<String>,
     block_level: Vec<String>,
@@ -1929,6 +1997,13 @@ impl<'c, 'a> InlineWalker<'c, 'a> {
             math_text_name: adapter.selector_str("math_text").map(str::to_string),
             tab_name: adapter.selector_str("tab_inline").map(str::to_string),
             br_name: adapter.selector_str("break_inline").map(str::to_string),
+            link_name: adapter.selector_str("link_element").map(str::to_string),
+            formatted_link_name: adapter
+                .selector_str("link_formatted_element")
+                .map(str::to_string),
+            link_target_attribute: adapter
+                .selector_str("link_target_attribute")
+                .map(str::to_string),
             xref_name: if adapter.selector_present("biblio_formattedref") {
                 Some("fmt-xref".to_string())
             } else {
@@ -2027,6 +2102,29 @@ impl<'c, 'a> InlineWalker<'c, 'a> {
         if self.br_name.as_deref() == Some(node_name.as_str()) {
             self.runs.push(InlineRun::new("\n").with_style_id(style));
             return;
+        }
+        let is_link = self.link_name.as_deref() == Some(node_name.as_str());
+        let is_formatted_link = self.formatted_link_name.as_deref() == Some(node_name.as_str());
+        if is_link && self.conv.formatted_copy_sibling(id, &node_name) {
+            // The presentation XML mirrors the plain link as a following
+            // formatted `semx` copy; only the formatted copy is rendered.
+            return;
+        }
+        if is_link || is_formatted_link {
+            let has_content = !self.conv.visible_text_excluding(id, &[]).is_empty();
+            if !has_content {
+                if let Some(target) = self
+                    .link_target_attribute
+                    .as_deref()
+                    .and_then(|attr| self.conv.attr(id, attr))
+                {
+                    let text = link_fallback_text(target);
+                    if !text.is_empty() {
+                        self.runs.push(InlineRun::new(text).with_style_id(style));
+                    }
+                    return;
+                }
+            }
         }
         if self.stem_name.as_deref() == Some(node_name.as_str()) {
             if !self
@@ -2363,6 +2461,17 @@ fn parse_predicate_group(inside: &str) -> Option<(String, String)> {
         return None;
     }
     Some((attr.trim().to_string(), value.to_string()))
+}
+
+/// Fallback text for an empty link element: the target with a
+/// `mailto:` scheme stripped, matching the FO link template.
+fn link_fallback_text(target: &str) -> String {
+    let trimmed = target.trim();
+    trimmed
+        .strip_prefix("mailto:")
+        .unwrap_or(trimmed)
+        .trim()
+        .to_string()
 }
 
 /// Ruby `normalize_text`: Unicode spaces become ASCII spaces; newline-bearing
