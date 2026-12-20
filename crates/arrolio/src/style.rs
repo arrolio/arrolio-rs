@@ -294,6 +294,14 @@ pub struct Definition {
     /// OpenType `kern` feature (GPOS PairPos or legacy `kern` table) to
     /// adjacent character pairs. Default off.
     pub font_kerning: bool,
+    /// Dictionary hyphenation (`hyphenate` / `hyphens: auto`): allow line
+    /// breaks inside words at hyphenator break points, inserting a hyphen
+    /// at the line end. Opt-in; default off.
+    pub hyphenate: bool,
+    /// Language tag selecting a registered hyphenation pattern set
+    /// (`hyphenation_lang` / `hyphenation-lang`), e.g. `en`. `None` when
+    /// unset; no built-in dictionaries are registered by default.
+    pub hyphenation_lang: Option<String>,
     pub text_transform: Option<StyleValue>,
 }
 
@@ -336,6 +344,8 @@ impl Default for Definition {
             text_combine_upright: None,
             text_autospace: false,
             font_kerning: false,
+            hyphenate: false,
+            hyphenation_lang: None,
             text_transform: None,
         }
     }
@@ -401,6 +411,8 @@ impl Definition {
             text_combine_upright: text_combine_upright_value(&get("text_combine_upright")),
             text_autospace: text_autospace_value(&get("text_autospace")),
             font_kerning: font_kerning_value(&get("font_kerning")),
+            hyphenate: hyphenate_value(&get("hyphenate")),
+            hyphenation_lang: hyphenation_lang_value(&get("hyphenation_lang")),
             text_transform: optional("text_transform"),
         }
     }
@@ -553,6 +565,14 @@ impl Definition {
             "font_kerning".to_string(),
             StyleValue::Bool(self.font_kerning),
         );
+        map.insert("hyphenate".to_string(), StyleValue::Bool(self.hyphenate));
+        map.insert(
+            "hyphenation_lang".to_string(),
+            match &self.hyphenation_lang {
+                Some(lang) => StyleValue::Str(lang.clone()),
+                None => StyleValue::Null,
+            },
+        );
         map.insert(
             "text_transform".to_string(),
             self.text_transform.clone().unwrap_or(StyleValue::Null),
@@ -572,6 +592,8 @@ fn normalized_style_key(key: &str) -> &str {
         "text-combine-upright" => "text_combine_upright",
         "text-autospace" => "text_autospace",
         "font-kerning" => "font_kerning",
+        "hyphens" => "hyphenate",
+        "hyphenation-lang" => "hyphenation_lang",
         other => other,
     }
 }
@@ -656,6 +678,47 @@ fn font_kerning_value(value: &StyleValue) -> bool {
             }
         }
         other => truthy(other),
+    }
+}
+
+/// Normalizes the `hyphenate` style attribute (`hyphenate`, `hyphens`):
+/// `true`, `"true"`, `"auto"`, `"always"`, `"on"` and `"yes"` enable
+/// dictionary hyphenation; `false`/`"none"`/`"manual"`/`"off"`/blank
+/// disable it.
+fn hyphenate_value(value: &StyleValue) -> bool {
+    match value {
+        StyleValue::Null => false,
+        StyleValue::Bool(flag) => *flag,
+        StyleValue::Str(text) => {
+            let lower = text.trim().to_ascii_lowercase();
+            matches!(lower.as_str(), "true" | "auto" | "always" | "on" | "yes")
+        }
+        other => truthy(other),
+    }
+}
+
+/// Normalizes the `hyphenation_lang` style attribute: a non-blank language
+/// tag is kept verbatim; blank and `none`/`false` values yield `None`.
+fn hyphenation_lang_value(value: &StyleValue) -> Option<String> {
+    match value {
+        StyleValue::Null => None,
+        StyleValue::Bool(_) => None,
+        StyleValue::Str(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty()
+                || trimmed.eq_ignore_ascii_case("none")
+                || trimmed.eq_ignore_ascii_case("false")
+            {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        other => {
+            let text = string_value(other);
+            let trimmed = text.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        }
     }
 }
 

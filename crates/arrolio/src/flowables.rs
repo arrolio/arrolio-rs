@@ -101,6 +101,14 @@ pub struct TextStyle {
     /// measurement and emitted advances. Opt-in; false leaves metrics
     /// unchanged.
     pub font_kerning: bool,
+    /// Dictionary hyphenation (`hyphenate` / CSS `hyphens: auto`): allow
+    /// line breaks inside words at hyphenator break points, inserting a
+    /// hyphen at the line end. Opt-in; default off.
+    pub hyphenate: bool,
+    /// Language tag selecting a registered hyphenation pattern set
+    /// (`hyphenation_lang`). `None` leaves the run unhyphenated unless a
+    /// hyphenator is attached directly.
+    pub hyphenation_lang: Option<String>,
 }
 
 impl Default for TextStyle {
@@ -132,6 +140,8 @@ impl Default for TextStyle {
             combine_upright: None,
             text_autospace: false,
             font_kerning: false,
+            hyphenate: false,
+            hyphenation_lang: None,
         }
     }
 }
@@ -149,6 +159,8 @@ impl TextStyle {
         run.wavy = self.wavy;
         run.side_line = self.side_line.clone();
         run.font_kerning = self.font_kerning;
+        run.hyphenate = self.hyphenate;
+        run.hyphenation_lang = self.hyphenation_lang.clone();
         run
     }
 
@@ -206,6 +218,8 @@ impl From<&crate::style::Definition> for TextStyle {
             combine_upright: definition.text_combine_upright,
             text_autospace: definition.text_autospace,
             font_kerning: definition.font_kerning,
+            hyphenate: definition.hyphenate,
+            hyphenation_lang: definition.hyphenation_lang.clone(),
         }
     }
 }
@@ -240,6 +254,14 @@ impl TextFlowable {
                 run.font_kerning = true;
             }
         }
+        if style.hyphenate {
+            for run in &mut runs {
+                run.hyphenate = true;
+                if run.hyphenation_lang.is_none() {
+                    run.hyphenation_lang = style.hyphenation_lang.clone();
+                }
+            }
+        }
         let measurer = style.measurer();
         Self {
             runs,
@@ -268,10 +290,18 @@ impl TextFlowable {
     /// Replaces the runs of this flowable (builder style), keeping the
     /// style, hanging indent, anchor id and measurer.
     pub fn with_runs(mut self, runs: Vec<ParagraphRun>) -> Self {
-        self.runs = if self.style.font_kerning {
+        self.runs = if self.style.font_kerning || self.style.hyphenate {
             runs.into_iter()
                 .map(|mut run| {
-                    run.font_kerning = true;
+                    if self.style.font_kerning {
+                        run.font_kerning = true;
+                    }
+                    if self.style.hyphenate {
+                        run.hyphenate = true;
+                        if run.hyphenation_lang.is_none() {
+                            run.hyphenation_lang = self.style.hyphenation_lang.clone();
+                        }
+                    }
                     run
                 })
                 .collect()

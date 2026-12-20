@@ -634,6 +634,9 @@ impl BuildContext<'_> {
             vertical_orientation: None,
             tate_chu_yoko: false,
             font_kerning: definition.font_kerning,
+            hyphenate: definition.hyphenate,
+            hyphenation_lang: definition.hyphenation_lang.clone(),
+            hyphenator: None,
         }
     }
 
@@ -1239,6 +1242,9 @@ fn paragraph_run_with_definition(text: &str, definition: &Definition) -> Paragra
         vertical_orientation: None,
         tate_chu_yoko: false,
         font_kerning: definition.font_kerning,
+        hyphenate: definition.hyphenate,
+        hyphenation_lang: definition.hyphenation_lang.clone(),
+        hyphenator: None,
     }
 }
 

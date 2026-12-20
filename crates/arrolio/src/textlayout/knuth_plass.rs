@@ -7,12 +7,15 @@
 //! The breaker minimizes total demerits over an active-node dynamic
 //! program and returns the same `Line` shape as `greedy_layout`.
 
+use std::sync::Arc;
+
 use super::{
     cjk, measurer_for, next_char_in_runs, BaselineShift, HorizontalMeasure, InlineMeasure, Line,
     ParagraphRun, PlacedRun, RunDirection,
 };
 use crate::common::Alignment;
 use crate::fontmetrics::GlyphMeasurer;
+use crate::hyphenation::Hyphenator;
 use crate::psm::Orientation;
 
 /// Penalty attached to a hyphen break.
@@ -59,6 +62,10 @@ enum Item {
         width: f64,
         penalty: f64,
         flagged: bool,
+        /// True for a dictionary hyphenation break: the hyphen is not in
+        /// the source text and is inserted at the end of the preceding
+        /// line when the breaker takes this penalty.
+        hyphen: bool,
     },
 }
 
@@ -97,6 +104,9 @@ struct Signature {
     vertical_orientation: Option<Orientation>,
     tate_chu_yoko: bool,
     font_kerning: bool,
+    hyphenate: bool,
+    hyphenation_lang: Option<String>,
+    hyphenator: Option<Arc<Hyphenator>>,
 }
 
 impl Signature {
@@ -119,6 +129,9 @@ impl Signature {
             vertical_orientation: run.vertical_orientation,
             tate_chu_yoko: run.tate_chu_yoko,
             font_kerning: run.font_kerning,
+            hyphenate: run.hyphenate,
+            hyphenation_lang: run.hyphenation_lang.clone(),
+            hyphenator: run.hyphenator.clone(),
         }
     }
 
@@ -143,6 +156,9 @@ impl Signature {
             vertical_orientation: self.vertical_orientation,
             tate_chu_yoko: self.tate_chu_yoko,
             font_kerning: self.font_kerning,
+            hyphenate: self.hyphenate,
+            hyphenation_lang: self.hyphenation_lang,
+            hyphenator: self.hyphenator,
         }
     }
 }
@@ -289,6 +305,7 @@ fn build_items(
         width: 0.0,
         penalty: f64::NEG_INFINITY,
         flagged: false,
+        hyphen: false,
     });
     items
 }
@@ -363,6 +380,7 @@ fn build_newline_items(
                 width: 0.0,
                 penalty: f64::NEG_INFINITY,
                 flagged: false,
+                hyphen: false,
             });
         }
     }
@@ -451,9 +469,11 @@ fn is_kinsoku_breakable(pieces: &[WordPiece], piece_index: usize) -> bool {
 }
 
 /// Splits a word piece at UAX #14 break opportunities (between CJK
-/// ideographs, after certain punctuation) into boxes separated by
-/// zero-width penalties, so the optimal breaker can break there while
-/// kinsoku prohibitions stay intact.
+/// ideographs, after certain punctuation) and dictionary hyphenation
+/// break points into boxes separated by penalties, so the optimal
+/// breaker can break there while kinsoku prohibitions stay intact.
+/// Hyphenation breaks carry the hyphen advance and insert a trailing
+/// hyphen at the end of the preceding line.
 #[allow(clippy::too_many_arguments)]
 fn push_word_boxes(
     run: &ParagraphRun,
@@ -466,10 +486,29 @@ fn push_word_boxes(
     items: &mut Vec<Item>,
 ) {
     let chars: Vec<char> = text.chars().collect();
+    let hyphenator = super::run_hyphenator(run);
+    let hyphen_width = if hyphenator.is_some() {
+        measure.measured_text_width(run_measurer, run, "-", None)
+    } else {
+        0.0
+    };
+    let mut cuts: Vec<(usize, bool)> = super::uax14_break_cuts(text)
+        .into_iter()
+        .map(|cut| (cut, false))
+        .collect();
+    if let Some(hyphenator) = &hyphenator {
+        for cut in super::hyphenation_cuts(text, hyphenator) {
+            if let Some(existing) = cuts.iter_mut().find(|(existing, _)| *existing == cut) {
+                existing.1 = true;
+            } else {
+                cuts.push((cut, true));
+            }
+        }
+    }
+    cuts.sort_by_key(|(cut, _)| *cut);
+    cuts.push((chars.len(), false));
     let mut start = 0usize;
-    let mut cuts = super::uax14_break_cuts(text);
-    cuts.push(chars.len());
-    for cut in cuts {
+    for (cut, hyphen_break) in cuts {
         if cut <= start || cut > chars.len() {
             continue;
         }
@@ -486,11 +525,21 @@ fn push_word_boxes(
             line_end_compression,
         });
         if cut < chars.len() {
-            items.push(Item::Penalty {
-                width: 0.0,
-                penalty: 0.0,
-                flagged: false,
-            });
+            if hyphen_break {
+                items.push(Item::Penalty {
+                    width: hyphen_width,
+                    penalty: HYPHEN_PENALTY,
+                    flagged: true,
+                    hyphen: true,
+                });
+            } else {
+                items.push(Item::Penalty {
+                    width: 0.0,
+                    penalty: 0.0,
+                    flagged: false,
+                    hyphen: false,
+                });
+            }
         }
         start = cut;
     }
@@ -581,6 +630,7 @@ fn build_hyphenated_word(
                 width: 0.0,
                 penalty: HYPHEN_PENALTY,
                 flagged: true,
+                hyphen: false,
             });
             part_offset += 1;
             chunk_start = part_offset;
@@ -636,7 +686,13 @@ impl<'a> Breaker<'a> {
                 } => (*stretch, *shrink),
                 _ => (0.0, 0.0),
             };
-            let width = prefix_width.last().copied().unwrap_or(0.0) + item.width();
+            // Penalty width is counted only when a line breaks here, so
+            // it stays out of the running prefix sums.
+            let width = prefix_width.last().copied().unwrap_or(0.0)
+                + match item {
+                    Item::Penalty { .. } => 0.0,
+                    _ => item.width(),
+                };
             prefix_width.push(width);
             prefix_stretch.push(prefix_stretch.last().copied().unwrap_or(0.0) + stretch);
             prefix_shrink.push(prefix_shrink.last().copied().unwrap_or(0.0) + shrink);
@@ -889,17 +945,22 @@ impl<'a> Breaker<'a> {
         if start >= stop {
             return 0.0;
         }
+        let penalty_width = match self.items.get(stop) {
+            Some(Item::Penalty { width, .. }) => *width,
+            _ => 0.0,
+        };
         match self.last_box_index_in(start, stop) {
             Some(last_box) if last_box >= start => {
                 let raw = self.prefix_width[last_box + 1] - self.prefix_width[start];
-                match &self.items[last_box] {
+                let box_width = match &self.items[last_box] {
                     Item::Box {
                         trailing_adjustment,
                         line_end_compression,
                         ..
                     } => raw - trailing_adjustment - line_end_compression,
                     _ => raw,
-                }
+                };
+                box_width + penalty_width
             }
             _ => 0.0,
         }
@@ -957,6 +1018,14 @@ impl<'a> Breaker<'a> {
         let first_box = self
             .first_box_index_in(start_item, stop_item)
             .unwrap_or(start_item);
+        let (hyphen_end, hyphen_width) = match self.items.get(stop_item) {
+            Some(Item::Penalty {
+                width,
+                hyphen: true,
+                ..
+            }) => (true, *width),
+            _ => (false, 0.0),
+        };
         let mut placed = Vec::new();
         let mut group: Option<RunGroup> = None;
         let mut open_width = 0.0;
@@ -1025,6 +1094,10 @@ impl<'a> Breaker<'a> {
             }
         }
         if let Some(mut current) = group {
+            if hyphen_end {
+                current.text.push('-');
+                open_width += hyphen_width;
+            }
             if close_pending || open_width > 0.0 {
                 current.chunk_widths.push(open_width);
             }

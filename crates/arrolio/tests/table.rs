@@ -38,6 +38,8 @@ fn style() -> TextStyle {
         combine_upright: None,
         text_autospace: false,
         font_kerning: false,
+        hyphenate: false,
+        hyphenation_lang: None,
     }
 }
 
