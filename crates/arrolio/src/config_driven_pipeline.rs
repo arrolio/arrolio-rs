@@ -16,7 +16,7 @@ use crate::common::{Alignment, BoxEdges, Direction, Length, Size, Style};
 use crate::content::Content;
 use crate::content_model::Metadata;
 use crate::diagnostics::Diagnostic;
-use crate::engine::layout_flowables_with_context;
+use crate::engine::{layout_flowables_with_context_and_options, LayoutOptions};
 use crate::error::{ModelError, Result};
 use crate::flavor::Manifest;
 use crate::flow_context::{FlowContext, HeadingEntry};
@@ -384,20 +384,52 @@ impl ConfigDrivenPipeline {
             self.max_passes,
             ResolutionState::default(),
             |state, _pass| {
-                let flowables = self.flowables_with_resolution(&base_flowables, state);
                 let mut context = FlowContext::new();
-                let psm = layout_flowables_with_context(
-                    &master,
-                    &page_master_name,
-                    &flowables,
-                    info.clone(),
-                    Some(&engine_layout_spec),
-                    &mut context,
-                );
+                let options = LayoutOptions {
+                    retry_split_tail: true,
+                };
+                let psm = if self.toc_uses_overlay() {
+                    let mut psm = layout_flowables_with_context_and_options(
+                        &master,
+                        &page_master_name,
+                        &base_flowables,
+                        info.clone(),
+                        Some(&engine_layout_spec),
+                        &mut context,
+                        options,
+                    );
+                    self.overlay_toc(&mut psm, &context, &state.headings);
+                    psm
+                } else {
+                    let flowables = self.flowables_with_resolution(&base_flowables, state);
+                    layout_flowables_with_context_and_options(
+                        &master,
+                        &page_master_name,
+                        &flowables,
+                        info.clone(),
+                        Some(&engine_layout_spec),
+                        &mut context,
+                        options,
+                    )
+                };
                 Ok((psm, context))
             },
         )?;
         Ok((outcome, document_metadata))
+    }
+
+    /// `flow_rules.toc.mode: overlay` places ToC lines on the first
+    /// `preface` page after layout without reflowing it (Ruby
+    /// `populate_toc` semantics, including overflow-clipped entries). The
+    /// default `flow` mode inserts the lines as flowables at the start of
+    /// the preface sequence so they paginate and shift later content.
+    fn toc_uses_overlay(&self) -> bool {
+        self.flow_rules
+            .get("toc")
+            .and_then(Value::as_object)
+            .and_then(|toc| toc.get("mode"))
+            .and_then(Value::as_str)
+            .is_some_and(|mode| mode == "overlay")
     }
 
     /// Builds one pass's flowables: the base flowables with the ToC lines
@@ -426,6 +458,26 @@ impl ConfigDrivenPipeline {
         flowables.extend(toc_flowables.into_iter().map(Flowable::TocLine));
         flowables.extend(base[preface_index + 1..].iter().cloned());
         flowables
+    }
+
+    /// Overlays the ToC lines built from the previous pass's heading page
+    /// numbers onto the first `preface` page without reflowing the page,
+    /// mirroring Ruby `ConfigDrivenPipeline#populate_toc`.
+    fn overlay_toc(
+        &self,
+        document: &mut LayoutDocument,
+        context: &FlowContext,
+        headings: &[HeadingEntry],
+    ) {
+        let toc_flowables = self.toc_flowables(headings);
+        if toc_flowables.is_empty() {
+            return;
+        }
+        let Some(page_index) = context.pages.iter().position(|page| page.role == "preface") else {
+            return;
+        };
+        let top_offset = self.toc_top_offset();
+        crate::engine::overlay_toc_lines(document, page_index, "body", top_offset, &toc_flowables);
     }
 
     fn toc_flowables(&self, entries: &[HeadingEntry]) -> Vec<TocLineFlowable> {
