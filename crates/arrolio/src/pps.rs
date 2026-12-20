@@ -113,6 +113,7 @@ pub struct ImageResource {
     pub height: Option<u32>,
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Op {
@@ -203,6 +204,15 @@ pub struct ImageDraw {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GlyphRun {
     pub font: String,
+    /// Deterministic PSM text-run id for source mapping.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// PSM anchor ids whose source ranges intersect this run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchors: Option<Vec<String>>,
+    /// Variation selectors (U+FE00–U+FE0F / U+E0100–U+E01EF) in the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variation_selectors: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glyphs: Option<Vec<i64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -296,6 +306,7 @@ pub fn lower_psm_with_diagnostics(
     let mut context = LoweringContext {
         struct_ids: index_structure(&document.structure),
         annotation_blocks: index_annotation_blocks(&document.annotations),
+        anchors: index_anchors(&document.anchors),
         ..LoweringContext::default()
     };
     for page in &document.pages {
@@ -388,6 +399,8 @@ struct LoweringContext {
     layers: BTreeMap<String, LayerResource>,
     /// Placed annotations keyed by their rendered text block id.
     annotation_blocks: BTreeMap<String, crate::psm::PlacedAnnotation>,
+    /// PSM anchors keyed by the box id they attach to.
+    anchors: BTreeMap<String, Vec<AnchorRef>>,
 }
 
 impl LoweringContext {
@@ -499,6 +512,29 @@ fn index_annotation_blocks(
         }
     }
     blocks
+}
+
+#[derive(Clone)]
+struct AnchorRef {
+    id: String,
+    range: Option<[u32; 2]>,
+}
+
+fn index_anchors(anchors: &[crate::psm::Anchor]) -> BTreeMap<String, Vec<AnchorRef>> {
+    let mut map: BTreeMap<String, Vec<AnchorRef>> = BTreeMap::new();
+    for anchor in anchors {
+        let id = anchor
+            .id
+            .clone()
+            .unwrap_or_else(|| format!("anchor-{}", anchor.box_id));
+        map.entry(anchor.box_id.clone())
+            .or_default()
+            .push(AnchorRef {
+                id,
+                range: anchor.glyph_range,
+            });
+    }
+    map
 }
 
 fn collect_struct_ids(node: &crate::psm::StructNode, map: &mut BTreeMap<String, String>) {
@@ -656,6 +692,8 @@ fn lower_text_block(
         });
         mcid += 1;
     }
+    let block_anchors = context.anchors.get(&block.id);
+    let mut char_offset = 0u32;
     for line in &block.lines {
         for run in &line.items {
             match run {
@@ -696,9 +734,22 @@ fn lower_text_block(
                             target: Some(AnnotationTarget::Text(href)),
                         });
                     }
+                    let char_count = text
+                        .text
+                        .as_deref()
+                        .map(|value| value.chars().count() as u32)
+                        .or_else(|| text.glyphs.as_ref().map(|glyphs| glyphs.len() as u32))
+                        .unwrap_or(0);
+                    let run_range = [char_offset, char_offset + char_count];
+                    let anchors = run_anchors(block_anchors, run_range);
+                    let variation_selectors = variation_selectors(text.text.as_deref());
+                    char_offset += char_count;
                     ops.push(Op::GlyphText {
                         run: GlyphRun {
                             font: context.fonts.get(&text.font).cloned().unwrap_or_default(),
+                            id: Some(text.id.clone()),
+                            anchors,
+                            variation_selectors,
                             glyphs: text.glyphs.clone(),
                             text: text.text.clone(),
                             advances: text.advances.clone().unwrap_or_default(),
@@ -731,6 +782,29 @@ fn lower_text_block(
         ops.push(Op::EndMarkedContent);
     }
     mcid
+}
+
+/// Anchor ids attached to a run: anchors without a glyph range attach to the
+/// whole block; ranged anchors attach when their range intersects the run.
+fn run_anchors(block_anchors: Option<&Vec<AnchorRef>>, run: [u32; 2]) -> Option<Vec<String>> {
+    let anchors: Vec<String> = block_anchors?
+        .iter()
+        .filter(|anchor| match anchor.range {
+            None => true,
+            Some([start, end]) => start < run[1] && run[0] < end,
+        })
+        .map(|anchor| anchor.id.clone())
+        .collect();
+    (!anchors.is_empty()).then_some(anchors)
+}
+
+fn variation_selectors(text: Option<&str>) -> Option<Vec<u32>> {
+    let selectors: Vec<u32> = text?
+        .chars()
+        .map(u32::from)
+        .filter(|cp| matches!(*cp, 0xFE00..=0xFE0F | 0xE0100..=0xE01EF))
+        .collect();
+    (!selectors.is_empty()).then_some(selectors)
 }
 
 /// Folds a uniform run offset carried in the PSM `TextRun.offsets` array

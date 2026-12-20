@@ -113,6 +113,9 @@ fn text_op(text: &str, baseline_y: f64, size: f64) -> Op {
             size: Some(size),
             style: Some(Style::default()),
             decorations: None,
+            id: None,
+            anchors: None,
+            variation_selectors: None,
         },
     }
 }

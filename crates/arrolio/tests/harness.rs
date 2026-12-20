@@ -53,6 +53,9 @@ fn rendered_pdf_text() -> Vec<u8> {
             size: Some(11.0),
             style: None,
             decorations: None,
+            id: None,
+            anchors: None,
+            variation_selectors: None,
         },
     };
     let page = PagePresentation {

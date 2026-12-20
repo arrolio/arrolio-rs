@@ -54,6 +54,9 @@ fn run(text: &str, advances: Vec<f64>, orientation: Orientation, baseline: (f64,
         size: Some(20.0),
         style: None,
         decorations: None,
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     }
 }
 
@@ -244,6 +247,9 @@ fn ttb_run_applies_per_glyph_and_uniform_offsets() {
         size: Some(20.0),
         style: None,
         decorations: None,
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     };
     let svg = render_svg(
         &presentation(vec![
@@ -348,6 +354,9 @@ fn horizontal_runs_keep_untransformed_text_geometry() {
         size: Some(11.0),
         style: None,
         decorations: None,
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     };
     let offset = GlyphRun {
         font: "F1".to_string(),
@@ -361,6 +370,9 @@ fn horizontal_runs_keep_untransformed_text_geometry() {
         size: Some(10.0),
         style: None,
         decorations: None,
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     };
     let svg = render_svg(
         &presentation(vec![

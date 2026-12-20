@@ -56,6 +56,9 @@ fn glyph_run(font: &str, text: &str, advances: Vec<f64>) -> Op {
             size: Some(12.0),
             style: None,
             decorations: None,
+            id: None,
+            anchors: None,
+            variation_selectors: None,
         },
     }
 }

@@ -110,6 +110,9 @@ fn renders_shapes_paths_images_and_text() {
                 size: Some(11.0),
                 style: None,
                 decorations: None,
+                id: None,
+                anchors: None,
+                variation_selectors: None,
             },
         },
     ]);

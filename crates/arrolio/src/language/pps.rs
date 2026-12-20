@@ -141,6 +141,9 @@ fn form_to_json(form: &Form) -> Result<Json> {
                 &form.fields,
                 &[
                     "font",
+                    "id",
+                    "anchors",
+                    "variation_selectors",
                     "glyphs",
                     "text",
                     "advances",
@@ -466,6 +469,26 @@ fn draw_value(body: &DrawBody) -> Result<Value> {
 
 fn glyph_run_fields(run: &GlyphRun) -> Result<Vec<(String, Value)>> {
     let mut fields = vec![("font".to_string(), Value::Str(run.font.clone()))];
+    if let Some(id) = &run.id {
+        fields.push(("id".to_string(), Value::Str(id.clone())));
+    }
+    if let Some(anchors) = &run.anchors {
+        fields.push((
+            "anchors".to_string(),
+            Value::List(anchors.iter().map(|id| Value::Str(id.clone())).collect()),
+        ));
+    }
+    if let Some(selectors) = &run.variation_selectors {
+        fields.push((
+            "variation_selectors".to_string(),
+            Value::List(
+                selectors
+                    .iter()
+                    .map(|selector| num_i64(i64::from(*selector)))
+                    .collect(),
+            ),
+        ));
+    }
     if let Some(glyphs) = &run.glyphs {
         fields.push((
             "glyphs".to_string(),
