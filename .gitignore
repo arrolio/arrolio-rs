@@ -37,6 +37,7 @@ Cargo.lock
 # Engine build scratch (libleptris source/download + static build, wasm source tree)
 /tmp/
 /.leptris-engine-wasm/
+.github/wasm-shim/*.o
 
 # Python packaging
 /python/build/

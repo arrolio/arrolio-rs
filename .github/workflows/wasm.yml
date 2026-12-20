@@ -66,13 +66,16 @@ jobs:
       - name: Fetch the pinned libleptris source
         run: git clone --depth 1 --branch "$LEPTRIS_REF" https://github.com/leptris/leptris .leptris-engine-wasm
 
+      - name: Build the Emscripten syscall stubs
+        run: clang --target=wasm32-unknown-unknown -O2 -c .github/wasm-shim/emscripten_stubs.c -o .github/wasm-shim/emscripten_stubs.o
+
       - name: Build for wasm32-unknown-unknown
         env:
           LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
           # libleptris' freestanding wasm shim and Emscripten's libc.a (pulled
           # in by the vendored yeptris build) both define the C string/heap
           # symbols; allow the duplicate definitions.
-          RUSTFLAGS: "-C link-arg=--allow-multiple-definition"
+          RUSTFLAGS: "-C link-arg=--allow-multiple-definition -C link-arg=${{ github.workspace }}/.github/wasm-shim/emscripten_stubs.o"
         run: cargo build --no-default-features --features wasm --target wasm32-unknown-unknown --lib
 
       - name: Bootstrap libleptris for native checks
@@ -110,7 +113,7 @@ jobs:
         env:
           LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
           CFLAGS_wasm32_unknown_unknown: "-I${{ github.workspace }}/.github/wasm-shim"
-          RUSTFLAGS: "-C link-arg=--allow-multiple-definition"
+          RUSTFLAGS: "-C link-arg=--allow-multiple-definition -C link-arg=${{ github.workspace }}/.github/wasm-shim/emscripten_stubs.o"
         run: wasm-pack build crates/arrolio --target web --scope arrolio --out-dir ../../wasm --release --features wasm
 
       - name: Smoke the wasm package in Node

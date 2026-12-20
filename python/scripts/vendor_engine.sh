@@ -55,7 +55,7 @@ case "$OS" in
         rustup target add "$TARGET" >/dev/null 2>&1 || true
         # musl targets default to crt-static, which cannot produce a cdylib;
         # wheels link against the dynamic musl libc (musllinux).
-        export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=-crt-static"
+        export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=-crt-static -C link-arg=-static-libgcc"
         if [ -n "${ARROLIO_MUSL_CC:-}" ]; then
           export LEPTRIS_CC="$ARROLIO_MUSL_CC"
         fi

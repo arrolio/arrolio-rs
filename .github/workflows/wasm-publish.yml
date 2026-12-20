@@ -78,6 +78,9 @@ jobs:
 
       # Generated npm payload lives OUTSIDE the crate dir so it can never
       # leak into a `cargo publish` tarball; /wasm/ is gitignored.
+      - name: Build the Emscripten syscall stubs
+        run: clang --target=wasm32-unknown-unknown -O2 -c .github/wasm-shim/emscripten_stubs.c -o .github/wasm-shim/emscripten_stubs.o
+
       - name: Build wasm-pack
         env:
           LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
@@ -85,7 +88,7 @@ jobs:
           # libleptris' freestanding wasm shim and Emscripten's libc.a (pulled
           # in by the vendored yeptris build) both define the C string/heap
           # symbols; allow the duplicate definitions.
-          RUSTFLAGS: "-C link-arg=--allow-multiple-definition"
+          RUSTFLAGS: "-C link-arg=--allow-multiple-definition -C link-arg=${{ github.workspace }}/.github/wasm-shim/emscripten_stubs.o"
         run: wasm-pack build crates/arrolio --target web --scope arrolio --out-dir ../../wasm --release --features wasm
 
       - name: Smoke the wasm package in Node
