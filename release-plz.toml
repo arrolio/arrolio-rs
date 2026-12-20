@@ -11,6 +11,9 @@
 # Enable GitHub releases (the release-binary and wasm-publish workflows
 # fire on `release: published`).
 git_release_enable = true
+# Publish whenever an unpublished version lands on main (not only on a
+# merged release PR), so the release step actually runs.
+release_always = true
 # Keep the 0.x line on patch releases: feature commits bump the patch
 # component (0.1.0 -> 0.1.1) instead of the minor component.
 features_always_increment_minor = false
