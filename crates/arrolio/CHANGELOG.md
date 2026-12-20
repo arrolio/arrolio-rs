@@ -6,6 +6,16 @@
 
 ### Other
 
+- Release v0.1.1 by @[object]
+- Cover out-of-range GoTo destination diagnostic by @[object]
+
+
+### Added
+
+- Support GoTo page destinations for link annotations by @[object]
+
+### Other
+
 - Cover out-of-range GoTo destination diagnostic by @[object]
 
 
