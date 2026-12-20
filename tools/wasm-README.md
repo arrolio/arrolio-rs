@@ -4,6 +4,10 @@ WebAssembly bindings for the Arrolio paged-media engine: PSM/PPS layout,
 diagnostics, content conversion, PDF/SVG/HTML/EPUB rendering through the
 same Rust core as the arrolio CLI, C ABI, Python and Ruby runtimes.
 
+- Specifications (RS 1000–1004): https://www.arrolio.org/docs/
+- TypeScript wrapper with typed options and Node loaders:
+  https://github.com/arrolio/arrolio-ts
+
 ## Install
 
 ```sh
