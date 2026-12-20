@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (GSUB locl language-localized substitution, design #16/#28)
+
+- `gsub`: `LocalizedSubstitutions` (`from_font`, `from_ttf_face`,
+  `from_gsub_table`, `from_gsub_table_for_language`, `substitute`,
+  `language_tag`) and `language_system_tag` BCP-47 → OpenType mapping
+  (`ZHT `, `ZHS `, `ZHH `, `JAN `, `KOR `) with named/default LangSys
+  and DFLT fallback; shared SingleSubst/Extension/chained lookup core.
+- `font_embed`: `EmbedOptions`, `embed_with_options`/`embed_with_language`,
+  `Embedder::localized_*`, `TextEncoder::with_language` (locl before
+  vert/vrt2), localized glyphs in subsets and ToUnicode.
+- `fontmetrics`: localized glyph ids and advance widths.
+- `render_pdf`: `RenderOptions.lang`, document/run language drives
+  locl embedding and encoding; catalog `/Lang`; pipeline forwards
+  document lang into metadata.
+- 9 tests in `tests/locl_substitution.rs`; full suite at 827 passed,
+  1 ignored.
+
 ### Added — 2026-12-20 (dictionary hyphenation with Liang patterns, design #15)
 
 - `hyphenation`: Knuth–Liang pattern algorithm — `Hyphenator`

@@ -26,7 +26,10 @@
 //!   fall back to Helvetica). When [`RenderOptions::font_paths`] supplies a
 //!   TrueType file for the run's font name, the font is subset and
 //!   embedded as a Type0/CIDFontType2 Identity-H font and the text is
-//!   emitted as 2-byte glyph ids. Per-glyph `Tm` positioning is used when
+//!   emitted as 2-byte glyph ids. Language-localized glyph forms (`GSUB`
+//!   `locl`) are selected from [`DocumentMetadata::lang`] (or
+//!   [`RenderOptions::lang`] and a run style's `lang` extra) and applied
+//!   before vertical `vrt2` / `vert` substitution. Per-glyph `Tm` positioning is used when
 //!   `advances` matches the character count; otherwise one `Tj` at the
 //!   baseline. Rotated runs and vertical (`ttb`) direction use 90° text
 //!   matrices. Per-glyph offsets in PSM canonical coordinates (x right,
@@ -223,6 +226,12 @@ pub struct RenderOptions {
     /// Conformance profile claimed by the rendered document. Defaults to
     /// [`PdfConformance::None`] (no claim).
     pub conformance: PdfConformance,
+    /// Document language tag (BCP 47, e.g. `zh-Hant`) used for
+    /// language-localized glyph substitution (`GSUB` `locl`) when
+    /// [`DocumentMetadata::lang`] is absent (for example on the
+    /// single-page [`render_pdf_with_options`] path). Also emitted as the
+    /// catalog `/Lang` when no document metadata language is given.
+    pub lang: Option<String>,
 }
 
 /// Render a `PagePresentation` as a one-page PDF of `width` x `height`
@@ -369,6 +378,20 @@ impl EmbeddedFontSet {
     }
 }
 
+/// Effective language for a glyph run: a non-empty `lang` in the run's
+/// style extra overrides the document language.
+fn effective_run_language<'a>(
+    run: &'a GlyphRun,
+    document_language: Option<&'a str>,
+) -> Option<&'a str> {
+    run.style
+        .as_ref()
+        .and_then(|style| style.extra.get("lang"))
+        .and_then(|value| value.as_str())
+        .filter(|language| !language.is_empty())
+        .or(document_language)
+}
+
 /// Pre-scan every page's glyph runs, collecting codepoints per run font
 /// name (the PPS font resource's `name`) and embedding each font present in
 /// `font_paths` that has codepoints (Ruby
@@ -378,6 +401,7 @@ impl EmbeddedFontSet {
 fn prepare_embedded_fonts(
     pages: &[PdfPage<'_>],
     font_paths: &BTreeMap<String, String>,
+    language: Option<&str>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> EmbeddedFontSet {
     let mut set = EmbeddedFontSet::new();
@@ -387,6 +411,7 @@ fn prepare_embedded_fonts(
     let mut codepoints: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut seen: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
     let mut vertical_fonts: BTreeSet<String> = BTreeSet::new();
+    let mut font_languages: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for page in pages {
         for op in &page.presentation.ops {
             let Op::GlyphText { run } = op else {
@@ -401,6 +426,12 @@ fn prepare_embedded_fonts(
             }
             if run.direction == TextDirection::Ttb && run.orientation == Orientation::Upright {
                 vertical_fonts.insert(font_name.clone());
+            }
+            if let Some(run_language) = effective_run_language(run, language) {
+                font_languages
+                    .entry(font_name.clone())
+                    .or_default()
+                    .insert(run_language.to_string());
             }
             let entry = codepoints.entry(font_name.clone()).or_default();
             let seen_entry = seen.entry(font_name).or_default();
@@ -470,10 +501,17 @@ fn prepare_embedded_fonts(
                 continue;
             }
         };
-        let embed_result = if vertical_fonts.contains(font_name) {
-            embedder.embed_with_variations_and_vertical(cps, &[], true)
-        } else {
-            embedder.embed(cps)
+        let embed_result = {
+            let options = crate::font_embed::EmbedOptions {
+                variations: &[],
+                vertical: vertical_fonts.contains(font_name),
+                language: None,
+            };
+            let languages: Vec<&str> = font_languages
+                .get(font_name)
+                .map(|set| set.iter().map(String::as_str).collect())
+                .unwrap_or_default();
+            embedder.embed_with_languages(cps, &options, &languages)
         };
         let embedded = match embed_result {
             Ok(embedded) => embedded,
@@ -983,6 +1021,7 @@ struct Renderer<'a> {
     images: &'a mut ImageRegistry,
     layers: &'a mut LayerRegistry,
     embedded: &'a EmbeddedFontSet,
+    language: Option<&'a str>,
     annotations: Vec<LinkAnnotation>,
     xobjects: BTreeSet<String>,
     page_layers: BTreeSet<String>,
@@ -1008,6 +1047,7 @@ impl<'a> Renderer<'a> {
             images,
             layers,
             embedded,
+            language: None,
             annotations: Vec::new(),
             xobjects: BTreeSet::new(),
             page_layers: BTreeSet::new(),
@@ -1464,10 +1504,15 @@ impl<'a> Renderer<'a> {
         let record = embedded.get(&font_name);
         let vertical =
             run.direction == TextDirection::Ttb && run.orientation == Orientation::Upright;
+        let language = effective_run_language(run, self.language);
         let (resource, encoder) = match record {
             Some(record) => (
                 record.resource.clone(),
-                Some(TextEncoder::with_vertical(&record.embedder, vertical)),
+                Some(TextEncoder::with_vertical_and_language(
+                    &record.embedder,
+                    vertical,
+                    language,
+                )),
             ),
             None => {
                 let base = standard_base_font(&font_name);
@@ -2098,6 +2143,7 @@ fn render_page(
     height: f64,
     registries: &mut RenderRegistries,
     embedded: &EmbeddedFontSet,
+    language: Option<&str>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<RenderedPage> {
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
@@ -2114,6 +2160,7 @@ fn render_page(
         embedded,
         diagnostics,
     );
+    renderer.language = language;
     renderer.render();
     Ok(RenderedPage {
         width,

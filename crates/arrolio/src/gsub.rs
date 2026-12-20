@@ -1,15 +1,19 @@
-//! OpenType `GSUB` parsing for vertical glyph substitution (`vert` /
-//! `vrt2`).
+//! OpenType `GSUB` parsing for glyph substitution features: vertical forms
+//! (`vert` / `vrt2`) and language-localized forms (`locl`).
 //!
-//! The parser reads a `GSUB` table from raw font bytes and resolves the
-//! vertical feature following the OpenType layout rules:
+//! The parser reads a `GSUB` table from raw font bytes and resolves a
+//! feature following the OpenType layout rules:
 //!
-//! - `vrt2` is preferred over `vert` when both features exist; the
-//!   `vert` feature is the fallback.
+//! - Vertical substitution prefers `vrt2` over `vert` when both features
+//!   exist; the `vert` feature is the fallback.
 //! - A script's default LangSys (then its named LangSys records) is
 //!   searched in ScriptList order, with the `DFLT` script as the final
 //!   fallback; if no LangSys exposes the feature the FeatureList is
 //!   searched by tag.
+//! - Localized substitution (`locl`) selects the script's named LangSys
+//!   matching the requested OpenType language-system tag (for example
+//!   `ZHT ` for Traditional Chinese), falling back to the script's
+//!   default LangSys and then the `DFLT` script.
 //! - Lookups are applied in the feature's lookup-index order, so chained
 //!   lookups compose. Lookup type 1 (SingleSubst, both delta format 1
 //!   and array format 2) and lookup type 7 (Extension wrapping another
@@ -18,6 +22,156 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ttf_parser::{RawFace, Tag};
+
+/// Maps a BCP 47 language tag to the OpenType language-system tag used by
+/// `GSUB` `locl` LangSys records.
+///
+/// Supported mappings:
+///
+/// - `zh-Hant`, `zh-Hant-TW`, `zh-TW` → `ZHT ` (Chinese Traditional)
+/// - `zh-Hant-HK`, `zh-Hant-MO`, `zh-HK`, `zh-MO` → `ZHH ` (Chinese,
+///   Hong Kong SAR)
+/// - `zh-Hans`, `zh-CN`, `zh-SG`, `zh-MY` → `ZHS ` (Chinese Simplified)
+/// - `ja`, `ja-JP`, … → `JAN ` (Japanese)
+/// - `ko`, `ko-KR`, … → `KOR ` (Korean)
+///
+/// Returns `None` for languages without a mapped language-system tag.
+pub fn language_system_tag(language: &str) -> Option<&'static str> {
+    let normalized = language.trim().replace('_', "-").to_ascii_lowercase();
+    let mut subtags = normalized.split('-').filter(|part| !part.is_empty());
+    let primary = subtags.next()?;
+    let subtags: Vec<&str> = subtags.collect();
+    let has = |value: &str| subtags.contains(&value);
+    match primary {
+        "zh" => {
+            if has("hant") {
+                if has("hk") || has("mo") {
+                    Some("ZHH ")
+                } else {
+                    Some("ZHT ")
+                }
+            } else if has("hans") {
+                Some("ZHS ")
+            } else if has("tw") {
+                Some("ZHT ")
+            } else if has("hk") || has("mo") {
+                Some("ZHH ")
+            } else if has("cn") || has("sg") || has("my") {
+                Some("ZHS ")
+            } else {
+                None
+            }
+        }
+        "ja" => Some("JAN "),
+        "ko" => Some("KOR "),
+        _ => None,
+    }
+}
+
+fn parse_language_tag(tag: &str) -> Option<[u8; 4]> {
+    let bytes = tag.as_bytes();
+    if bytes.is_empty() || bytes.len() > 4 {
+        return None;
+    }
+    let mut padded = [b' '; 4];
+    padded[..bytes.len()].copy_from_slice(bytes);
+    Some(padded)
+}
+
+fn language_tag_string(tag: [u8; 4]) -> String {
+    String::from_utf8_lossy(&tag).into_owned()
+}
+
+/// Language-localized glyph substitutions (`locl`) selected for one
+/// OpenType language system.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalizedSubstitutions {
+    substitutions: BTreeMap<u16, u16>,
+    language_tag: Option<String>,
+}
+
+impl LocalizedSubstitutions {
+    /// Parses the `GSUB` table of a complete font program for the BCP 47
+    /// `language` (see [`language_system_tag`]). Returns an empty map when
+    /// the language has no language-system tag, the font has no `GSUB`
+    /// table, or the table declares no `locl` feature for the language.
+    pub fn from_font(data: &[u8], language: &str) -> Self {
+        let Some(tag) = language_system_tag(language) else {
+            return Self::default();
+        };
+        let Some(face) = RawFace::parse(data, 0).ok() else {
+            return Self::default();
+        };
+        let Some(table) = face.table(Tag::from_bytes(b"GSUB")) else {
+            return Self::default();
+        };
+        Self::from_gsub_table(table, Some(tag))
+    }
+
+    /// Like [`LocalizedSubstitutions::from_font`], reading the `GSUB`
+    /// table from an already parsed `ttf-parser` face.
+    pub fn from_ttf_face(face: &ttf_parser::Face<'_>, language: &str) -> Self {
+        let Some(tag) = language_system_tag(language) else {
+            return Self::default();
+        };
+        let Some(table) = face.raw_face().table(Tag::from_bytes(b"GSUB")) else {
+            return Self::default();
+        };
+        Self::from_gsub_table(table, Some(tag))
+    }
+
+    /// Parses a raw `GSUB` table for an OpenType language-system tag (e.g.
+    /// `Some("ZHT ")`, padded to four bytes; `None` selects the default
+    /// LangSys only).
+    pub fn from_gsub_table(table: &[u8], language_tag: Option<&str>) -> Self {
+        let Some(gsub) = Gsub::parse(table) else {
+            return Self::default();
+        };
+        let requested = language_tag.and_then(parse_language_tag);
+        let Some((lookup_indices, matched_tag)) = gsub.locl_lookup_indices(requested) else {
+            return Self::default();
+        };
+        let substitutions = gsub.apply_lookups(&lookup_indices);
+        if substitutions.is_empty() {
+            return Self::default();
+        }
+        Self {
+            substitutions,
+            language_tag: matched_tag.map(language_tag_string),
+        }
+    }
+
+    /// Parses a raw `GSUB` table for a BCP 47 `language` tag.
+    pub fn from_gsub_table_for_language(table: &[u8], language: &str) -> Self {
+        Self::from_gsub_table(table, language_system_tag(language))
+    }
+
+    /// Substitutes `glyph_id` with its language-localized form, or returns
+    /// `glyph_id` unchanged when no localized substitution exists.
+    pub fn substitute(&self, glyph_id: u16) -> u16 {
+        self.substitutions
+            .get(&glyph_id)
+            .copied()
+            .unwrap_or(glyph_id)
+    }
+
+    /// The full glyph-id substitution map.
+    pub fn substitutions(&self) -> &BTreeMap<u16, u16> {
+        &self.substitutions
+    }
+
+    /// The matched OpenType language-system tag (e.g. `"ZHT "`), or `None`
+    /// when the default LangSys was used or no substitution was found.
+    pub fn language_tag(&self) -> Option<&str> {
+        self.language_tag.as_deref()
+    }
+
+    /// True when the font declares no localized substitutions for the
+    /// selected language.
+    pub fn is_empty(&self) -> bool {
+        self.substitutions.is_empty()
+    }
+}
 
 /// Vertical glyph substitutions (`vrt2`, falling back to `vert`) parsed
 /// from a font's `GSUB` table.
@@ -132,24 +286,73 @@ impl<'a> Gsub<'a> {
     /// and a global FeatureList tag search as the last resort.
     fn feature_lookup_indices(&self, feature_tag: &[u8; 4]) -> Option<Vec<u16>> {
         let feature_records = self.feature_records();
-        let tag_matches = |index: u16| -> bool {
-            feature_records
-                .get(usize::from(index))
-                .is_some_and(|(tag, _)| tag == feature_tag)
-        };
         let mut scripts = self.script_records();
         scripts.sort_by_key(|(tag, _)| tag == b"DFLT");
         for (_, script_offset) in scripts {
             for lang_sys in self.lang_sys_tables(script_offset) {
-                let indices = self.lang_sys_feature_indices(lang_sys);
-                if let Some(&index) = indices.iter().find(|index| tag_matches(**index)) {
-                    if let Some((_, feature_offset)) = feature_records.get(usize::from(index)) {
-                        return Some(self.feature_lookup_list(*feature_offset));
-                    }
+                if let Some(indices) =
+                    self.lookup_list_for_feature_in_lang_sys(lang_sys, feature_tag)
+                {
+                    return Some(indices);
                 }
             }
         }
         let (_, feature_offset) = feature_records.iter().find(|(tag, _)| tag == feature_tag)?;
+        Some(self.feature_lookup_list(*feature_offset))
+    }
+
+    /// Resolves `locl` lookup indices for `language_tag`: a named
+    /// LangSys record with that tag (non-DFLT scripts first), then the
+    /// default LangSys of each script (non-DFLT first), then `DFLT`.
+    /// Returns the lookup indices and the matched language-system tag
+    /// (`None` when a default LangSys supplied the feature).
+    fn locl_lookup_indices(
+        &self,
+        language_tag: Option<[u8; 4]>,
+    ) -> Option<(Vec<u16>, Option<[u8; 4]>)> {
+        let feature_tag = b"locl";
+        let mut scripts = self.script_records();
+        scripts.sort_by_key(|(tag, _)| tag == b"DFLT");
+        if let Some(requested) = language_tag {
+            for (_, script_offset) in &scripts {
+                for (tag, lang_sys) in self.named_lang_sys_tables(*script_offset) {
+                    if tag == requested {
+                        if let Some(indices) =
+                            self.lookup_list_for_feature_in_lang_sys(lang_sys, feature_tag)
+                        {
+                            return Some((indices, Some(tag)));
+                        }
+                    }
+                }
+            }
+        }
+        for (_, script_offset) in &scripts {
+            if let Some(lang_sys) = self.default_lang_sys(*script_offset) {
+                if let Some(indices) =
+                    self.lookup_list_for_feature_in_lang_sys(lang_sys, feature_tag)
+                {
+                    return Some((indices, None));
+                }
+            }
+        }
+        None
+    }
+
+    /// Lookup indices of the first feature tagged `feature_tag` referenced
+    /// by `lang_sys`, or `None` when the LangSys does not reference it.
+    fn lookup_list_for_feature_in_lang_sys(
+        &self,
+        lang_sys: usize,
+        feature_tag: &[u8; 4],
+    ) -> Option<Vec<u16>> {
+        let feature_records = self.feature_records();
+        let indices = self.lang_sys_feature_indices(lang_sys);
+        let &index = indices.iter().find(|index| {
+            feature_records
+                .get(usize::from(**index))
+                .is_some_and(|(tag, _)| tag == feature_tag)
+        })?;
+        let (_, feature_offset) = feature_records.get(usize::from(index))?;
         Some(self.feature_lookup_list(*feature_offset))
     }
 
@@ -176,20 +379,43 @@ impl<'a> Gsub<'a> {
     /// records in file order.
     fn lang_sys_tables(&self, script_offset: usize) -> Vec<usize> {
         let mut tables = Vec::new();
-        if let Some(offset) = read_u16(self.data, script_offset) {
-            if offset != 0 {
-                tables.push(script_offset + usize::from(offset));
-            }
+        if let Some(default) = self.default_lang_sys(script_offset) {
+            tables.push(default);
         }
+        tables.extend(
+            self.named_lang_sys_tables(script_offset)
+                .into_iter()
+                .map(|(_, offset)| offset),
+        );
+        tables
+    }
+
+    /// Absolute position of the script's DefaultLangSys table, or `None`
+    /// when the offset is zero.
+    fn default_lang_sys(&self, script_offset: usize) -> Option<usize> {
+        let offset = read_u16(self.data, script_offset)?;
+        if offset == 0 {
+            return None;
+        }
+        Some(script_offset + usize::from(offset))
+    }
+
+    /// `(LangSysTag, absolute LangSys offset)` for the script's named
+    /// LangSys records in file order.
+    fn named_lang_sys_tables(&self, script_offset: usize) -> Vec<([u8; 4], usize)> {
+        let mut tables = Vec::new();
         let Some(count) = read_u16(self.data, script_offset + 2) else {
             return tables;
         };
         for index in 0..usize::from(count) {
             let record = script_offset + 4 + index * 6;
+            let Some(tag) = read_tag(self.data, record) else {
+                break;
+            };
             let Some(offset) = read_u16(self.data, record + 4) else {
                 break;
             };
-            tables.push(script_offset + usize::from(offset));
+            tables.push((tag, script_offset + usize::from(offset)));
         }
         tables
     }

@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use crate::error::{ModelError, Result};
 use crate::font_tables;
 use crate::gpos::Kerning;
-use crate::gsub::VerticalSubstitutions;
+use crate::gsub::{language_system_tag, LocalizedSubstitutions, VerticalSubstitutions};
 
 const UNITS_PER_EM: f64 = 1000.0;
 
@@ -238,6 +238,7 @@ pub struct TrueTypeMetrics {
     vertical_advances: Option<Vec<u16>>,
     vertical_ascender: Option<i16>,
     vertical_descender: Option<i16>,
+    gsub_data: Option<Vec<u8>>,
     vertical_substitutions: VerticalSubstitutions,
     kerning: Kerning,
 }
@@ -271,6 +272,7 @@ impl TrueTypeMetrics {
         let vertical_substitutions = font_tables::table(&face, b"GSUB")
             .map(VerticalSubstitutions::from_gsub_table)
             .unwrap_or_default();
+        let gsub_data = font_tables::table(&face, b"GSUB").map(|table| table.to_vec());
         let mut kerning = font_tables::table(&face, b"GPOS")
             .map(Kerning::from_gpos_table)
             .unwrap_or_default();
@@ -291,6 +293,7 @@ impl TrueTypeMetrics {
             vertical_advances,
             vertical_ascender: vhea.map(|table| table.ascender),
             vertical_descender: vhea.map(|table| table.descender),
+            gsub_data,
             vertical_substitutions,
             kerning,
         })
@@ -434,6 +437,53 @@ impl TrueTypeMetrics {
         &self.vertical_substitutions
     }
 
+    /// The font's language-localized glyph substitutions (`GSUB` `locl`)
+    /// for the BCP 47 `language` tag (e.g. `zh-Hant`), parsed on demand
+    /// from the `GSUB` table stored at construction.
+    pub fn localized_substitutions(&self, language: &str) -> LocalizedSubstitutions {
+        let Some(tag) = language_system_tag(language) else {
+            return LocalizedSubstitutions::default();
+        };
+        self.gsub_data
+            .as_deref()
+            .map(|table| LocalizedSubstitutions::from_gsub_table(table, Some(tag)))
+            .unwrap_or_default()
+    }
+
+    /// Advance width of a glyph id in font units (0 when absent).
+    pub fn advance_width_by_gid(&self, gid: u16) -> f64 {
+        self.advances
+            .as_ref()
+            .and_then(|advances| advances.get(usize::from(gid)).copied())
+            .map(f64::from)
+            .unwrap_or(0.0)
+    }
+
+    /// Localized glyph id for `character` in `language` (`locl`
+    /// substitution applied to the cmap glyph), or `None` when the
+    /// character is not in the font's cmap.
+    pub fn localized_glyph_id(&self, language: &str, character: char) -> Option<u16> {
+        let gid = self.cmap.get(&(character as u32)).copied()?;
+        Some(self.localized_substitutions(language).substitute(gid))
+    }
+
+    /// Localized vertical-form glyph id for `character` in `language`:
+    /// `locl` first, then `vrt2` / `vert` on the localized glyph.
+    pub fn localized_vertical_glyph_id(&self, language: &str, character: char) -> Option<u16> {
+        let gid = self.localized_glyph_id(language, character)?;
+        Some(self.vertical_substitutions.substitute(gid))
+    }
+
+    /// Advance width of `character` in font units after `locl`
+    /// substitution for `language` (0 when the character is not in the
+    /// font's cmap).
+    pub fn localized_advance_width(&self, language: &str, character: char) -> f64 {
+        match self.localized_glyph_id(language, character) {
+            Some(gid) => self.advance_width_by_gid(gid),
+            None => 0.0,
+        }
+    }
+
     /// Vertical advance of `character` scaled by `font_size`, using the
     /// vertical-form glyph when the font substitutes one (0 when the
     /// character is not in the font's cmap).
@@ -565,6 +615,25 @@ impl Metrics {
         match self {
             Metrics::Afm(_) => None,
             Metrics::TrueType(metrics) => metrics.vertical_glyph_id(character),
+        }
+    }
+
+    /// Localized glyph id for `character` in `language`, when the font has
+    /// `GSUB` `locl` substitutions. Standard-14 AFM fonts carry no `GSUB`
+    /// table, so this is always `None` for them.
+    pub fn localized_glyph_id(&self, language: &str, character: char) -> Option<u16> {
+        match self {
+            Metrics::Afm(_) => None,
+            Metrics::TrueType(metrics) => metrics.localized_glyph_id(language, character),
+        }
+    }
+
+    /// Advance width of `character` in font units after `locl`
+    /// substitution for `language`. AFM fonts ignore `language`.
+    pub fn localized_advance_width(&self, language: &str, character: char) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => metrics.advance_width(character),
+            Metrics::TrueType(metrics) => metrics.localized_advance_width(language, character),
         }
     }
 }
@@ -990,6 +1059,27 @@ impl GlyphMeasurer {
     pub fn vertical_glyph_id(&self, character: char) -> Option<u16> {
         self.metrics_for_char(character)
             .and_then(|metrics| metrics.vertical_glyph_id(character))
+    }
+
+    /// Localized glyph id for `character` in `language` (a BCP 47 tag such
+    /// as `zh-Hant`), or `None` when the resolved metrics have no `locl`
+    /// substitution for it or the character is unknown.
+    pub fn localized_glyph_id(&self, language: &str, character: char) -> Option<u16> {
+        self.metrics_for_char(character)
+            .and_then(|metrics| metrics.localized_glyph_id(language, character))
+    }
+
+    /// Advance width of `character` scaled by `font_size` after `locl`
+    /// substitution for `language`. Unknown fonts fall back to the 0.5em
+    /// per-character estimate.
+    pub fn localized_advance_width(&self, language: &str, character: char, font_size: f64) -> f64 {
+        match self.metrics_for_char(character) {
+            Some(metrics) => {
+                metrics.localized_advance_width(language, character) * font_size
+                    / metrics.units_per_em()
+            }
+            None => font_size * 0.5,
+        }
     }
 
     pub fn space_width(&self, font_size: f64) -> f64 {
