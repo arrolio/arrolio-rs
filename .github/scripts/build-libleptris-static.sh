@@ -212,6 +212,12 @@ case "$TARGET" in
   *-windows-*)
     if [ -n "$cross" ]; then
       FLAGS+=(-DCMAKE_SYSTEM_NAME=Windows)
+      # Pin the processor so CMake selects the right per-ISA SIMD source
+      # (simd_text_neon.c on aarch64, simd_text_avx2.c on x86_64).
+      case "$TARGET" in
+        aarch64-*) FLAGS+=(-DCMAKE_SYSTEM_PROCESSOR=aarch64) ;;
+        x86_64-*) FLAGS+=(-DCMAKE_SYSTEM_PROCESSOR=x86_64) ;;
+      esac
     fi
     c_flags="-D_GNU_SOURCE"
     case "$TARGET" in
