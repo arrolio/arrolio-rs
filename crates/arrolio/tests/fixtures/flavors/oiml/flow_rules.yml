@@ -1,0 +1,393 @@
+# Generated from oiml.xsl by scripts/xsl_to_config.rb.
+# DO NOT EDIT BY HAND — edit the XSL and rerun the generator.
+
+generated_from: oiml.xsl
+profile: standoc.yml
+stylesheet: oiml.xsl
+xsl_variables:
+  marginLeftRight1: '25.5'
+  marginLeftRight2: '25.5'
+  marginTop: '26.5'
+  marginBottom: '26.5'
+  layoutVersion: '2024'
+  edition: "edition\n\t\t\t\t\n\t\t\t\t "
+  i18n_edition: edition
+  ratio: '0.82'
+  "y": '30'
+  border_title: 1pt solid black
+  i18n_locality_part: locality.part
+  oiml_fr_part1: Organisation Internationale
+  oiml_fr_part2: de Métrologie Légale
+  docidentifier_full: " "
+  example_body: fo:block
+  ul_labels_: "■\n\t\t●"
+xsl_templates:
+- name: layout-master-set
+  attributes: []
+  output_elements:
+  - layout-master-set
+  - simple-page-master
+  - region-body
+  - page-sequence-master
+  - repeatable-page-master-alternatives
+  - conditional-page-master-reference
+- name: cover-page
+  attributes:
+  - name: height
+    value: '70'
+    test: "$title_complementary != ''"
+  - name: margin-top
+    value: 11mm
+    test: position() = 1
+  - name: space-before
+    value: 12pt
+    test: position() != 1
+  - name: space-before
+    value: 8pt
+    test: position() != 1
+  output_elements:
+  - page-sequence
+  - flow
+  - table
+  - table-column
+  - table-body
+  - table-row
+  - table-cell
+  - block
+  - instream-foreign-object
+  - block-container
+  - inline
+- name: insert_oiml_title
+  attributes: []
+  output_elements:
+  - instream-foreign-object
+- name: capitalize_oiml
+  match: text()
+  mode: capitalize
+  attributes:
+  - name: font-size
+    value: pt
+    test: string-length($str) > 0
+  output_elements: []
+- name: get_docidentifier
+  attributes: []
+  output_elements: []
+- name: get_title_complementary
+  attributes: []
+  output_elements: []
+- name: get_edition
+  attributes: []
+  output_elements: []
+- name: inner-cover-page
+  attributes: []
+  output_elements: []
+- name: back-page
+  attributes: []
+  output_elements: []
+- name: insertHeaderFirst
+  attributes: []
+  output_elements: []
+- name: insertHeaderEven
+  attributes:
+  - name: text-align
+    value: center
+    test: normalize-space($title_complementary) != ''
+  output_elements:
+  - static-content
+  - block
+- name: insertHeaderOdd
+  attributes: []
+  output_elements: []
+- name: insertFooterEven
+  attributes: []
+  output_elements:
+  - static-content
+  - block
+  - page-number
+- name: insertFooterOdd
+  attributes: []
+  output_elements: []
+- name: refine_page-sequence-preface
+  attributes:
+  - name: format
+    value: '1'
+  output_elements: []
+- name: refine_page-sequence-main
+  attributes:
+  - name: initial-page-number
+    value: auto
+  output_elements: []
+- name: refine_toc-leader-style
+  attributes:
+  - name: font-weight
+    value: bold
+    test: "@level = 1"
+  output_elements: []
+- name: refine_clause_style
+  attributes:
+  - name: text-align
+    value: justify
+  output_elements: []
+- name: refine_title-style
+  attributes:
+  - name: font-size
+    value: 14pt
+    test: "$level = 1"
+  - name: text-align
+    value: center
+    test: "$level = 1"
+  - name: margin-bottom
+    value: 30pt
+    test: "$level = 1"
+  - name: space-after
+    value: 12pt
+    test: "$level = 2"
+  - name: font-size
+    value: 11pt
+    test: "$level >= 2"
+  output_elements: []
+- name: refine_p-style
+  attributes:
+  - name: margin-bottom
+    value: 6pt
+    test: parent::mn:li/following-sibling::*
+  - name: margin-bottom
+    value: 4pt
+    test: parent::mn:li/following-sibling::*
+  - name: margin-bottom
+    value: 3pt
+    test: parent::mn:dd
+  output_elements: []
+- name: note
+  match: mn:note
+  attributes:
+  - name: provisional-distance-between-starts
+    value: 14.5mm
+  output_elements:
+  - block
+  - list-block
+  - list-item
+  - list-item-label
+  - list-item-body
+- name: example
+  match: mn:example
+  attributes: []
+  output_elements:
+  - block-container
+  - block
+- name: refine_list-style
+  attributes:
+  - name: margin-left
+    value: 6.5mm
+    test: self::mn:ul
+  - name: margin-left
+    value: 15mm
+    test: self::mn:ul
+  - name: space-after
+    value: 6pt
+  - name: margin-top
+    value: 6pt
+    test: ancestor::mn:term
+  output_elements: []
+- name: refine_term-style
+  attributes:
+  - name: margin-bottom
+    value: 6pt
+    test: mn:termnote
+  output_elements: []
+- name: refine_dt-block-style
+  attributes:
+  - name: margin-bottom
+    value: 3pt
+  output_elements: []
+- name: refine_footnote-separator-block-style
+  attributes:
+  - name: margin-bottom
+    value: 16mm
+  output_elements: []
+- name: insertMainSectionsPageSequences
+  attributes: []
+  output_elements: []
+page_sequences:
+- role: cover
+  header:
+  footer:
+  build_content: cover_content
+- role: back_of_cover
+  header:
+  footer:
+  page_break_after: true
+- role: preface
+  header: "{{docidentifier}}: {{edition_label}}"
+  footer: "%d"
+- role: body
+  header: "{{docidentifier}}: {{edition_label}}"
+  footer: "%d"
+- role: bibliography
+  header: "{{docidentifier}}: {{edition_label}}"
+  footer: "%d"
+cover_content:
+- type: spacer
+  size: 30
+- type: text
+  source: "{{docidentifier}}"
+  style: cover_docidentifier
+- type: spacer
+  size: 20
+- type: text
+  source: RECOMMENDATION
+  style: cover_title_other
+- type: text
+  source: INTERNATIONAL
+  style: cover_title_other
+- type: spacer
+  size: 10
+- type: text
+  source: "Edition (E)"
+  style: cover_title_other
+- type: spacer
+  size: 20
+- type: text
+  source: "{{title_intro}}"
+  style: cover_title_other
+  when: title_intro_present
+- type: text
+  source: "{{title_main}}"
+  style: cover_title
+- type: text
+  source: "{{title_part_prefix}}: {{title_part}}"
+  style: cover_title_part
+  when: title_part_present
+- type: text
+  source: "{{title_complementary}}"
+  style: cover_title_other
+  when: title_complementary_present
+- type: spacer
+  size: 30
+- type: text
+  source: Organisation Internationale de Métrologie Légale
+  style: cover_org
+- type: text
+  source: International Organization of Legal Metrology
+  style: cover_org
+- type: spacer
+  size: 20
+- type: text
+  source: "{{docidentifier}} {{edition_label}}"
+  style: cover_label
+section:
+  heading_style: "{{title_style_id}}"
+  body_style: "{{style_id}}"
+  insert_page_break_before: false
+  insert_page_break_after_section: false
+  # Reference landings: '3 Terminology' and '5 Metrological' start
+  # fresh pages in the mn2pdf output (Bibliography follows its own
+  # page sequence break); everything else flows continuously.
+  page_break_before_numbers: ['3', '5']
+content_to_flowable:
+  Paragraph: text_paragraph
+  Table: table
+  List: list
+  Image: image
+  Preformatted: preformatted
+  PageBreak: page_break
+image:
+  default_natural_width: 400
+  default_natural_height: 300
+  max_display_width: 450
+style_resolution:
+  paragraph: resolve_from_style_id
+  heading: resolve_from_title_style_id
+  table_cell: resolve_from_table_cell_style
+  list_item: resolve_from_list_style
+toc:
+  # Rust fixture adaptation: place the ToC lines on the preface page
+  # without reflowing it, mirroring Ruby ConfigDrivenPipeline#populate_toc.
+  mode: overlay
+  styles:
+    entry: toc_entry
+    sub: toc_entry_sub
+
+# Table geometry, extracted from the flavor XSL and calibrated
+# against the reference PDF (mn2pdf v2.55):
+# - min_row_height: table-row-style min-height 8.3mm (23.53pt)
+#   plus border/padding allowance; reference row pitch 25.45pt.
+# - cell_padding: reference cell text inset 3.3pt (1.2mm).
+# - footnote_font_size: reference table footnotes 9pt.
+table:
+  min_row_height: 25.45
+  cell_padding: 3.3
+  footnote_font_size: 9.0
+
+# FOP renders footnote bodies at the bottom of the page carrying
+# their reference; the engine collects FootnoteMarkerFlowables per
+# page and the renderer draws them above the footer zone.
+page_bottom_footnotes: true
+
+# List marker geometry measured from the reference PDF (p4 foreword):
+# bullet at +18.4pt from the margin, text hanging at +38.2pt,
+# ~5.6pt extra between items (last item line -> next first line 19pt
+# vs the 13.4pt body pitch).
+list:
+  defaults:
+    bullet_marker: "■ "
+  geometry:
+    marker_indent: 18.4
+    marker_width: 19.8
+    body_indent: 0.0
+    item_spacing: 5.6
+    # Ordered markers start at the margin (reference 6.1/6.2 lists:
+    # 'a) text' at x=72, text hangs at 92).
+    ordered:
+      marker_indent: 0.0
+      marker_width: 20.0
+      body_indent: 0.0
+      item_spacing: 5.6
+    # Definition lists (3.9's abbreviations): 16pt item pitch
+    # (reference p16: rows at 235/251/267...), marker at margin.
+    definition:
+      marker_indent: 0.0
+      marker_width: 28.0
+      body_indent: 0.0
+      item_spacing: 2.6
+
+# Term entry spacing (FOP space-before BETWEEN sibling blocks):
+# the definition's second+ paragraphs ("(For notes...)") and the
+# SOURCE line each carry ~7.6pt space-before (reference pitch gaps
+# 21pt vs our 14pt; ~10pt deficit per entry over ~63 entries).
+term:
+  definition_paragraph_space_before: 7.6
+  source_space_before: 7.5
+  # Term-embedded notes: +7pt before (definition -> Note 21pt vs
+  # our 14), ~3pt after (list -> next entry 28pt in the reference).
+  note_spacing: 7.0
+  note_spacing_after: 3.0
+
+# Figure geometry from the reference: image bottom to caption ~28pt
+# (Figure 2: last diagram text y479 -> caption y507); consecutive
+# figure blocks separated by ~24pt (Figure 1 caption y269+13 ->
+# Figure 2 top y306).
+figure:
+  caption_gap: 28.0
+  block_gap: 24.0
+
+# The reference gives each preface clause its own page: ToC on p3,
+# Foreword on a fresh p4.
+preface:
+  page_break_between_clauses: true
+
+# Note-body geometry (measured on 3.1.3.1's note): text -> list
+# 20pt (7pt extra); the note's bullet list marker sits +43.7pt
+# from the note column (x=143 from the page), items at 17pt pitch.
+note:
+  body_spacing: 7.0
+  list:
+    marker_indent: 43.7
+    marker_width: 20.0
+    item_spacing: 3.6
+    bullet_marker: "● "
+
+# Part-title block height on the first body page: the reference's
+# title glyph top (y72) to the first heading (y130) measures 58pt.
+title:
+  block_space: 55.0

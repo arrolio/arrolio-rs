@@ -250,6 +250,15 @@ pub fn layout_flowables(
     )
 }
 
+/// Engine layout options for parity-sensitive pagination behaviours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LayoutOptions {
+    /// Retry the remainder of a split flowable on the current page before
+    /// opening a fresh page (Ruby `Engine::Paged` pending-queue semantics).
+    /// When false, a split remainder always starts on a fresh page.
+    pub retry_split_tail: bool,
+}
+
 /// Like [`layout_flowables`], but records heading entries, the final page
 /// number and the page count into the caller-supplied [`FlowContext`].
 pub fn layout_flowables_with_context(
@@ -259,6 +268,27 @@ pub fn layout_flowables_with_context(
     document: DocumentInfo,
     layout_spec: Option<&LayoutSpec>,
     context: &mut FlowContext,
+) -> LayoutDocument {
+    layout_flowables_with_context_and_options(
+        master,
+        page_master_name,
+        flowables,
+        document,
+        layout_spec,
+        context,
+        LayoutOptions::default(),
+    )
+}
+
+/// Like [`layout_flowables_with_context`], with explicit [`LayoutOptions`].
+pub fn layout_flowables_with_context_and_options(
+    master: &PageMaster,
+    page_master_name: &str,
+    flowables: &[Flowable],
+    document: DocumentInfo,
+    layout_spec: Option<&LayoutSpec>,
+    context: &mut FlowContext,
+    options: LayoutOptions,
 ) -> LayoutDocument {
     let character_grid = master.character_grid;
     let pitch_grid = character_grid.filter(CharacterGrid::is_valid);
@@ -279,7 +309,7 @@ pub fn layout_flowables_with_context(
     let page_height = geometry.media_box.height;
     let inferred_writing_mode = infer_writing_mode(flowables);
 
-    let mut state = PagedState::new(body, page_height, character_grid);
+    let mut state = PagedState::new(body, page_height, character_grid, options);
     context.page_number = state.page_number;
 
     for (index, flowable) in flowables.iter().enumerate() {
@@ -359,6 +389,141 @@ pub fn layout_flowables_with_context(
     document
 }
 
+/// Overlays table-of-contents lines on an already laid-out PSM page without
+/// reflowing the page, mirroring Ruby
+/// `ConfigDrivenPipeline#populate_toc`.
+///
+/// The lines start `top_offset` points below the top edge of the named
+/// region and advance by each line's height. Their emitted text boxes are
+/// appended to the region's items in order, receive structure nodes and
+/// extend the matching body stream fragment range, exactly as if the
+/// engine had emitted them during layout. Text beyond the region's bottom
+/// edge is kept in the model (and clipped by the renderer), matching the
+/// Ruby pipeline's unpaginated ToC overlay. Returns the number of boxes
+/// appended (zero when the page or region does not exist).
+pub fn overlay_toc_lines(
+    document: &mut LayoutDocument,
+    page_index: usize,
+    region_name: &str,
+    top_offset: f64,
+    lines: &[TocLineFlowable],
+) -> usize {
+    if lines.is_empty() {
+        return 0;
+    }
+    let Some(page) = document.pages.get(page_index) else {
+        return 0;
+    };
+    let page_number = page.number;
+    let page_height = page.media_box.height;
+    let Some(region_index) = page
+        .regions
+        .iter()
+        .position(|region| region.name == region_name)
+    else {
+        return 0;
+    };
+    let rect = page.regions[region_index].rect;
+    let character_grid = page.character_grid;
+    let mut cursor = page_height - rect.y - top_offset;
+    let mut added_ids: Vec<String> = Vec::new();
+    let mut added_anchors: Vec<Anchor> = Vec::new();
+    {
+        let region = &mut document.pages[page_index].regions[region_index];
+        for line in lines {
+            let (boxes, consumed) = line.emit(rect.x, cursor, rect.width);
+            for box_ in boxes {
+                if let PlacedBox::Text(block) = box_ {
+                    let box_id = format!("pg{page_number}-{region_name}-b{}", region.items.len());
+                    let (text_block, anchor) = to_psm_block(
+                        &block,
+                        &line.style,
+                        &box_id,
+                        page_number,
+                        page_height,
+                        character_grid,
+                    );
+                    region.items.push(BoxItem::TextBlock(text_block));
+                    added_ids.push(box_id);
+                    if let Some(anchor) = anchor {
+                        added_anchors.push(anchor);
+                    }
+                }
+            }
+            cursor -= consumed;
+        }
+    }
+    if added_ids.is_empty() {
+        return 0;
+    }
+    let count = added_ids.len();
+    document.anchors.extend(added_anchors);
+    let nodes: Vec<StructChild> = added_ids
+        .iter()
+        .map(|id| {
+            StructChild::Node(StructNode {
+                id: format!("struct-{id}"),
+                role: "P".to_string(),
+                namespace: StructNamespace::Ssn20,
+                children: vec![StructChild::BoxRef(BoxRef { box_id: id.clone() })],
+                alt: None,
+                actual_text: None,
+                lang: None,
+            })
+        })
+        .collect();
+    let insert_at = structure_insert_index(&document.structure.children, page_number);
+    document
+        .structure
+        .children
+        .splice(insert_at..insert_at, nodes);
+    for stream in &mut document.streams {
+        if stream.flow != Flow::Body {
+            continue;
+        }
+        for fragment in &mut stream.fragments {
+            if fragment.page == page_number && fragment.region == region_name {
+                fragment.item_range[1] = fragment.item_range[1].saturating_add(count as u32);
+            }
+        }
+    }
+    count
+}
+
+/// Position in the flat structure children list where nodes for
+/// `page_number`'s body boxes belong: right after that page's existing
+/// structure nodes, or after the last earlier page's nodes when the page
+/// has none yet.
+fn structure_insert_index(children: &[StructChild], page_number: u32) -> usize {
+    let prefix = format!("struct-pg{page_number}-body-");
+    if let Some(last) = children
+        .iter()
+        .rposition(|child| matches!(child, StructChild::Node(node) if node.id.starts_with(&prefix)))
+    {
+        return last + 1;
+    }
+    let mut index = 0;
+    for (position, child) in children.iter().enumerate() {
+        let StructChild::Node(node) = child else {
+            continue;
+        };
+        let Some(rest) = node.id.strip_prefix("struct-pg") else {
+            continue;
+        };
+        let Some(page) = rest
+            .split('-')
+            .next()
+            .and_then(|value| value.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if page <= page_number {
+            index = position + 1;
+        }
+    }
+    index
+}
+
 /// Collects resolved target page numbers from content anchors, heading
 /// ids and named `generated.targets` entries (first page wins).
 fn resolved_target_pages(
@@ -400,10 +565,16 @@ struct PagedState {
     page_height: f64,
     sequence: SequenceState,
     character_grid: Option<CharacterGrid>,
+    options: LayoutOptions,
 }
 
 impl PagedState {
-    fn new(body: Rect, page_height: f64, character_grid: Option<CharacterGrid>) -> Self {
+    fn new(
+        body: Rect,
+        page_height: f64,
+        character_grid: Option<CharacterGrid>,
+        options: LayoutOptions,
+    ) -> Self {
         let page_top = body.y + body.height;
         let sequence = SequenceState::default();
         let mut current = PageBuilder::new(1, page_top);
@@ -419,6 +590,7 @@ impl PagedState {
             page_height,
             sequence,
             character_grid,
+            options,
         }
     }
 
@@ -571,6 +743,12 @@ impl PagedState {
         if self.flow_body.width <= 1e-9 && !self.current.fresh {
             self.open_page();
         }
+        // Mirror Ruby `Engine::Paged#layout`'s `frame.full?` check
+        // (`remaining_height <= 0.5`): a full page opens a fresh page
+        // before the next flowable is measured or split.
+        if self.current.remaining(self.flow_body.y) <= 0.5 && !self.current.items.is_empty() {
+            self.open_page();
+        }
         if let Some(text) = vertical_text(flowable) {
             self.place_vertical(flowable, text);
             return;
@@ -594,11 +772,35 @@ impl PagedState {
         }
         let (head, tail) = flowable.split(width, remaining);
         if let Some(head) = head {
-            self.emit_checked(&head, "ARO-ENGINE-001");
+            self.emit_split_head(&head);
             if let Some(tail) = tail {
-                self.open_page();
-                self.current.continues_from_previous = true;
-                self.place(&tail, true);
+                if !self.options.retry_split_tail {
+                    self.open_page();
+                    self.current.continues_from_previous = true;
+                    self.place(&tail, true);
+                } else {
+                    // Ruby queues the split tail in `pending` and retries it on
+                    // the same page. Retry here only when the tail (or the first
+                    // chunk a split of it would produce) is drawn inside the
+                    // remaining region; otherwise move the tail to a fresh page
+                    // as a normal split remainder would. List tails split by
+                    // whole items, so a list item that does not fit moves to
+                    // the next page instead of overflowing the margin.
+                    let tail_remaining = self.current.remaining(self.flow_body.y);
+                    if matches!(tail, Flowable::List(_))
+                        && !tail_fits_remaining(&tail, width, tail_remaining)
+                    {
+                        self.open_page();
+                        self.current.continues_from_previous = true;
+                        self.place(&tail, false);
+                    } else {
+                        let page_number = self.page_number;
+                        self.place(&tail, false);
+                        if self.page_number != page_number {
+                            self.current.continues_from_previous = true;
+                        }
+                    }
+                }
             }
             return;
         }
@@ -751,6 +953,21 @@ impl PagedState {
         self.record_emitted_overflow(start, flowable, code);
     }
 
+    /// Emits the head chunk of a split flowable. A split head whose first
+    /// line is forced onto a page that already carries content may extend
+    /// into the body's bottom margin by less than a line; like Ruby's
+    /// `Engine::Paged`, that pagination artifact is drawn without an
+    /// overflow diagnostic. Overflow on a fresh page (a single chunk too
+    /// large for the destination region) is still reported.
+    fn emit_split_head(&mut self, flowable: &Flowable) {
+        let start = self.current.items.len();
+        let body = self.flow_body;
+        emit_into(&mut self.current, flowable, &body, self.page_height);
+        if start == 0 {
+            self.record_emitted_overflow(start, flowable, "ARO-ENGINE-001");
+        }
+    }
+
     /// Records the content-overflow diagnostic for the boxes emitted
     /// since item index `start`, when any reach past the body bottom.
     fn record_emitted_overflow(&mut self, start: usize, flowable: &Flowable, code: &str) {
@@ -793,6 +1010,24 @@ impl PagedState {
             extra,
         );
     }
+}
+
+/// Whether the remainder of a split flowable can emit a chunk on the
+/// current page without drawing past the body region. A chunk's trailing
+/// margin is not drawn, so its drawn extent (`height - space_after`) is
+/// what must fit the remaining height.
+fn tail_fits_remaining(flowable: &Flowable, width: f64, remaining: f64) -> bool {
+    if remaining <= 0.5 {
+        return false;
+    }
+    if flowable.height(width) <= remaining + 1e-9 {
+        return true;
+    }
+    if !flowable.splittable() {
+        return false;
+    }
+    let (head, _) = flowable.split(width, remaining);
+    head.is_some_and(|head| head.height(width) - head.space_after() <= remaining + 1e-9)
 }
 
 /// The text flowable when `flowable` uses a vertical writing mode

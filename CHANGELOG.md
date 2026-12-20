@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (OIML r060/1 parity gate + engine parity fixes, design #45/#47)
+
+- `tests/oiml_parity.rs`: parity gate over the local OIML r060/1
+  presentation XML and reference PDF (env-overridable paths and
+  threshold; clean skip when unavailable), Rust-loadable OIML flavor
+  fixture `tests/fixtures/flavors/oiml/`.
+- Engine: `LayoutOptions { retry_split_tail }`,
+  `layout_flowables_with_context_and_options`, `overlay_toc_lines`
+  Ruby-compatible ToC overlay mode selected by
+  `flow_rules.toc.mode: overlay`; split-tail continuation.
+- Parity: overall text similarity 38.98% → 72.52%; pages 30→28
+  (reference 28/28); pixel diff 95.52%; layout JSON diffs 52,406 →
+  17,822; PSM overflow diagnostics 25 → 0.
+- Full suite at 842 passed, 1 ignored.
+
 ### Added — 2026-12-20 (veraPDF conformance gate: 4/4f/4e/ua2/wt1r/wt1a, design #23/#45)
 
 - `harness::verapdf`: `verapdf_available`, `VeraPdfReport`,
