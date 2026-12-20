@@ -6,6 +6,7 @@ pub mod pdf_diff;
 pub mod pixel_diff;
 pub mod text_diff;
 pub mod text_extractor;
+pub mod verapdf;
 
 use std::process::{Command, Stdio};
 

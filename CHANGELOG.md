@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (veraPDF conformance gate: 4/4f/4e/ua2/wt1r/wt1a, design #23/#45)
+
+- `harness::verapdf`: `verapdf_available`, `VeraPdfReport`,
+  `validate_file`/`validate_bytes` (JSON profile report parsing),
+  `flavour_for(PdfConformance)`.
+- `tests/verapdf_gate.rs`: tagged sample PDF (H1/P/H2/Link structure,
+  embedded font, metadata, outline, link annotation) validated against
+  veraPDF 1.30.0 for all six profiles — all PASS.
+- Renderer compliance fixes: deterministic trailer `/ID`; no `/Info`
+  for PDF/A-4; annotation `/F 4`; PDF/A-4f embedded `arrolio.txt`;
+  `/Tabs /S`; link `/StructParent` + parent tree + `OBJR`; UA-2/WTPDF
+  outline destinations with `/SD` structure destinations; hanology PDF
+  digests regenerated.
+- Full suite at 841 passed, 1 ignored.
+
 ### Added — 2026-12-20 (publication issue → PSM/PDF pipeline, design #31 PDF acceptance)
 
 - `publication_flow`: `issue_flowables`, `layout_issue(_with_context/
