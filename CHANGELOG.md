@@ -4,6 +4,22 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (publication issue → PSM/PDF pipeline, design #31 PDF acceptance)
+
+- `publication_flow`: `issue_flowables`, `layout_issue(_with_context/
+  _with_max_passes)`, `render_issue_pdf(_with_options)`,
+  `IssueFlowPlan`/`IssueLayout`/`TocEntry` — cover, masthead, TOC with
+  section groups and resolved page numbers (multi-pass), section
+  dividers, article open (kicker/title/subtitle/byline with affiliation
+  superscripts, abstract, keywords, DOI, citation), article bodies
+  (paragraphs, inline runs, subsections, lists, tables, notes,
+  examples, figures, pull quotes/sidebars/callouts, column breaks,
+  references, footnote markers), two-column bodies, running heads and
+  folios, per-article anchors.
+- `facade::layout_publication`, `facade::render_publication_pdf`.
+- 9 tests in `tests/publication_pdf.rs`; full suite at 839 passed,
+  1 ignored.
+
 ### Added — 2026-12-20 (classical TC hanology corpus sample + gate, design #29/#28)
 
 - Hanology corpus `classical` sample (CHAM + adapted content,
