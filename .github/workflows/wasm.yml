@@ -34,7 +34,7 @@ env:
   LEPTRIS_REF: v1.9.470
   # libleptris >= 1.9.470 includes <unistd.h> for getcwd() in uri_base.c;
   # the leptris crate's wasm shim does not ship it.
-  CFLAGS_wasm32_unknown_unknown: "-I.github/wasm-shim"
+  CFLAGS_wasm32_unknown_unknown: "-I${{ github.workspace }}/.github/wasm-shim"
 
 jobs:
   wasm:
@@ -69,6 +69,10 @@ jobs:
       - name: Build for wasm32-unknown-unknown
         env:
           LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
+          # libleptris' freestanding wasm shim and Emscripten's libc.a (pulled
+          # in by the vendored yeptris build) both define the C string/heap
+          # symbols; allow the duplicate definitions.
+          RUSTFLAGS: "-C link-arg=--allow-multiple-definition"
         run: cargo build --no-default-features --features wasm --target wasm32-unknown-unknown --lib
 
       - name: Bootstrap libleptris for native checks
@@ -106,6 +110,7 @@ jobs:
         env:
           LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
           CFLAGS_wasm32_unknown_unknown: "-I${{ github.workspace }}/.github/wasm-shim"
+          RUSTFLAGS: "-C link-arg=--allow-multiple-definition"
         run: wasm-pack build crates/arrolio --target web --scope arrolio --out-dir ../../wasm --release --features wasm
 
       - name: Smoke the wasm package in Node
