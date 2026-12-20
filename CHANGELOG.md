@@ -40,14 +40,12 @@ All notable changes to `arrolio` will be documented in this file.
   C++ smoke examples and the `c-abi` CI job.
 - `ConfigDrivenPipeline::from_sources` loads flavor configuration from
   in-memory YAML/JSON (WebAssembly and the FFI `flavor` option).
-- Python package `python/` (`arrolio`): ctypes wrapper over the vendored
-  libarrolio cdylib, `Pipeline` handle and pytest suite; `python-wheels.yml`
-  (manylinux x64/arm64, musllinux aarch64, macOS universal2,
-  win_amd64/arm64) and `python-publish.yml` (trusted publishing + published
-  wheel audit).
-- TypeScript package `ts/` (`arrolio-ts` over `@arrolio/wasm`):
-  checksum-verified wasm bootstrap and camelCase engine API, node:test
-  suite, `ts.yml` and `ts-publish.yml`.
+- Python runtime lives in its own repository `arrolio/arrolio-python`
+  (`arrolio` wheel package: ctypes wrapper over the vendored libarrolio
+  cdylib, `Pipeline` handle, pytest suite, wheels + publish workflows).
+- TypeScript runtime lives in its own repository `arrolio/arrolio-ts`
+  (`arrolio-ts` over `@arrolio/wasm`: checksum-verified wasm bootstrap,
+  camelCase engine API, node:test suite, CI + publish workflows).
 - Workflows copied/adapted from parsanol: `ruby-ffi.yml`, `wasm.yml`,
   `wasm-publish.yml` (`@arrolio/wasm`, npm OIDC, Node smoke),
   `release.yml` + `release-plz.toml` (crates.io + website dispatch),
