@@ -4,6 +4,15 @@
 
 - Carry deterministic text anchors and variation selectors on glyph runs by @[object]
 
+### Other
+
+- Release v0.1.2 by @[object]
+
+
+### Added
+
+- Carry deterministic text anchors and variation selectors on glyph runs by @[object]
+
 
 ### Added
 
