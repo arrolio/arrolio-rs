@@ -2,6 +2,15 @@
 
 ### Added
 
+- Support GoTo page destinations for link annotations by @[object]
+
+### Other
+
+- Cover out-of-range GoTo destination diagnostic by @[object]
+
+
+### Added
+
 - Precompiled packages for every runtime — C ABI, Ruby, WASM, Python, TS, release pipelines by @[object]
 - OIML r060/1 round 3 — forced newlines, heading xrefs, table padding, markers by @[object]
 - OIML r060/1 round 2 — language-aware metadata, math text, ToC depth, list markers, heading gaps by @[object]
