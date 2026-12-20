@@ -28,19 +28,22 @@ build_target() {
 
 case "$OS" in
   Darwin)
-    if [ "${ARROLIO_UNIVERSAL:-0}" = "1" ] || [ -z "$TARGET" ]; then
-      rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null 2>&1 || true
-      lib="$(LEPTRIS_UNIVERSAL=1 bash .github/scripts/build-libleptris-static.sh aarch64-apple-darwin | tail -n 1)"
-      export LEPTRIS_LIB_PATH="$lib"
-      cargo build -p arrolio-ffi --release --target aarch64-apple-darwin
-      cargo build -p arrolio-ffi --release --target x86_64-apple-darwin
-      lipo -create \
-        target/aarch64-apple-darwin/release/libarrolio.dylib \
-        target/x86_64-apple-darwin/release/libarrolio.dylib \
-        -output "$LIB_DIR/libarrolio.dylib"
-    else
+    if [ -n "$TARGET" ]; then
       build_target "$TARGET"
       cp "target/$TARGET/release/libarrolio.dylib" "$LIB_DIR/libarrolio.dylib"
+    else
+      # universal2: both slices built against their own-arch libleptris
+      # (libleptris' NEON source is aarch64-only, so no single universal
+      # static archive), then lipo'd into one dylib.
+      rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null 2>&1 || true
+      build_target aarch64-apple-darwin
+      cp target/aarch64-apple-darwin/release/libarrolio.dylib "$LIB_DIR/libarrolio.dylib.arm64"
+      build_target x86_64-apple-darwin
+      lipo -create \
+        "$LIB_DIR/libarrolio.dylib.arm64" \
+        target/x86_64-apple-darwin/release/libarrolio.dylib \
+        -output "$LIB_DIR/libarrolio.dylib"
+      rm "$LIB_DIR/libarrolio.dylib.arm64"
     fi
     ;;
   Linux)
@@ -50,6 +53,9 @@ case "$OS" in
     case "$TARGET" in
       *-musl)
         rustup target add "$TARGET" >/dev/null 2>&1 || true
+        # musl targets default to crt-static, which cannot produce a cdylib;
+        # wheels link against the dynamic musl libc (musllinux).
+        export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=-crt-static"
         if [ -n "${ARROLIO_MUSL_CC:-}" ]; then
           export LEPTRIS_CC="$ARROLIO_MUSL_CC"
         fi

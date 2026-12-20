@@ -73,6 +73,39 @@ CC_SEL="${!cc_var:-${LEPTRIS_CC:-}}"
 CXX_SEL="${!cxx_var:-${LEPTRIS_CXX:-}}"
 AR_SEL="${!ar_var:-${LEPTRIS_AR:-}}"
 CMAKE="${!cmake_var:-cmake}"
+if [ -n "$AR_SEL" ]; then
+  resolved_ar="$(command -v "$AR_SEL" 2>/dev/null || true)"
+  if [ -n "$resolved_ar" ]; then
+    AR_SEL="$resolved_ar"
+  fi
+fi
+
+# The musl rb-sys-dock images ship CMake 3.16; libleptris needs >= 3.20.
+ensure_cmake() {
+  local c="$1"
+  local ver major minor
+  ver="$("$c" --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1 || true)"
+  if [ -n "$ver" ]; then
+    major="${ver%%.*}"
+    minor="${ver#*.}"
+    minor="${minor%%.*}"
+    if [ "$major" -gt 3 ] 2>/dev/null ||
+      { [ "$major" -eq 3 ] && [ "$minor" -ge 20 ]; }; then
+      return 0
+    fi
+  fi
+  log "cmake ${ver:-unknown} is older than 3.20; installing a newer cmake"
+  if command -v apk >/dev/null 2>&1; then
+    apk add --no-cache cmake >&2
+  elif command -v apt-get >/dev/null 2>&1; then
+    apt-get update >&2 && apt-get install -y cmake >&2
+  elif command -v pip3 >/dev/null 2>&1; then
+    pip3 install --quiet cmake >&2
+  fi
+  CMAKE="$(command -v cmake || echo "$c")"
+  log "using cmake $(command -v "$CMAKE" || echo "$CMAKE")"
+}
+ensure_cmake "$CMAKE"
 
 BUILD="tmp/libleptris-build-$TARGET"
 FLAGS=(
@@ -98,16 +131,23 @@ fi
 
 case "$TARGET" in
   *-apple-darwin)
+    host_arch="$(uname -m)"
+    case "$host_arch" in arm64 | aarch64) host_arch=aarch64 ;; x86_64 | amd64) host_arch=x86_64 ;; esac
+    target_arch="${TARGET%%-*}"
+    case "$target_arch" in
+      arm64 | aarch64) target_arch=aarch64; cmake_arch=arm64 ;;
+      x86_64 | amd64) target_arch=x86_64; cmake_arch=x86_64 ;;
+      *) cmake_arch="$target_arch" ;;
+    esac
     if [ "${LEPTRIS_UNIVERSAL:-0}" = "1" ]; then
       FLAGS+=(-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64")
-    elif [ -n "$cross" ]; then
-      case "${TARGET%%-*}" in
-        aarch64) FLAGS+=(-DCMAKE_OSX_ARCHITECTURES=arm64) ;;
-        x86_64) FLAGS+=(-DCMAKE_OSX_ARCHITECTURES=x86_64) ;;
-      esac
-    fi
-    if [ -n "$cross" ]; then
-      FLAGS+=(-DCMAKE_SYSTEM_NAME=Darwin)
+    else
+      FLAGS+=(-DCMAKE_OSX_ARCHITECTURES="$cmake_arch")
+      # Cross-arch (or osxcross container): pin the processor so CMake selects
+      # the right per-ISA sources (simd_text_neon.c is aarch64-only).
+      if [ "$target_arch" != "$host_arch" ] || [ -n "$cross" ]; then
+        FLAGS+=(-DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR="$target_arch")
+      fi
     fi
     ;;
   *-linux-*)
@@ -116,7 +156,7 @@ case "$TARGET" in
       case "$TARGET" in
         aarch64-*) FLAGS+=(-DCMAKE_SYSTEM_PROCESSOR=aarch64) ;;
         x86_64-*) FLAGS+=(-DCMAKE_SYSTEM_PROCESSOR=x86_64) ;;
-        armv7-*) FLAGS+=(-DCMAKE_SYSTEM_PROCESSOR=arm) ;;
+        arm-* | armv7-*) FLAGS+=(-DCMAKE_SYSTEM_PROCESSOR=arm) ;;
       esac
     fi
     ;;
@@ -145,7 +185,7 @@ log "configuring $TARGET in $BUILD (cc=${CC_SEL:-default}, cmake=$CMAKE)"
 log "building"
 "$CMAKE" --build "$BUILD" --config Release -j >&2
 
-LIB="$(find "$BUILD" \( -type f -o -type l \) | grep -iE '(^|/)lib?leptris\.(a|lib)$' | head -1 || true)"
+LIB="$(find "$BUILD" \( -type f -o -type l \) | grep -iE '(^|/)(lib)?leptris\.(a|lib)$' | head -1 || true)"
 if [ -z "$LIB" ]; then
   log "static libleptris archive not found under $BUILD"
   exit 1

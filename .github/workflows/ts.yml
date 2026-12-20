@@ -90,6 +90,7 @@ jobs:
         env:
           LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
           CFLAGS_wasm32_unknown_unknown: "-I${{ github.workspace }}/.github/wasm-shim"
+          RUSTFLAGS: "-C link-arg=--allow-multiple-definition"
         run: wasm-pack build crates/arrolio --target web --out-dir ../../wasm --release --features wasm
 
       - name: Prepare @arrolio/wasm package
