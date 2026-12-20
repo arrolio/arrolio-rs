@@ -1,0 +1,207 @@
+# Build and upload binary artifacts for releases
+#
+# Triggers when a new arrolio release is published. Builds the CLI binary
+# and the C ABI cdylib (with include/arrolio.h) for Linux x86_64/aarch64,
+# macOS arm64/x86_64 and Windows x64. Every artifact links libleptris
+# statically, so it runs with no shared libleptris dependency.
+
+name: Release Binaries
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build against (defaults to the latest release)"
+        required: false
+
+env:
+  CARGO_TERM_COLOR: always
+  LEPTRIS_REF: v1.9.470
+
+jobs:
+  prepare:
+    name: Prepare Release
+    runs-on: ubuntu-latest
+    # Only the main crate's tags carry binaries.
+    if: >-
+      startsWith(github.event.release.tag_name, 'arrolio-v') ||
+      github.event_name == 'workflow_dispatch'
+    outputs:
+      tag_name: ${{ steps.get_release.outputs.tag_name }}
+      upload_url: ${{ steps.get_release.outputs.upload_url }}
+    steps:
+      - name: Resolve release tag
+        id: tag
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          if [ -z "$tag" ]; then tag="${{ inputs.tag }}"; fi
+          if [ -z "$tag" ]; then
+            tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1 \
+              --json tagName -q '.[0].tagName')
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "building against $tag"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Get release
+        id: get_release
+        if: github.repository == 'arrolio/arrolio-rs'
+        run: |
+          resp=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/${{ steps.tag.outputs.tag }}")
+          echo "tag_name=${{ steps.tag.outputs.tag }}" >> "$GITHUB_OUTPUT"
+          echo "upload_url=$(jq -r '.upload_url' <<<"$resp" | sed 's/{?name,label}//')" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  linux:
+    name: Linux (${{ matrix.target }})
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: needs.prepare.outputs.upload_url != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            cc: ""
+            cxx: ""
+            ar: ""
+            linker: ""
+          - target: aarch64-unknown-linux-gnu
+            cc: aarch64-linux-gnu-gcc
+            cxx: aarch64-linux-gnu-g++
+            ar: aarch64-linux-gnu-ar
+            linker: aarch64-linux-gnu-gcc
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install cross toolchain (aarch64)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+
+      - name: Build static libleptris
+        env:
+          CC_aarch64_unknown_linux_gnu: ${{ matrix.cc }}
+          CXX_aarch64_unknown_linux_gnu: ${{ matrix.cxx }}
+          AR_aarch64_unknown_linux_gnu: ${{ matrix.ar }}
+        run: bash .github/scripts/build-libleptris-static.sh ${{ matrix.target }}
+
+      - name: Build CLI and C ABI cdylib
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ matrix.linker }}" ]; then
+            var="CARGO_TARGET_$(echo "${{ matrix.target }}" | tr 'a-z-' 'A-Z_')_LINKER"
+            export "$var=${{ matrix.linker }}"
+          fi
+          cargo build --release --target ${{ matrix.target }} -p arrolio --bin arrolio
+          cargo build --release --target ${{ matrix.target }} -p arrolio-ffi
+
+      - name: Prepare artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp "target/${{ matrix.target }}/release/arrolio" out/
+          cp "target/${{ matrix.target }}/release/libarrolio.so" out/
+          cp crates/arrolio-ffi/include/arrolio.h out/
+          cp README.md LICENSE CHANGELOG.md out/
+          tar -czf "arrolio-${{ matrix.target }}.tar.gz" -C out .
+
+      - name: Upload artifact
+        run: gh release upload -R "$GITHUB_REPOSITORY" "$TAG" "arrolio-${{ matrix.target }}.tar.gz" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+
+  macos:
+    name: macOS (${{ matrix.target }})
+    permissions:
+      contents: write
+    runs-on: ${{ matrix.os }}
+    needs: prepare
+    if: needs.prepare.outputs.upload_url != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build static libleptris
+        run: bash .github/scripts/build-libleptris-static.sh ${{ matrix.target }}
+
+      - name: Build CLI and C ABI cdylib
+        run: |
+          cargo build --release --target ${{ matrix.target }} -p arrolio --bin arrolio
+          cargo build --release --target ${{ matrix.target }} -p arrolio-ffi
+
+      - name: Prepare artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp "target/${{ matrix.target }}/release/arrolio" out/
+          cp "target/${{ matrix.target }}/release/libarrolio.dylib" out/
+          cp crates/arrolio-ffi/include/arrolio.h out/
+          cp README.md LICENSE CHANGELOG.md out/
+          tar -czf "arrolio-${{ matrix.target }}.tar.gz" -C out .
+
+      - name: Upload artifact
+        run: gh release upload -R "$GITHUB_REPOSITORY" "$TAG" "arrolio-${{ matrix.target }}.tar.gz" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+
+  windows:
+    name: Windows (x86_64-pc-windows-msvc)
+    permissions:
+      contents: write
+    runs-on: windows-2025
+    needs: prepare
+    if: needs.prepare.outputs.upload_url != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build static libleptris
+        shell: bash
+        run: bash .github/scripts/build-libleptris-static.sh x86_64-pc-windows-msvc
+
+      - name: Build CLI and C ABI cdylib
+        run: |
+          cargo build --release -p arrolio --bin arrolio
+          cargo build --release -p arrolio-ffi
+
+      - name: Prepare artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp target/release/arrolio.exe out/
+          cp target/release/arrolio.dll out/
+          cp crates/arrolio-ffi/include/arrolio.h out/
+          cp README.md LICENSE CHANGELOG.md out/
+          cd out && 7z a -tzip ../arrolio-x86_64-pc-windows-msvc.zip *
+
+      - name: Upload artifact
+        shell: bash
+        run: gh release upload -R "$GITHUB_REPOSITORY" "$TAG" "arrolio-x86_64-pc-windows-msvc.zip" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}

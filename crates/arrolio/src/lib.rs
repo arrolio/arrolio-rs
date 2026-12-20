@@ -27,6 +27,7 @@ pub mod envelope;
 pub mod epub;
 pub mod error;
 pub mod facade;
+pub mod ffi;
 pub mod flavor;
 pub mod flow_context;
 pub mod flowables;

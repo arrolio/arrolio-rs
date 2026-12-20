@@ -1,0 +1,20 @@
+[package]
+name = "arrolio-ffi"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "C-ABI cdylib for arrolio: JSON in/out layout, render and diagnostics handles"
+publish = false
+
+[lib]
+name = "arrolio"
+crate-type = ["cdylib"]
+# rustdoc output would collide with the arrolio rlib's docs.
+doc = false
+
+[dependencies]
+arrolio = { path = "../arrolio" }
+serde_json = { workspace = true }

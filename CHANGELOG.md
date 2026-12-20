@@ -22,6 +22,42 @@ All notable changes to `arrolio` will be documented in this file.
   note now moves whole across the page break instead of splitting by
   bullet. Parity gate default threshold raised to 0.82.
 
+### Added — 2026-12-20 (precompiled packages for every runtime, #55 / #35–#45)
+
+- `arrolio::ffi`: JSON-level FFI layer shared by all bindings —
+  `CallOptions`, `Session`, and in-memory `flavor` sources for
+  filesystem-less runtimes; `layout_json`, `pps_json`, `diagnostics_json`,
+  `content_json`, `render_pdf`, `render_svg_pages`, `render_html`,
+  `render_epub`, `validate_json`, `detect_dialect`,
+  `format_model_language`.
+- Cargo features: `ruby` (magnus 0.9 → `Arrolio::Native` raw module
+  functions) and `wasm` (wasm-bindgen exports; libleptris compiled in from
+  `LEPTRIS_SRC_PATH`; `.github/wasm-shim/unistd.h` supplies `getcwd` for
+  libleptris ≥ 1.9.470).
+- `arrolio-ffi` crate: C-ABI cdylib (`libarrolio.{so,dylib,dll}`),
+  `include/arrolio.h`, one-shot JSON entry points and the
+  `ArrolioPipeline` handle, thread-local last-error, panic guard; C and
+  C++ smoke examples and the `c-abi` CI job.
+- `ConfigDrivenPipeline::from_sources` loads flavor configuration from
+  in-memory YAML/JSON (WebAssembly and the FFI `flavor` option).
+- Python package `python/` (`arrolio`): ctypes wrapper over the vendored
+  libarrolio cdylib, `Pipeline` handle and pytest suite; `python-wheels.yml`
+  (manylinux x64/arm64, musllinux aarch64, macOS universal2,
+  win_amd64/arm64) and `python-publish.yml` (trusted publishing + published
+  wheel audit).
+- TypeScript package `ts/` (`arrolio-ts` over `@arrolio/wasm`):
+  checksum-verified wasm bootstrap and camelCase engine API, node:test
+  suite, `ts.yml` and `ts-publish.yml`.
+- Workflows copied/adapted from parsanol: `ruby-ffi.yml`, `wasm.yml`,
+  `wasm-publish.yml` (`@arrolio/wasm`, npm OIDC, Node smoke),
+  `release.yml` + `release-plz.toml` (crates.io + website dispatch),
+  `release-binary.yml` (CLI, cdylib and header for Linux x64/arm64, macOS
+  arm64/x64 and Windows x64).
+- `.github/scripts/build-libleptris-static.sh`: static PIC libleptris for
+  any target (rb-sys-dock per-target toolchain env, MSVC native, macOS
+  universal, Linux cross), used by every precompiled build;
+  `.github/scripts/wasm_smoke.mjs` and `prepare_wasm_package.mjs`.
+
 ### Added — 2026-12-20 (OIML r060/1 parity round 2, design #45/#47)
 
 - Parity: overall text similarity 72.52% → 84.43% (pages 28/28,

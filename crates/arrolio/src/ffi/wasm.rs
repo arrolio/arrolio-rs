@@ -1,0 +1,127 @@
+//! WebAssembly bindings for the Arrolio engine (wasm-bindgen).
+//!
+//! Exports the JSON-level interface under snake_case names
+//! (`layout_json`, `pps_json`, `render_pdf`, ...). The npm package
+//! `@arrolio/wasm` wraps these functions; the TypeScript package
+//! `arrolio-ts` sits on top of it.
+
+use wasm_bindgen::prelude::*;
+
+use crate::ffi;
+
+fn js_error(error: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&error.to_string())
+}
+
+/// Installs the panic hook so Rust panics surface as readable JS errors.
+#[wasm_bindgen(start)]
+pub fn start() {
+    console_error_panic_hook::set_once();
+}
+
+/// Engine crate version.
+#[wasm_bindgen]
+pub fn version() -> String {
+    ffi::version().to_string()
+}
+
+/// Runs the flavor pipeline and returns the canonical `layout.json` (PSM)
+/// artifact.
+#[wasm_bindgen]
+pub fn layout_json(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::layout_json(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Runs the flavor pipeline and returns the canonical PPS artifact.
+#[wasm_bindgen]
+pub fn pps_json(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::pps_json(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Runs the flavor pipeline and returns the canonical `diagnostics.json`
+/// artifact.
+#[wasm_bindgen]
+pub fn diagnostics_json(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::diagnostics_json(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Converts flavor XML into the `Content` model and returns the canonical
+/// `content.json` artifact.
+#[wasm_bindgen]
+pub fn content_json(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::content_json(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Renders flavor XML to multi-page PDF bytes.
+#[wasm_bindgen]
+pub fn render_pdf(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<Vec<u8>, JsValue> {
+    ffi::render_pdf(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Renders the PPS pages as SVG preview documents.
+#[wasm_bindgen]
+pub fn render_svg_pages(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<Vec<String>, JsValue> {
+    ffi::render_svg_pages(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Renders the flavor pipeline as a fixed-layout HTML5 document.
+#[wasm_bindgen]
+pub fn render_html(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::render_html(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Packages the flavor pipeline as a fixed-layout EPUB 3.
+#[wasm_bindgen]
+pub fn render_epub(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<Vec<u8>, JsValue> {
+    ffi::render_epub(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Validates a JSON model document envelope and body.
+#[wasm_bindgen]
+pub fn validate_json(text: &str) -> Result<String, JsValue> {
+    ffi::validate_json(text).map_err(js_error)
+}
+
+/// Returns the keyword of the leading model-language dialect.
+#[wasm_bindgen]
+pub fn detect_dialect(input: &str) -> Result<String, JsValue> {
+    ffi::detect_dialect(input).map_err(js_error)
+}
+
+/// Parses a model-language document and prints its canonical projection.
+#[wasm_bindgen]
+pub fn format_model_language(input: &str) -> Result<String, JsValue> {
+    ffi::format_model_language(input).map_err(js_error)
+}

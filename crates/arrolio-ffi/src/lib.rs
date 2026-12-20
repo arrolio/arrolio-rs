@@ -1,0 +1,548 @@
+//! C-ABI cdylib for the Arrolio paged-media engine.
+//!
+//! Wraps the safe JSON-level interface in [`arrolio::ffi`] with owned
+//! buffers, a thread-local error slot and an opaque pipeline handle. The C
+//! contract is documented in `include/arrolio.h`.
+//!
+//! The crate is the only place in the workspace with `unsafe` FFI glue; the
+//! `arrolio` rlib itself stays `#![forbid(unsafe_code)]`.
+
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::ptr;
+
+use arrolio::ffi::{self, Session};
+
+/// ABI version of this C surface (`ARROLIO_FFI_ABI_VERSION` in the header).
+pub const ARROLIO_FFI_ABI_VERSION: u32 = 1;
+
+/// Return code for success.
+pub const ARROLIO_OK: c_int = 0;
+/// Return code for an engine or argument error.
+pub const ARROLIO_ERROR: c_int = 1;
+/// Return code for an internal panic caught at the FFI boundary.
+pub const ARROLIO_ERROR_PANIC: c_int = 2;
+
+/// Owned byte buffer returned across the C ABI.
+#[repr(C)]
+pub struct ArrolioBuffer {
+    /// Buffer bytes; release with [`arrolio_buffer_free`].
+    pub data: *mut u8,
+    /// Number of bytes in `data` (not NUL-terminated).
+    pub len: usize,
+}
+
+thread_local! {
+    static LAST_ERROR: RefCell<CString> = RefCell::new(CString::new("").expect("empty CString"));
+}
+
+fn set_error(message: &str) {
+    let clean: String = message
+        .chars()
+        .map(|ch| if ch == '\0' { ' ' } else { ch })
+        .collect();
+    LAST_ERROR.with(|slot| {
+        if let Ok(text) = CString::new(clean) {
+            *slot.borrow_mut() = text;
+        }
+    });
+}
+
+fn call<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, c_int> {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(message)) => {
+            set_error(&message);
+            Err(ARROLIO_ERROR)
+        }
+        Err(_) => {
+            set_error("internal panic in arrolio-ffi");
+            Err(ARROLIO_ERROR_PANIC)
+        }
+    }
+}
+
+unsafe fn c_str<'a>(ptr: *const c_char, name: &str) -> Result<&'a str, String> {
+    if ptr.is_null() {
+        return Err(format!("argument `{name}` is null"));
+    }
+    unsafe { CStr::from_ptr(ptr) }
+        .to_str()
+        .map_err(|_| format!("argument `{name}` is not valid UTF-8"))
+}
+
+unsafe fn c_opt_str<'a>(ptr: *const c_char, name: &str) -> Result<Option<&'a str>, String> {
+    if ptr.is_null() {
+        Ok(None)
+    } else {
+        unsafe { c_str(ptr, name) }.map(Some)
+    }
+}
+
+unsafe fn write_buffer(out: *mut ArrolioBuffer, bytes: Vec<u8>) -> Result<(), String> {
+    if out.is_null() {
+        return Err("argument `out` is null".to_string());
+    }
+    let boxed = bytes.into_boxed_slice();
+    let len = boxed.len();
+    let data = Box::into_raw(boxed) as *mut u8;
+    unsafe { *out = ArrolioBuffer { data, len } };
+    Ok(())
+}
+
+/// Engine crate version (static string; do not free).
+#[no_mangle]
+pub extern "C" fn arrolio_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
+/// Last error message for the calling thread (valid until the next arrolio
+/// call on this thread).
+#[no_mangle]
+pub extern "C" fn arrolio_last_error() -> *const c_char {
+    LAST_ERROR.with(|slot| slot.borrow().as_ptr())
+}
+
+/// Releases a buffer returned through [`ArrolioBuffer`].
+///
+/// # Safety
+///
+/// `buffer` must be a buffer produced by an `arrolio_*` function and not
+/// yet freed.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_buffer_free(buffer: ArrolioBuffer) {
+    if buffer.data.is_null() {
+        return;
+    }
+    let slice = ptr::slice_from_raw_parts_mut(buffer.data, buffer.len);
+    unsafe { drop(Box::from_raw(slice)) };
+}
+
+macro_rules! one_shot_json {
+    ($(#[$meta:meta])* $name:ident, $body:ident) => {
+        $(#[$meta])*
+        ///
+        /// # Safety
+        ///
+        /// All pointer arguments must be valid NUL-terminated UTF-8 strings
+        /// (`options_json` may be NULL); `out` must be writable.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            xml: *const c_char,
+            flavor_dir: *const c_char,
+            options_json: *const c_char,
+            out: *mut ArrolioBuffer,
+        ) -> c_int {
+            match call(|| {
+                let xml = unsafe { c_str(xml, "xml") }?;
+                let flavor_dir = unsafe { c_str(flavor_dir, "flavor_dir") }?;
+                let options_json = unsafe { c_opt_str(options_json, "options_json") }?;
+                let bytes: Vec<u8> = ffi::$body(xml, flavor_dir, options_json)
+                    .map_err(|error| error.to_string())?
+                    .into();
+                unsafe { write_buffer(out, bytes) }
+            }) {
+                Ok(()) => ARROLIO_OK,
+                Err(code) => code,
+            }
+        }
+    };
+}
+
+one_shot_json!(
+    /// Writes the canonical PSM `layout.json` artifact.
+    arrolio_layout_json,
+    layout_json
+);
+one_shot_json!(
+    /// Writes the canonical PPS artifact.
+    arrolio_pps_json,
+    pps_json
+);
+one_shot_json!(
+    /// Writes the canonical `diagnostics.json` artifact.
+    arrolio_diagnostics_json,
+    diagnostics_json
+);
+one_shot_json!(
+    /// Writes the canonical `content.json` artifact.
+    arrolio_content_json,
+    content_json
+);
+one_shot_json!(
+    /// Writes multi-page PDF document bytes.
+    arrolio_render_pdf,
+    render_pdf
+);
+one_shot_json!(
+    /// Writes a fixed-layout HTML5 document.
+    arrolio_render_html,
+    render_html
+);
+one_shot_json!(
+    /// Writes fixed-layout EPUB 3 bytes.
+    arrolio_render_epub,
+    render_epub
+);
+
+/// Writes a JSON array of SVG preview documents, one string per page.
+///
+/// # Safety
+///
+/// All pointer arguments must be valid NUL-terminated UTF-8 strings
+/// (`options_json` may be NULL); `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_render_svg_pages(
+    xml: *const c_char,
+    flavor_dir: *const c_char,
+    options_json: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        let xml = unsafe { c_str(xml, "xml") }?;
+        let flavor_dir = unsafe { c_str(flavor_dir, "flavor_dir") }?;
+        let options_json = unsafe { c_opt_str(options_json, "options_json") }?;
+        let pages = ffi::render_svg_pages(xml, flavor_dir, options_json)
+            .map_err(|error| error.to_string())?;
+        let json = serde_json::to_string(&pages).map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, json.into_bytes()) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
+macro_rules! one_shot_text {
+    ($(#[$meta:meta])* $name:ident, $body:ident) => {
+        $(#[$meta])*
+        ///
+        /// # Safety
+        ///
+        /// `input` must be a valid NUL-terminated UTF-8 string; `out` must
+        /// be writable.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(input: *const c_char, out: *mut ArrolioBuffer) -> c_int {
+            match call(|| {
+                let input = unsafe { c_str(input, "input") }?;
+                let bytes: Vec<u8> = ffi::$body(input)
+                    .map_err(|error| error.to_string())?
+                    .into();
+                unsafe { write_buffer(out, bytes) }
+            }) {
+                Ok(()) => ARROLIO_OK,
+                Err(code) => code,
+            }
+        }
+    };
+}
+
+one_shot_text!(
+    /// Validates a JSON model document; writes `{schema, schema_version, kind}`.
+    arrolio_validate_json,
+    validate_json
+);
+one_shot_text!(
+    /// Writes the model-language dialect keyword (`psm`, `pps`, `layoutspec`).
+    arrolio_detect_dialect,
+    detect_dialect
+);
+one_shot_text!(
+    /// Writes the canonical projection of a model-language document.
+    arrolio_format_model_language,
+    format_model_language
+);
+
+/// Opaque pipeline handle: a loaded flavor plus decoded call options.
+pub struct ArrolioPipeline {
+    session: Session,
+}
+
+/// Loads the flavor directory once and returns a pipeline handle, or NULL
+/// on error (see [`arrolio_last_error`]).
+///
+/// # Safety
+///
+/// `flavor_dir` must be a valid NUL-terminated UTF-8 string; `options_json`
+/// may be NULL or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_pipeline_new(
+    flavor_dir: *const c_char,
+    options_json: *const c_char,
+) -> *mut ArrolioPipeline {
+    match call(|| {
+        let flavor_dir = unsafe { c_str(flavor_dir, "flavor_dir") }?;
+        let options_json = unsafe { c_opt_str(options_json, "options_json") }?;
+        let session = Session::new(flavor_dir, options_json).map_err(|error| error.to_string())?;
+        Ok(Box::into_raw(Box::new(ArrolioPipeline { session })))
+    }) {
+        Ok(handle) => handle,
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// Releases a pipeline handle. Passing NULL is a no-op.
+///
+/// # Safety
+///
+/// `pipeline` must be a handle from [`arrolio_pipeline_new`] not yet freed.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_pipeline_free(pipeline: *mut ArrolioPipeline) {
+    if pipeline.is_null() {
+        return;
+    }
+    unsafe { drop(Box::from_raw(pipeline)) };
+}
+
+macro_rules! pipeline_method {
+    ($(#[$meta:meta])* $name:ident, $method:ident) => {
+        $(#[$meta])*
+        ///
+        /// # Safety
+        ///
+        /// `pipeline` must be a live handle; `xml` a valid NUL-terminated
+        /// UTF-8 string; `out` writable.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            pipeline: *const ArrolioPipeline,
+            xml: *const c_char,
+            out: *mut ArrolioBuffer,
+        ) -> c_int {
+            match call(|| {
+                if pipeline.is_null() {
+                    return Err("argument `pipeline` is null".to_string());
+                }
+                let xml = unsafe { c_str(xml, "xml") }?;
+                let session = unsafe { &(*pipeline).session };
+                let bytes: Vec<u8> = session
+                    .$method(xml)
+                    .map_err(|error| error.to_string())?
+                    .into();
+                unsafe { write_buffer(out, bytes) }
+            }) {
+                Ok(()) => ARROLIO_OK,
+                Err(code) => code,
+            }
+        }
+    };
+}
+
+pipeline_method!(
+    /// Writes the canonical PSM `layout.json` artifact.
+    arrolio_pipeline_layout_json,
+    layout_json
+);
+pipeline_method!(
+    /// Writes the canonical PPS artifact.
+    arrolio_pipeline_pps_json,
+    pps_json
+);
+pipeline_method!(
+    /// Writes the canonical `diagnostics.json` artifact.
+    arrolio_pipeline_diagnostics_json,
+    diagnostics_json
+);
+pipeline_method!(
+    /// Writes the canonical `content.json` artifact.
+    arrolio_pipeline_content_json,
+    content_json
+);
+pipeline_method!(
+    /// Writes multi-page PDF document bytes.
+    arrolio_pipeline_render_pdf,
+    render_pdf
+);
+pipeline_method!(
+    /// Writes a fixed-layout HTML5 document.
+    arrolio_pipeline_render_html,
+    render_html
+);
+pipeline_method!(
+    /// Writes fixed-layout EPUB 3 bytes.
+    arrolio_pipeline_render_epub,
+    render_epub
+);
+
+/// Writes a JSON array of SVG preview documents for the handle's flavor.
+///
+/// # Safety
+///
+/// `pipeline` must be a live handle; `xml` a valid NUL-terminated UTF-8
+/// string; `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_pipeline_render_svg_pages(
+    pipeline: *const ArrolioPipeline,
+    xml: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        if pipeline.is_null() {
+            return Err("argument `pipeline` is null".to_string());
+        }
+        let xml = unsafe { c_str(xml, "xml") }?;
+        let session = unsafe { &(*pipeline).session };
+        let pages = session
+            .render_svg_pages(xml)
+            .map_err(|error| error.to_string())?;
+        let json = serde_json::to_string(&pages).map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, json.into_bytes()) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn flavor_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../arrolio/tests/fixtures/flavors/sample")
+    }
+
+    fn minimal_xml() -> &'static str {
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<doc xmlns="https://example.org/ns" type="presentation">
+  <bibdata type="standard">
+    <title language="en" type="main">Pipeline test</title>
+    <docidentifier>TEST 1</docidentifier>
+    <edition>1</edition>
+  </bibdata>
+  <sections>
+    <clause id="c1">
+      <fmt-title depth="1">
+        <span class="fmt-caption-label"><semx element="autonum">1</semx></span>
+        <span class="fmt-caption-delim"><tab/></span>
+        <semx element="title">Introduction</semx>
+      </fmt-title>
+      <p>Hello, world.</p>
+    </clause>
+  </sections>
+</doc>
+"#
+    }
+
+    fn take(buffer: ArrolioBuffer) -> Vec<u8> {
+        assert!(!buffer.data.is_null() || buffer.len == 0);
+        let bytes = unsafe { std::slice::from_raw_parts(buffer.data, buffer.len) }.to_vec();
+        unsafe { arrolio_buffer_free(buffer) };
+        bytes
+    }
+
+    fn last_error() -> String {
+        unsafe { CStr::from_ptr(arrolio_last_error()) }
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn version_and_abi() {
+        let version = unsafe { CStr::from_ptr(arrolio_version()) }
+            .to_str()
+            .unwrap();
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(ARROLIO_FFI_ABI_VERSION, 1);
+        assert_eq!(last_error(), "");
+    }
+
+    #[test]
+    fn errors_set_last_error() {
+        let xml = CString::new(minimal_xml()).unwrap();
+        let missing = CString::new("/nonexistent/arrolio-flavor").unwrap();
+        let mut out = ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        let code = unsafe {
+            arrolio_layout_json(
+                xml.as_ptr(),
+                missing.as_ptr(),
+                ptr::null(),
+                &mut out as *mut _,
+            )
+        };
+        assert_eq!(code, ARROLIO_ERROR);
+        assert!(!last_error().is_empty());
+
+        let handle = unsafe { arrolio_pipeline_new(ptr::null(), ptr::null()) };
+        assert!(handle.is_null());
+        assert!(last_error().contains("flavor_dir"));
+        assert_eq!(last_error(), last_error());
+    }
+
+    #[test]
+    fn validate_json_roundtrip() {
+        let doc = CString::new(
+            r#"{"schema":"arrolio.content","schema_version":"0.1.0","meta":{},"body":[]}"#,
+        )
+        .unwrap();
+        let mut out = ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        assert_eq!(
+            unsafe { arrolio_validate_json(doc.as_ptr(), &mut out as *mut _) },
+            ARROLIO_OK
+        );
+        let text = String::from_utf8(take(out)).unwrap();
+        assert!(text.contains("\"kind\":\"content\""), "{text}");
+    }
+
+    #[test]
+    fn pipeline_handle_renders_artifacts() {
+        let flavor = CString::new(flavor_dir().to_str().unwrap()).unwrap();
+        let handle = unsafe { arrolio_pipeline_new(flavor.as_ptr(), ptr::null()) };
+        assert!(!handle.is_null(), "error: {}", last_error());
+
+        let xml = CString::new(minimal_xml()).unwrap();
+        let mut layout = ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        assert_eq!(
+            unsafe { arrolio_pipeline_layout_json(handle, xml.as_ptr(), &mut layout) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let layout = String::from_utf8(take(layout)).unwrap();
+        assert!(layout.contains("\"schema\": \"arrolio.psm\""), "{layout}");
+
+        let mut pdf = ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        assert_eq!(
+            unsafe { arrolio_pipeline_render_pdf(handle, xml.as_ptr(), &mut pdf) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let pdf = take(pdf);
+        assert!(pdf.starts_with(b"%PDF-"), "pdf header missing");
+
+        let mut svg = ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        assert_eq!(
+            unsafe { arrolio_pipeline_render_svg_pages(handle, xml.as_ptr(), &mut svg) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let svg = String::from_utf8(take(svg)).unwrap();
+        assert!(svg.starts_with('['), "{svg}");
+        assert!(svg.contains("<svg"), "{svg}");
+
+        unsafe { arrolio_pipeline_free(handle) };
+        unsafe { arrolio_pipeline_free(ptr::null_mut()) };
+        unsafe {
+            arrolio_buffer_free(ArrolioBuffer {
+                data: ptr::null_mut(),
+                len: 0,
+            })
+        };
+    }
+}

@@ -94,7 +94,7 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Check documentation
-        run: cargo doc --no-deps --all-features
+        run: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: "-D warnings"
 
@@ -195,14 +195,51 @@ jobs:
         run: .github/scripts/bootstrap-leptris.sh
 
       - name: Build documentation
-        run: cargo doc --no-deps --all-features
+        run: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: "-D warnings --cfg docsrs"
+
+  c-abi:
+    name: C/C++ ABI Smoke
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Bootstrap libleptris
+        run: .github/scripts/bootstrap-leptris.sh
+
+      - name: Build the cdylib
+        run: cargo build -p arrolio-ffi --release
+
+      - name: Compile and run the C consumer
+        run: |
+          cc crates/arrolio-ffi/examples/layout.c -I crates/arrolio-ffi/include \
+            -o /tmp/arrolio_layout_c -L target/release -larrolio
+          LD_LIBRARY_PATH="target/release:$LD_LIBRARY_PATH" /tmp/arrolio_layout_c \
+            crates/arrolio/tests/fixtures/flavors/sample \
+            crates/arrolio/tests/fixtures/sample.xml /tmp/arrolio-sample.pdf
+          head -c 5 /tmp/arrolio-sample.pdf | grep -q '%PDF-'
+
+      - name: Compile and run the C++ consumer
+        run: |
+          c++ -std=c++17 crates/arrolio-ffi/examples/layout.cpp -I crates/arrolio-ffi/include \
+            -o /tmp/arrolio_layout_cpp -L target/release -larrolio
+          LD_LIBRARY_PATH="target/release:$LD_LIBRARY_PATH" /tmp/arrolio_layout_cpp \
+            crates/arrolio/tests/fixtures/flavors/sample \
+            crates/arrolio/tests/fixtures/sample.xml
 
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [typos, security, lint, machete, publish-check, test, docs]
+    needs: [typos, security, lint, machete, publish-check, test, docs, c-abi]
     if: always() && !contains(needs.*.result, 'failure')
     steps:
       - name: Report success

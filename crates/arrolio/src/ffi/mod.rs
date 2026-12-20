@@ -1,0 +1,535 @@
+//! JSON-level foreign-function interface shared by the language bindings.
+//!
+//! Every binding (Ruby through magnus, WebAssembly through wasm-bindgen, the
+//! C ABI in the `arrolio-ffi` crate, and the pure-Python ctypes wrapper)
+//! calls the same three-argument surface:
+//!
+//! ```text
+//! entry_point(input, flavor_dir, options_json) -> artifact
+//! ```
+//!
+//! `options_json` is an optional JSON object:
+//!
+//! | key                 | type          | meaning                                          |
+//! |---------------------|---------------|--------------------------------------------------|
+//! | `input_path`        | string        | source document path used for image resolution   |
+//! | `extra_image_dirs`  | list of strings | additional image search directories            |
+//! | `logo_path`         | string        | explicit logo image path                         |
+//! | `strict`            | bool          | turn recoverable findings into errors            |
+//! | `max_passes`        | integer >= 1  | multi-pass resolver pass limit                   |
+//! | `metadata`          | object        | document metadata merged into the layout pass    |
+//! | `conformance`       | string        | PDF conformance claim for `render_pdf`           |
+//! | `flavor`            | object        | in-memory flavor (`layout_spec`, `adapter_rules`, `flow_rules`, `name`) used instead of reading `flavor_dir` from disk — required by the WebAssembly runtime |
+//!
+//! Unknown option keys are rejected so a misspelled option never silently
+//! falls back to a default.
+
+use serde_json::Value;
+
+use crate::config_driven_pipeline::ConfigDrivenPipeline;
+use crate::content_model::Metadata;
+use crate::error::{ModelError, Result};
+use crate::facade;
+use crate::render_pdf::PdfConformance;
+
+#[cfg(feature = "ruby")]
+pub mod ruby;
+
+#[cfg(feature = "wasm")]
+pub mod wasm;
+
+/// Engine crate version reported by every binding.
+pub fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// In-memory flavor configuration (YAML or JSON text per file).
+#[derive(Debug, Clone, Default)]
+pub struct FlavorSources {
+    /// Flavor name (used in labels and diagnostics).
+    pub name: String,
+    /// `layout_spec.yml` contents.
+    pub layout_spec: String,
+    /// `adapter_rules.yml` contents.
+    pub adapter_rules: String,
+    /// `flow_rules.yml` contents.
+    pub flow_rules: String,
+}
+
+/// Options decoded from the bindings' `options_json` argument.
+#[derive(Debug, Clone, Default)]
+pub struct CallOptions {
+    /// Source document path used for image resolution.
+    pub input_path: Option<String>,
+    /// Additional image search directories.
+    pub extra_image_dirs: Vec<String>,
+    /// Explicit logo image path.
+    pub logo_path: Option<String>,
+    /// Whether recoverable findings become errors.
+    pub strict: bool,
+    /// Multi-pass resolver pass limit.
+    pub max_passes: Option<u32>,
+    /// Document metadata merged into the layout pass.
+    pub metadata: Metadata,
+    /// PDF conformance profile claimed by `render_pdf`.
+    pub conformance: PdfConformance,
+    /// In-memory flavor sources; when set, `flavor_dir` is not read.
+    pub flavor: Option<FlavorSources>,
+}
+
+fn option_error(message: impl Into<String>) -> ModelError {
+    ModelError::Validation(message.into())
+}
+
+fn string_option(key: &str, value: &Value) -> Result<String> {
+    value
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| option_error(format!("option `{key}` must be a string")))
+}
+
+fn metadata_option(value: &Value) -> Result<Metadata> {
+    let object = match value {
+        Value::Null => return Ok(Metadata::new()),
+        Value::Object(object) => object,
+        Value::String(text) => {
+            let parsed: Value = serde_json::from_str(text)?;
+            return metadata_option(&parsed);
+        }
+        _ => {
+            return Err(option_error(
+                "option `metadata` must be an object or a JSON object string",
+            ))
+        }
+    };
+    Ok(object
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect())
+}
+
+fn flavor_option(value: &Value) -> Result<FlavorSources> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| option_error("option `flavor` must be an object"))?;
+    let text = |key: &str| -> Result<String> {
+        let entry = object
+            .get(key)
+            .ok_or_else(|| option_error(format!("option `flavor.{key}` is required")))?;
+        string_or_object_text(&format!("flavor.{key}"), entry)
+    };
+    let name = match object.get("name") {
+        Some(Value::String(name)) => name.clone(),
+        None | Some(Value::Null) => String::new(),
+        Some(_) => return Err(option_error("option `flavor.name` must be a string")),
+    };
+    Ok(FlavorSources {
+        name,
+        layout_spec: text("layout_spec")?,
+        adapter_rules: text("adapter_rules")?,
+        flow_rules: text("flow_rules")?,
+    })
+}
+
+fn string_or_object_text(key: &str, value: &Value) -> Result<String> {
+    match value {
+        Value::String(text) => Ok(text.clone()),
+        Value::Object(_) => Ok(serde_json::to_string(value)?),
+        _ => Err(option_error(format!(
+            "option `{key}` must be a string or an object"
+        ))),
+    }
+}
+
+fn conformance_option(value: &Value) -> Result<PdfConformance> {
+    let name = value
+        .as_str()
+        .ok_or_else(|| option_error("option `conformance` must be a string"))?
+        .to_ascii_lowercase()
+        .replace(['-', '_'], "");
+    match name.as_str() {
+        "none" | "" => Ok(PdfConformance::None),
+        "pdfa4" => Ok(PdfConformance::PdfA4),
+        "pdfa4f" => Ok(PdfConformance::PdfA4f),
+        "pdfa4e" => Ok(PdfConformance::PdfA4e),
+        "pdfua2" => Ok(PdfConformance::PdfUa2),
+        "wtpdf1r" | "wtpdfreuse" => Ok(PdfConformance::WtpdfReuse),
+        "wtpdf1a" | "wtpdfaccessibility" => Ok(PdfConformance::WtpdfAccessibility),
+        other => Err(option_error(format!(
+            "unknown conformance profile `{other}` (expected none, pdfa4, pdfa4f, \
+             pdfa4e, pdfua2, wtpdf1r or wtpdf1a)"
+        ))),
+    }
+}
+
+/// Decodes the bindings' `options_json` argument.
+///
+/// `None`, an empty string and `"null"` all mean "no options".
+///
+/// # Errors
+///
+/// Returns [`ModelError::Json`] for malformed JSON and
+/// [`ModelError::Validation`] for a non-object value, an unknown key or an
+/// option with the wrong type.
+pub fn parse_options(options_json: Option<&str>) -> Result<CallOptions> {
+    let mut options = CallOptions::default();
+    let text = match options_json.map(str::trim) {
+        None | Some("") | Some("null") => return Ok(options),
+        Some(text) => text,
+    };
+    let value: Value = serde_json::from_str(text)?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| option_error("options must be a JSON object"))?;
+    for (key, value) in object {
+        match key.as_str() {
+            "input_path" => options.input_path = Some(string_option(key, value)?),
+            "extra_image_dirs" => {
+                let items = value
+                    .as_array()
+                    .ok_or_else(|| option_error("option `extra_image_dirs` must be an array"))?;
+                options.extra_image_dirs = items
+                    .iter()
+                    .map(|item| {
+                        item.as_str().map(str::to_string).ok_or_else(|| {
+                            option_error("option `extra_image_dirs` entries must be strings")
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+            }
+            "logo_path" => options.logo_path = Some(string_option(key, value)?),
+            "strict" => {
+                options.strict = value
+                    .as_bool()
+                    .ok_or_else(|| option_error("option `strict` must be a boolean"))?;
+            }
+            "max_passes" => {
+                let passes = value
+                    .as_u64()
+                    .filter(|passes| *passes >= 1 && *passes <= u64::from(u32::MAX))
+                    .ok_or_else(|| {
+                        option_error("option `max_passes` must be a positive integer")
+                    })?;
+                options.max_passes = Some(passes as u32);
+            }
+            "metadata" => options.metadata = metadata_option(value)?,
+            "conformance" => options.conformance = conformance_option(value)?,
+            "flavor" => options.flavor = Some(flavor_option(value)?),
+            other => {
+                return Err(option_error(format!("unknown option `{other}`")));
+            }
+        }
+    }
+    Ok(options)
+}
+
+impl CallOptions {
+    /// Builds the flavor pipeline configured by these options.
+    ///
+    /// Uses the in-memory `flavor` sources when present, otherwise loads
+    /// `flavor_dir` from disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns the flavor loading errors of [`ConfigDrivenPipeline::new`]
+    /// or [`ConfigDrivenPipeline::from_sources`].
+    pub fn pipeline(&self, flavor_dir: &str) -> Result<ConfigDrivenPipeline> {
+        let mut pipeline = match &self.flavor {
+            Some(flavor) => ConfigDrivenPipeline::from_sources(
+                flavor.name.clone(),
+                &flavor.layout_spec,
+                &flavor.adapter_rules,
+                &flavor.flow_rules,
+            )?,
+            None => ConfigDrivenPipeline::new(flavor_dir)?,
+        };
+        if let Some(input_path) = &self.input_path {
+            pipeline = pipeline.with_input_path(input_path.clone());
+        }
+        if !self.extra_image_dirs.is_empty() {
+            pipeline = pipeline.with_extra_image_dirs(self.extra_image_dirs.clone());
+        }
+        if let Some(logo_path) = &self.logo_path {
+            pipeline = pipeline.with_logo_path(logo_path.clone());
+        }
+        if self.strict {
+            pipeline = pipeline.with_strict(true);
+        }
+        if let Some(max_passes) = self.max_passes {
+            pipeline = pipeline.with_max_passes(max_passes);
+        }
+        Ok(pipeline)
+    }
+}
+
+/// A flavor pipeline plus decoded call options, reusable across calls.
+///
+/// Bindings with a handle-based API (the C ABI's `ArrolioPipeline`) load the
+/// flavor once and run many documents through the same session.
+pub struct Session {
+    pipeline: ConfigDrivenPipeline,
+    options: CallOptions,
+}
+
+impl Session {
+    /// Loads the flavor directory and decodes the call options.
+    ///
+    /// # Errors
+    ///
+    /// Returns option-decoding errors and the flavor loading errors of
+    /// [`ConfigDrivenPipeline::new`].
+    pub fn new(flavor_dir: &str, options_json: Option<&str>) -> Result<Self> {
+        let options = parse_options(options_json)?;
+        let pipeline = options.pipeline(flavor_dir)?;
+        Ok(Self { pipeline, options })
+    }
+
+    /// The decoded call options.
+    pub fn options(&self) -> &CallOptions {
+        &self.options
+    }
+
+    /// The loaded flavor pipeline.
+    pub fn pipeline(&self) -> &ConfigDrivenPipeline {
+        &self.pipeline
+    }
+
+    /// Runs the layout passes and lowering.
+    pub fn layout(&self, xml: &str) -> Result<facade::PipelineOutput> {
+        facade::layout_flavor(xml, &self.pipeline, &self.options.metadata)
+    }
+
+    /// Canonical `layout.json` (PSM) artifact.
+    pub fn layout_json(&self, xml: &str) -> Result<String> {
+        self.layout(xml)?.layout_json()
+    }
+
+    /// Canonical PPS artifact.
+    pub fn pps_json(&self, xml: &str) -> Result<String> {
+        self.layout(xml)?.pps_json()
+    }
+
+    /// Canonical `diagnostics.json` artifact.
+    pub fn diagnostics_json(&self, xml: &str) -> Result<String> {
+        self.layout(xml)?.diagnostics_json()
+    }
+
+    /// Canonical `content.json` artifact.
+    pub fn content_json(&self, xml: &str) -> Result<String> {
+        let content = facade::content_from_xml(xml, &self.pipeline)?;
+        facade::content_json(&content)
+    }
+
+    /// Multi-page PDF bytes claiming the configured conformance profile.
+    pub fn render_pdf(&self, xml: &str) -> Result<Vec<u8>> {
+        Ok(facade::render_pdf_report(
+            xml,
+            &self.pipeline,
+            &self.options.metadata,
+            self.options.conformance,
+        )?
+        .bytes)
+    }
+
+    /// SVG preview documents, one per PPS page.
+    pub fn render_svg_pages(&self, xml: &str) -> Result<Vec<String>> {
+        Ok(facade::render_svg_pages(&self.layout(xml)?))
+    }
+
+    /// Fixed-layout HTML5 document.
+    pub fn render_html(&self, xml: &str) -> Result<String> {
+        Ok(facade::render_fixed_layout_html(&self.layout(xml)?))
+    }
+
+    /// Fixed-layout (pre-paginated) EPUB 3 bytes.
+    pub fn render_epub(&self, xml: &str) -> Result<Vec<u8>> {
+        facade::render_fixed_layout_epub(&self.layout(xml)?)
+    }
+}
+
+/// Runs the flavor pipeline and returns the canonical `layout.json` (PSM)
+/// artifact.
+pub fn layout_json(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<String> {
+    Session::new(flavor_dir, options_json)?.layout_json(xml)
+}
+
+/// Runs the flavor pipeline and returns the canonical PPS artifact.
+pub fn pps_json(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<String> {
+    Session::new(flavor_dir, options_json)?.pps_json(xml)
+}
+
+/// Runs the flavor pipeline and returns the canonical `diagnostics.json`
+/// artifact.
+pub fn diagnostics_json(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<String> {
+    Session::new(flavor_dir, options_json)?.diagnostics_json(xml)
+}
+
+/// Converts flavor XML into the `Content` model and returns the canonical
+/// `content.json` artifact.
+pub fn content_json(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<String> {
+    Session::new(flavor_dir, options_json)?.content_json(xml)
+}
+
+/// Renders flavor XML to multi-page PDF bytes, claiming the conformance
+/// profile from `options` (none by default).
+pub fn render_pdf(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<Vec<u8>> {
+    Session::new(flavor_dir, options_json)?.render_pdf(xml)
+}
+
+/// Renders the PPS pages of the flavor pipeline as SVG preview documents,
+/// one per page in page order.
+pub fn render_svg_pages(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<&str>,
+) -> Result<Vec<String>> {
+    Session::new(flavor_dir, options_json)?.render_svg_pages(xml)
+}
+
+/// Renders the flavor pipeline as a fixed-layout HTML5 document.
+pub fn render_html(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<String> {
+    Session::new(flavor_dir, options_json)?.render_html(xml)
+}
+
+/// Packages the flavor pipeline as a fixed-layout (pre-paginated) EPUB 3.
+pub fn render_epub(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<Vec<u8>> {
+    Session::new(flavor_dir, options_json)?.render_epub(xml)
+}
+
+/// Validates a JSON model document envelope and body.
+///
+/// Returns a JSON object `{ "schema", "schema_version", "kind" }` where
+/// `kind` is the documented model kind (`content`, `layoutspec`, `psm`,
+/// `pps`, `diagnostics`).
+pub fn validate_json(text: &str) -> Result<String> {
+    let document = facade::validate_json(text)?;
+    let kind = match document.model() {
+        facade::ModelDocument::Content(_) => "content",
+        facade::ModelDocument::LayoutSpec(_) => "layoutspec",
+        facade::ModelDocument::Psm(_) => "psm",
+        facade::ModelDocument::Pps(_) => "pps",
+        facade::ModelDocument::Diagnostics(_) => "diagnostics",
+    };
+    let summary = serde_json::json!({
+        "schema": document.schema(),
+        "schema_version": document.schema_version(),
+        "kind": kind,
+    });
+    Ok(format!("{summary}\n"))
+}
+
+/// Returns the keyword of the leading model-language dialect (`psm`, `pps`
+/// or `layoutspec`).
+pub fn detect_dialect(input: &str) -> Result<String> {
+    Ok(facade::detect_dialect(input)?.keyword().to_string())
+}
+
+/// Parses a model-language document and prints its canonical projection.
+pub fn format_model_language(input: &str) -> Result<String> {
+    facade::format_model_language(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_options_defaults_and_values() {
+        assert!(parse_options(None).unwrap().input_path.is_none());
+        let options = parse_options(Some("")).unwrap();
+        assert!(!options.strict);
+
+        let options = parse_options(Some(
+            r#"{
+                "input_path": "/tmp/doc.xml",
+                "extra_image_dirs": ["/tmp/images", "/srv/img"],
+                "logo_path": "/tmp/logo.png",
+                "strict": true,
+                "max_passes": 7,
+                "metadata": {"title": "Sample", "lang": "en"},
+                "conformance": "pdfa-4f"
+            }"#,
+        ))
+        .unwrap();
+        assert_eq!(options.input_path.as_deref(), Some("/tmp/doc.xml"));
+        assert_eq!(
+            options.extra_image_dirs,
+            vec!["/tmp/images".to_string(), "/srv/img".to_string()]
+        );
+        assert_eq!(options.logo_path.as_deref(), Some("/tmp/logo.png"));
+        assert!(options.strict);
+        assert_eq!(options.max_passes, Some(7));
+        assert_eq!(
+            options.metadata.get("title"),
+            Some(&Value::String("Sample".to_string()))
+        );
+        assert!(matches!(options.conformance, PdfConformance::PdfA4f));
+    }
+
+    #[test]
+    fn parse_options_rejects_bad_input() {
+        assert!(parse_options(Some("not json")).is_err());
+        assert!(parse_options(Some("[]")).is_err());
+        assert!(parse_options(Some(r#"{"unknown": 1}"#)).is_err());
+        assert!(parse_options(Some(r#"{"strict": "yes"}"#)).is_err());
+        assert!(parse_options(Some(r#"{"max_passes": 0}"#)).is_err());
+        assert!(parse_options(Some(r#"{"conformance": "pdfx"}"#)).is_err());
+        assert!(parse_options(Some(r#"{"metadata": [1, 2]}"#)).is_err());
+    }
+
+    #[test]
+    fn metadata_accepts_json_strings() {
+        let options = parse_options(Some(r#"{"metadata": "{\"lang\": \"en\"}"}"#)).unwrap();
+        assert_eq!(
+            options.metadata.get("lang"),
+            Some(&Value::String("en".to_string()))
+        );
+    }
+
+    #[test]
+    fn version_is_non_empty() {
+        assert!(!version().is_empty());
+    }
+
+    #[test]
+    fn validate_json_reports_schema_and_kind() {
+        let content = r#"{
+            "schema": "arrolio.content",
+            "schema_version": "0.1.0",
+            "meta": {"id": "doc-1"},
+            "body": []
+        }"#;
+        let summary = validate_json(content).unwrap();
+        let value: Value = serde_json::from_str(&summary).unwrap();
+        assert_eq!(value["schema"], "arrolio.content");
+        assert_eq!(value["kind"], "content");
+    }
+
+    #[test]
+    fn session_uses_in_memory_flavor_sources() {
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let flavor_dir = fixtures.join("flavors/sample");
+        let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap();
+        let options = serde_json::json!({
+            "flavor": {
+                "name": "sample",
+                "layout_spec": read(flavor_dir.join("layout_spec.yml")),
+                "adapter_rules": read(flavor_dir.join("adapter_rules.yml")),
+                "flow_rules": read(flavor_dir.join("flow_rules.yml")),
+            }
+        });
+        let session = Session::new("", Some(&options.to_string())).unwrap();
+        let xml = read(fixtures.join("sample.xml"));
+        let layout = session.layout_json(&xml).unwrap();
+        assert!(layout.contains("\"schema\": \"arrolio.psm\""));
+        let pdf = session.render_pdf(&xml).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+    }
+
+    #[test]
+    fn detect_dialect_returns_keyword() {
+        assert_eq!(detect_dialect("psm\n").unwrap(), "psm");
+        assert_eq!(detect_dialect("  # note\npps\n").unwrap(), "pps");
+        assert!(detect_dialect("nope").is_err());
+    }
+}
