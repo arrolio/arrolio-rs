@@ -633,6 +633,7 @@ impl BuildContext<'_> {
             direction: None,
             vertical_orientation: None,
             tate_chu_yoko: false,
+            font_kerning: definition.font_kerning,
         }
     }
 
@@ -1237,6 +1238,7 @@ fn paragraph_run_with_definition(text: &str, definition: &Definition) -> Paragra
         direction: None,
         vertical_orientation: None,
         tate_chu_yoko: false,
+        font_kerning: definition.font_kerning,
     }
 }
 

@@ -43,6 +43,11 @@ pub struct FontSpec<'a> {
     /// Optional raw `GSUB` table bytes (e.g. vertical `vert`/`vrt2`
     /// single substitutions).
     pub gsub: Option<&'a [u8]>,
+    /// Optional raw `GPOS` table bytes (e.g. a `kern` feature with PairPos
+    /// lookups).
+    pub gpos: Option<&'a [u8]>,
+    /// Optional raw legacy `kern` table bytes (Format 0 pairs).
+    pub kern: Option<&'a [u8]>,
     /// Extra Unicode-to-glyph mappings merged into the `cmap` format 4
     /// subtable (BMP code points only), e.g. a CJK ideograph mapped to a
     /// glyph id added with `extra_glyphs`. Empty by default, leaving the
@@ -64,6 +69,8 @@ impl<'a> Default for FontSpec<'a> {
             vertical: None,
             variations: None,
             gsub: None,
+            gpos: None,
+            kern: None,
             extra_cmap: &[],
         }
     }
@@ -511,6 +518,12 @@ pub fn build_font(spec: &FontSpec<'_>) -> Vec<u8> {
     ];
     if let Some(gsub) = spec.gsub {
         tables.push((*b"GSUB", gsub.to_vec()));
+    }
+    if let Some(gpos) = spec.gpos {
+        tables.push((*b"GPOS", gpos.to_vec()));
+    }
+    if let Some(kern) = spec.kern {
+        tables.push((*b"kern", kern.to_vec()));
     }
     if let Some(vertical) = &spec.vertical {
         tables.push((*b"vhea", vhea_table(vertical)));

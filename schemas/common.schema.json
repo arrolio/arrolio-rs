@@ -311,6 +311,10 @@
         "text_autospace": {
           "type": "boolean"
         },
+        "font_kerning": {
+          "type": "boolean",
+          "description": "Horizontal pair kerning: apply the font's OpenType kern feature (GPOS PairPos or legacy kern table) to adjacent character pairs (CSS font-kerning: normal | auto -> true, none -> false)."
+        },
         "indent": {
           "oneOf": [
             {

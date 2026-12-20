@@ -4,6 +4,19 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (OpenType pair kerning, design #15)
+
+- `gpos::Kerning`: GPOS `kern` feature parser (ScriptList/FeatureList/
+  LookupList, PairPos Format 1 and 2, ExtensionPos, ValueRecord field
+  skipping, chained lookups) plus legacy `kern` Format 0 fallback.
+- `fontmetrics`: `TrueTypeMetrics::kerning`/`kern_pair`, `AfmMetrics`
+  `KPX` pair kerning, `Metrics::kern_pair`, `GlyphMeasurer::kern`.
+- `font_kerning` style plumbing (YAML `font_kerning`/`font-kerning`,
+  CSS/FO) through `common::Style`, `Definition`, `TextStyle`,
+  `ParagraphRun`; pair kerning in horizontal/Knuth–Plass/vertical
+  measurement and PSM advances (including justified lines).
+- 10 tests in `tests/kerning.rs`; full suite at 808 passed, 1 ignored.
+
 ### Added — 2026-12-20 (SVG vertical/rotated text rendering, design #17/#24)
 
 - `render_svg`: non-horizontal glyph runs (`ttb` upright, `Rotated`)

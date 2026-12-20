@@ -502,6 +502,11 @@ pub struct Style {
     /// letter/digit; absent/false leaves metrics unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_autospace: Option<bool>,
+    /// Horizontal pair kerning (CSS `font-kerning: normal | auto` →
+    /// `Some(true)`, `none` → `Some(false)`). Absent leaves metrics
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_kerning: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indent: Option<Indent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

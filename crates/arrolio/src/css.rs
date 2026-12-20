@@ -2009,6 +2009,11 @@ fn parse_style_property(
                 single("text_autospace", SlotValue::Bool(enabled))
             }
         }
+        "font-kerning" => match trimmed.to_ascii_lowercase().as_str() {
+            "normal" | "auto" => single("font_kerning", SlotValue::Bool(true)),
+            "none" => single("font_kerning", SlotValue::Bool(false)),
+            _ => Err(PropertyProblem::Invalid),
+        },
         "text-emphasis" | "text-emphasis-style" => {
             if trimmed.is_empty() {
                 Err(PropertyProblem::Invalid)
@@ -3018,9 +3023,10 @@ impl Compiler {
 // Finalization: cascade, styles, page masters, generated content
 // ---------------------------------------------------------------------------
 
-const INHERITABLE_SLOTS: [&str; 12] = [
+const INHERITABLE_SLOTS: [&str; 13] = [
     "font",
     "font_fallbacks",
+    "font_kerning",
     "size",
     "color",
     "align",
@@ -3270,6 +3276,11 @@ fn finalize_style(map: &BTreeMap<String, SlotValue>) -> Style {
             "text_autospace" => {
                 if let SlotValue::Bool(flag) = value {
                     style.text_autospace = Some(*flag);
+                }
+            }
+            "font_kerning" => {
+                if let SlotValue::Bool(flag) = value {
+                    style.font_kerning = Some(*flag);
                 }
             }
             "indent" => {

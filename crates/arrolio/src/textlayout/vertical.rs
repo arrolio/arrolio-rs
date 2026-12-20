@@ -303,6 +303,30 @@ impl InlineMeasure for VerticalMeasure {
         self.text_autospace
     }
 
+    /// Along a vertical column, only rotated runs kern: their inline
+    /// advance is the horizontal advance width, so horizontal pair
+    /// kerning applies. Upright glyphs and tate-chu-yoko groups do not
+    /// kern.
+    fn pair_kerning(
+        &self,
+        measurer: &GlyphMeasurer,
+        run: &ParagraphRun,
+        left: char,
+        right: char,
+    ) -> f64 {
+        if !run.font_kerning || run.tate_chu_yoko {
+            return 0.0;
+        }
+        let orientation = run
+            .vertical_orientation
+            .unwrap_or_else(|| orientation_for_character(left, TextOrientation::Mixed));
+        if orientation == Orientation::Rotated {
+            measurer.kern(left, right, run.font_size * run.font_size_scale)
+        } else {
+            0.0
+        }
+    }
+
     fn text_width(&self, measurer: &GlyphMeasurer, run: &ParagraphRun, text: &str) -> f64 {
         let chars: Vec<char> = text.chars().collect();
         if chars.is_empty() {

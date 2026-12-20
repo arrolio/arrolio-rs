@@ -72,6 +72,7 @@ fn base_style() -> TextStyle {
         text_orientation: Default::default(),
         combine_upright: None,
         text_autospace: false,
+        font_kerning: false,
     }
 }
 

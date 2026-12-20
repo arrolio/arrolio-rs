@@ -96,6 +96,7 @@ struct Signature {
     href: Option<String>,
     vertical_orientation: Option<Orientation>,
     tate_chu_yoko: bool,
+    font_kerning: bool,
 }
 
 impl Signature {
@@ -117,6 +118,7 @@ impl Signature {
             href: run.href.clone(),
             vertical_orientation: run.vertical_orientation,
             tate_chu_yoko: run.tate_chu_yoko,
+            font_kerning: run.font_kerning,
         }
     }
 
@@ -140,6 +142,7 @@ impl Signature {
             direction: None,
             vertical_orientation: self.vertical_orientation,
             tate_chu_yoko: self.tate_chu_yoko,
+            font_kerning: self.font_kerning,
         }
     }
 }
@@ -392,12 +395,18 @@ fn build_word_items(
                 breakable,
             });
         } else if piece.text.contains('-') {
+            let local_end = piece
+                .offset
+                .saturating_sub(base_offset)
+                .saturating_add(piece.text.chars().count());
+            let next_after = text_chars.get(local_end).copied().or(next_after_text);
             build_hyphenated_word(
                 run,
                 run_index,
                 run_measurer,
                 &piece.text,
                 piece.offset,
+                next_after,
                 measure,
                 items,
             );
@@ -532,36 +541,41 @@ fn build_hyphenated_word(
     run_measurer: &GlyphMeasurer,
     word: &str,
     offset: usize,
+    next_after_word: Option<char>,
     measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
+    let chars: Vec<char> = word.chars().collect();
     let mut part_offset = offset;
     let mut chunk = String::new();
     let mut chunk_start = offset;
-    for character in word.chars() {
+    for (index, &character) in chars.iter().enumerate() {
+        let next_char = chars.get(index + 1).copied().or(next_after_word);
         if character == '-' {
             if !chunk.is_empty() {
                 let char_length = chunk.chars().count();
-                let width = measure_text(run_measurer, run, &chunk, measure);
+                let (width, trailing_adjustment, line_end_compression) =
+                    box_metrics(measure, run_measurer, run, &chunk, Some('-'));
                 items.push(Item::Box {
                     width,
                     run_index,
                     char_offset: chunk_start,
                     char_length,
-                    trailing_adjustment: 0.0,
-                    line_end_compression: 0.0,
+                    trailing_adjustment,
+                    line_end_compression,
                 });
                 part_offset += char_length;
                 chunk.clear();
             }
-            let hyphen_width = measure_text(run_measurer, run, "-", measure);
+            let (width, trailing_adjustment, line_end_compression) =
+                box_metrics(measure, run_measurer, run, "-", next_char);
             items.push(Item::Box {
-                width: hyphen_width,
+                width,
                 run_index,
                 char_offset: part_offset,
                 char_length: 1,
-                trailing_adjustment: 0.0,
-                line_end_compression: 0.0,
+                trailing_adjustment,
+                line_end_compression,
             });
             items.push(Item::Penalty {
                 width: 0.0,
@@ -579,14 +593,15 @@ fn build_hyphenated_word(
     }
     if !chunk.is_empty() {
         let char_length = chunk.chars().count();
-        let width = measure_text(run_measurer, run, &chunk, measure);
+        let (width, trailing_adjustment, line_end_compression) =
+            box_metrics(measure, run_measurer, run, &chunk, next_after_word);
         items.push(Item::Box {
             width,
             run_index,
             char_offset: chunk_start,
             char_length,
-            trailing_adjustment: 0.0,
-            line_end_compression: 0.0,
+            trailing_adjustment,
+            line_end_compression,
         });
     }
 }

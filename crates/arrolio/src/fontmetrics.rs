@@ -9,6 +9,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::error::{ModelError, Result};
 use crate::font_tables;
+use crate::gpos::Kerning;
 use crate::gsub::VerticalSubstitutions;
 
 const UNITS_PER_EM: f64 = 1000.0;
@@ -55,6 +56,7 @@ pub struct AfmMetrics {
     pub descender: f64,
     pub cap_height: f64,
     widths: HashMap<u32, f64>,
+    kern_pairs: HashMap<(u32, u32), f64>,
 }
 
 impl AfmMetrics {
@@ -63,6 +65,8 @@ impl AfmMetrics {
         let mut descender = -200.0;
         let mut cap_height = 700.0;
         let mut widths = HashMap::new();
+        let mut glyph_names: HashMap<String, u32> = HashMap::new();
+        let mut kern_records: Vec<(String, String, f64)> = Vec::new();
         for line in source.lines() {
             if let Some(value) = line.strip_prefix("Ascender ") {
                 ascender = value.trim().parse().unwrap_or(ascender);
@@ -73,7 +77,27 @@ impl AfmMetrics {
             } else if line.starts_with("C ") {
                 if let Some((code, width)) = parse_char_metric(line) {
                     widths.insert(code, width);
+                    if let Some(name) = parse_char_name(line) {
+                        glyph_names.insert(name.to_string(), code);
+                    }
                 }
+            } else if let Some(rest) = line.strip_prefix("KPX ") {
+                let mut fields = rest.split_whitespace();
+                if let (Some(left), Some(right), Some(value)) =
+                    (fields.next(), fields.next(), fields.next())
+                {
+                    if let Ok(value) = value.parse::<f64>() {
+                        kern_records.push((left.to_string(), right.to_string(), value));
+                    }
+                }
+            }
+        }
+        let mut kern_pairs = HashMap::new();
+        for (left, right, value) in kern_records {
+            if let (Some(&left_code), Some(&right_code)) =
+                (glyph_names.get(&left), glyph_names.get(&right))
+            {
+                kern_pairs.insert((left_code, right_code), value);
             }
         }
         Self {
@@ -82,6 +106,7 @@ impl AfmMetrics {
             descender,
             cap_height,
             widths,
+            kern_pairs,
         }
     }
 
@@ -91,6 +116,15 @@ impl AfmMetrics {
 
     pub fn advance_width(&self, character: char) -> f64 {
         self.widths.get(&(character as u32)).copied().unwrap_or(0.0)
+    }
+
+    /// Kerning adjustment of the pair `(left, right)` in AFM font units
+    /// from the font's `KPX` records (0 when the pair is absent).
+    pub fn kern_pair(&self, left: char, right: char) -> f64 {
+        self.kern_pairs
+            .get(&(left as u32, right as u32))
+            .copied()
+            .unwrap_or(0.0)
     }
 
     /// Whether the AFM font covers `character`.
@@ -166,6 +200,16 @@ fn parse_char_metric(line: &str) -> Option<(u32, f64)> {
     }
 }
 
+fn parse_char_name(line: &str) -> Option<&str> {
+    for field in line.split(';') {
+        let field = field.trim();
+        if let Some(value) = field.strip_prefix("N ") {
+            return Some(value.trim());
+        }
+    }
+    None
+}
+
 fn standard_fonts() -> &'static HashMap<&'static str, AfmMetrics> {
     static FONTS: OnceLock<HashMap<&'static str, AfmMetrics>> = OnceLock::new();
     FONTS.get_or_init(|| {
@@ -195,6 +239,7 @@ pub struct TrueTypeMetrics {
     vertical_ascender: Option<i16>,
     vertical_descender: Option<i16>,
     vertical_substitutions: VerticalSubstitutions,
+    kerning: Kerning,
 }
 
 impl TrueTypeMetrics {
@@ -226,6 +271,15 @@ impl TrueTypeMetrics {
         let vertical_substitutions = font_tables::table(&face, b"GSUB")
             .map(VerticalSubstitutions::from_gsub_table)
             .unwrap_or_default();
+        let mut kerning = font_tables::table(&face, b"GPOS")
+            .map(Kerning::from_gpos_table)
+            .unwrap_or_default();
+        if kerning.is_empty() {
+            if let Some(kern) = font_tables::table(&face, b"kern") {
+                kerning = Kerning::from_kern_table(kern);
+            }
+        }
+        kerning.set_cmap(cmap.clone());
         Ok(Self {
             font_name: font_name.to_string(),
             units_per_em,
@@ -238,6 +292,7 @@ impl TrueTypeMetrics {
             vertical_ascender: vhea.map(|table| table.ascender),
             vertical_descender: vhea.map(|table| table.descender),
             vertical_substitutions,
+            kerning,
         })
     }
 
@@ -263,6 +318,35 @@ impl TrueTypeMetrics {
     /// Whether the font's Unicode `cmap` maps `character` to a glyph.
     pub fn has_glyph(&self, character: char) -> bool {
         self.cmap.contains_key(&(character as u32))
+    }
+
+    /// The font's parsed pair kerning (`GPOS` `kern` feature, legacy
+    /// `kern` table fallback).
+    pub fn kerning(&self) -> &Kerning {
+        &self.kerning
+    }
+
+    /// Kerning adjustment in font units for the glyphs that `left` and
+    /// `right` map to (0 when either character is unmapped or the pair is
+    /// unkerned).
+    pub fn kern_pair_units(&self, left: char, right: char) -> i32 {
+        let Some(left_gid) = self.cmap.get(&(left as u32)).copied() else {
+            return 0;
+        };
+        let Some(right_gid) = self.cmap.get(&(right as u32)).copied() else {
+            return 0;
+        };
+        self.kerning.adjustment(left_gid, right_gid)
+    }
+
+    /// Kerning adjustment of the pair `(left, right)` scaled by
+    /// `font_size` (0 when the pair is unkerned or a character is absent).
+    pub fn kern_pair(&self, left: char, right: char, font_size: f64) -> f64 {
+        let units = self.kern_pair_units(left, right);
+        if units == 0 {
+            return 0.0;
+        }
+        f64::from(units) * font_size / self.units_per_em()
     }
 
     pub fn width_of_string(&self, text: &str, font_size: f64) -> f64 {
@@ -397,6 +481,18 @@ impl Metrics {
         match self {
             Metrics::Afm(metrics) => metrics.has_glyph(character),
             Metrics::TrueType(metrics) => metrics.has_glyph(character),
+        }
+    }
+
+    /// Pair kerning adjustment for `(left, right)` scaled by `font_size`
+    /// (AFM `KPX` records for standard-14 fonts, `GPOS` / legacy `kern`
+    /// for TrueType fonts; 0 when unkerned).
+    pub fn kern_pair(&self, left: char, right: char, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(metrics) => {
+                metrics.kern_pair(left, right) * font_size / metrics.units_per_em()
+            }
+            Metrics::TrueType(metrics) => metrics.kern_pair(left, right, font_size),
         }
     }
 
@@ -735,6 +831,35 @@ impl GlyphMeasurer {
             Some(metrics) => metrics.advance_width(character) * font_size / metrics.units_per_em(),
             None => font_size * 0.5,
         }
+    }
+
+    /// Pair kerning adjustment for `(left, right)` scaled by `font_size`.
+    /// With a fallback chain, kerning applies only when both characters
+    /// resolve to the same font; unknown fonts and unkerned pairs return
+    /// 0.
+    pub fn kern(&self, left: char, right: char, font_size: f64) -> f64 {
+        if self.fallbacks.is_empty() {
+            return self
+                .metrics
+                .as_ref()
+                .map(|metrics| metrics.kern_pair(left, right, font_size))
+                .unwrap_or(0.0);
+        }
+        let left_font = self.resolve_font_for_char(left);
+        if left_font != self.resolve_font_for_char(right) {
+            return 0.0;
+        }
+        let metrics = if left_font == self.font_name {
+            self.metrics.as_ref()
+        } else {
+            self.fallbacks
+                .iter()
+                .find(|fallback| fallback.font_name == left_font)
+                .and_then(|fallback| fallback.metrics.as_ref())
+        };
+        metrics
+            .map(|metrics| metrics.kern_pair(left, right, font_size))
+            .unwrap_or(0.0)
     }
 
     pub fn width_of_string(&self, text: &str, font_size: f64) -> f64 {

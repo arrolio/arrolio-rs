@@ -1680,6 +1680,7 @@ pub(crate) fn to_psm_block(
                     0.0,
                     next_char,
                     style.text_autospace,
+                    style.font_kerning || run.font_kerning,
                     line_end,
                 )
                 .iter()
@@ -1720,6 +1721,7 @@ pub(crate) fn to_psm_block(
                 inter_character_stretch,
                 next_char,
                 style.text_autospace,
+                style.font_kerning || run.font_kerning,
                 line_end,
             );
             let chars: Vec<char> = text.chars().collect();
@@ -1967,6 +1969,7 @@ fn to_psm_vertical_block(
                     0.0,
                     next_char,
                     style.text_autospace,
+                    style.font_kerning || run.font_kerning,
                     line_end,
                 )
                 .iter()
@@ -2001,6 +2004,7 @@ fn to_psm_vertical_block(
                 inter_character_stretch,
                 next_char,
                 style.text_autospace,
+                style.font_kerning || run.font_kerning,
                 line_end,
             );
             let decorations = paragraph_run_decorations(run);
@@ -2161,6 +2165,9 @@ fn following_run_chars(placed_runs: &[crate::textlayout::PlacedRun]) -> Vec<Opti
 /// closing/full-stop mark before another full-width punctuation mark),
 /// Han–Latin automatic spacing when `text_autospace` is set, and
 /// line-end punctuation compression for the final character of a column.
+/// Rotated runs also apply horizontal pair kerning when `font_kerning`
+/// is set (their inline advance is the horizontal advance width);
+/// upright glyphs and tate-chu-yoko groups do not kern.
 /// Character/word spacing, word-space justification stretch (added to
 /// every ASCII space glyph) and inter-character justification stretch
 /// (added to every glyph except the final glyph of the line when
@@ -2177,6 +2184,7 @@ fn formatted_vertical_advances(
     inter_character_stretch: f64,
     next_char: Option<char>,
     text_autospace: bool,
+    font_kerning: bool,
     line_end: bool,
 ) -> Vec<f64> {
     let chars: Vec<char> = text.chars().collect();
@@ -2204,6 +2212,9 @@ fn formatted_vertical_advances(
                 }
                 if text_autospace && cjk::autospace_between(*character, next) {
                     advance += cjk::AUTOSPACE_EM * size;
+                }
+                if font_kerning && orientation == Orientation::Rotated && !tate_chu_yoko {
+                    advance += measurer.kern(*character, next, size);
                 }
             }
             if line_end && index + 1 == chars.len() && cjk::is_line_end_compressible(*character) {
@@ -2235,7 +2246,9 @@ fn formatted_vertical_advances(
 /// punctuation compression, Han–Latin automatic spacing when
 /// `text_autospace` is set (including across the boundary to `next_char`,
 /// the first character of the following run), and line-end punctuation
-/// compression when `line_end` is true.
+/// compression when `line_end` is true. When `font_kerning` is set the
+/// pair kerning adjustment of `(character, following)` is added to the
+/// earlier glyph's advance (including across the boundary to `next_char`).
 #[allow(clippy::too_many_arguments)]
 fn formatted_advances(
     run: &ParagraphRun,
@@ -2246,6 +2259,7 @@ fn formatted_advances(
     inter_character_stretch: f64,
     next_char: Option<char>,
     text_autospace: bool,
+    font_kerning: bool,
     line_end: bool,
 ) -> Vec<f64> {
     let chars: Vec<char> = text.chars().collect();
@@ -2265,6 +2279,9 @@ fn formatted_advances(
                 }
                 if text_autospace && cjk::autospace_between(*character, next) {
                     advance += cjk::AUTOSPACE_EM * size;
+                }
+                if font_kerning {
+                    advance += measurer.kern(*character, next, size);
                 }
             }
             if line_end && index + 1 == chars.len() && cjk::is_line_end_compressible(*character) {
@@ -2435,6 +2452,7 @@ fn style_from_text_style(style: &TextStyle) -> Style {
             .then_some(style.text_orientation),
         text_combine_upright: style.combine_upright,
         text_autospace: style.text_autospace.then_some(true),
+        font_kerning: style.font_kerning.then_some(true),
         ..Style::default()
     }
 }
