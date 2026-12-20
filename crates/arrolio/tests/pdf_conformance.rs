@@ -79,6 +79,9 @@ fn text_op(text: &str) -> Op {
             size: Some(12.0),
             style: Some(Style::default()),
             decorations: None,
+            id: None,
+            anchors: None,
+            variation_selectors: None,
         },
     }
 }

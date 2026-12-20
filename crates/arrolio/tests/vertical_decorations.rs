@@ -109,6 +109,9 @@ fn decorated_vertical_run() -> GlyphRun {
             decoration(RunDecorationKind::EmphasisDot, DecorationSide::Under),
             decoration(RunDecorationKind::Wavy, DecorationSide::Under),
         ]),
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     }
 }
 
@@ -208,6 +211,9 @@ fn vertical_side_line_honours_left_right_and_default_sides() {
                         side,
                         style: None,
                     }]),
+                    id: None,
+                    anchors: None,
+                    variation_selectors: None,
                 },
             }],
             fonts(),
@@ -252,6 +258,9 @@ fn per_glyph_offsets_shift_tm_translations_without_diagnostics() {
                 size: Some(10.0),
                 style: None,
                 decorations: None,
+                id: None,
+                anchors: None,
+                variation_selectors: None,
             },
         }],
         fonts(),
@@ -297,6 +306,9 @@ fn single_glyph_run_applies_offset() {
                 size: Some(10.0),
                 style: None,
                 decorations: None,
+                id: None,
+                anchors: None,
+                variation_selectors: None,
             },
         }],
         fonts(),
@@ -326,6 +338,9 @@ fn rtl_per_glyph_offsets_follow_visual_glyph_order() {
                 size: Some(10.0),
                 style: None,
                 decorations: None,
+                id: None,
+                anchors: None,
+                variation_selectors: None,
             },
         }],
         fonts(),
@@ -361,6 +376,9 @@ fn unmappable_offset_count_still_reports_renderer_005() {
                 size: Some(10.0),
                 style: None,
                 decorations: None,
+                id: None,
+                anchors: None,
+                variation_selectors: None,
             },
         }],
         fonts(),
@@ -615,6 +633,9 @@ fn svg_renders_vertical_and_horizontal_decorations() {
             RunDecorationKind::Underline,
             DecorationSide::Under,
         )]),
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     };
     let page = presentation(
         vec![
@@ -670,6 +691,9 @@ fn svg_applies_uniform_and_per_glyph_offsets() {
         size: Some(10.0),
         style: None,
         decorations: None,
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     };
     let per_glyph = GlyphRun {
         font: "F1".to_string(),
@@ -683,6 +707,9 @@ fn svg_applies_uniform_and_per_glyph_offsets() {
         size: Some(10.0),
         style: None,
         decorations: None,
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     };
     let page = presentation(
         vec![
@@ -717,6 +744,9 @@ fn horizontal_decoration_geometry_is_unchanged() {
             decoration(RunDecorationKind::Overline, DecorationSide::Over),
             decoration(RunDecorationKind::EmphasisDot, DecorationSide::Under),
         ]),
+        id: None,
+        anchors: None,
+        variation_selectors: None,
     };
     let page = presentation(vec![Op::GlyphText { run }], fonts());
     let report = render_pdf_with_report(&page, 100.0, 100.0).expect("renders");

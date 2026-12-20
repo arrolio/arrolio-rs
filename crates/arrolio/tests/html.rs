@@ -66,6 +66,9 @@ fn renders_fixed_layout_html_page() {
                 size: Some(10.0),
                 style: None,
                 decorations: None,
+                id: None,
+                anchors: None,
+                variation_selectors: None,
             },
         },
     ]);

@@ -291,6 +291,22 @@
         "font": {
           "$ref": "common.schema.json#/$defs/id"
         },
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/id"
+          }
+        },
+        "variation_selectors": {
+          "type": "array",
+          "description": "Unicode variation selector code points (U+FE00-FE0F, U+E0100-E01EF) carried by the run.",
+          "items": {
+            "type": "integer"
+          }
+        },
         "glyphs": {
           "type": "array",
           "items": {

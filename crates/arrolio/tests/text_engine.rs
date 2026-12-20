@@ -511,6 +511,9 @@ fn pdf_reverses_glyphs_and_advances_for_rtl_runs() {
                 size: Some(10.0),
                 style: None,
                 decorations: None,
+                id: None,
+                anchors: None,
+                variation_selectors: None,
             },
         }],
         resources: Resources {

@@ -5,8 +5,9 @@ use arrolio::common::{ImageRef, PathCommand, PathOp, Point, Rect, Size};
 use arrolio::language::{parse_pps, print_pps};
 use arrolio::pps::{lower_psm, DrawBody, Op};
 use arrolio::psm::{
-    BoxItem, BoxRef, Image, LayoutDocument, Line, LineKind, Orientation, Path, Region, Run,
-    StructChild, StructNamespace, StructNode, TextBlock, TextDirection, TextRun,
+    Anchor, AnchorKind, AnchorSource, BoxItem, BoxRef, Image, LayoutDocument, Line, LineKind,
+    Orientation, Path, Region, Run, StructChild, StructNamespace, StructNode, TextBlock,
+    TextDirection, TextRun,
 };
 
 fn schemas_dir() -> PathBuf {
@@ -52,6 +53,43 @@ fn lowering_fixture_matches_expected_ops_and_resources() {
     assert_eq!(fonts.len(), 1);
     assert_eq!(fonts["F1"].name, "Times-Roman");
     assert_eq!(page.resources.images.as_ref().unwrap().len(), 0);
+}
+
+#[test]
+fn glyph_runs_carry_deterministic_ids_anchors_and_ivs() {
+    let json = fixture("psm", "valid-minimal.json");
+    let mut document: LayoutDocument = serde_json::from_str(&json).unwrap();
+    let mut block_id = String::new();
+    for region in &mut document.pages[0].regions {
+        if let Some(BoxItem::TextBlock(block)) = region.items.first_mut() {
+            block_id = block.id.clone();
+            if let Some(Run::TextRun(run)) = block.lines[0].items.first_mut() {
+                run.id = "run-ivs".to_string();
+                run.text = Some("A\u{E0100}".to_string());
+            }
+        }
+    }
+    document.anchors.push(Anchor {
+        id: Some("anchor-ivs".to_string()),
+        source: AnchorSource {
+            node: "node-ivs".to_string(),
+            offset_range: [0, 2],
+        },
+        page: 1,
+        box_id: block_id,
+        glyph_range: Some([0, 2]),
+        kind: AnchorKind::Structure,
+    });
+    let pages = lower_psm(&document);
+    let Op::GlyphText { run } = &pages[0].ops[1] else {
+        panic!("expected glyph_text op");
+    };
+    assert_eq!(run.id.as_deref(), Some("run-ivs"));
+    let anchors = run.anchors.as_deref().unwrap_or(&[]);
+    assert!(anchors.contains(&"anchor-ivs".to_string()), "{anchors:?}");
+    assert_eq!(run.variation_selectors, Some(vec![0xE0100]));
+    let text = print_pps(&pages[0]).expect("prints");
+    assert_eq!(parse_pps(&text).expect("parses"), pages[0]);
 }
 
 #[test]
