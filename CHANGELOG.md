@@ -4,6 +4,21 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (classical TC hanology corpus sample + gate, design #29/#28)
+
+- Hanology corpus `classical` sample (CHAM + adapted content,
+  `zh-Hant`): `classical` page template with `tb_rl` character grid,
+  12 columns, double 版框 frame, 11 界行 column rules, 魚尾, 版心,
+  書眉, 牌記; `proper_name` (`side_line: left`) and `emphasis` styles
+  producing vertical `RunDecoration`s.
+- `layout_spec`: `PageTemplate` parses `columns` and `furniture`;
+  `ConfigDrivenPipeline::page_master(Option<&str>)` selects named page
+  templates; CHAM adapter accepts `textBlocks[*].spans`
+  `{role,start,end}` → styled `Inline::Span` runs.
+- 3 new tests (furniture/decorations/PDF gate, span conversion, page
+  template parsing) with classical goldens; full suite at 830 passed,
+  1 ignored.
+
 ### Added — 2026-12-20 (GSUB locl language-localized substitution, design #16/#28)
 
 - `gsub`: `LocalizedSubstitutions` (`from_font`, `from_ttf_face`,

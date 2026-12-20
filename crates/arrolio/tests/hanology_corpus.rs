@@ -1,13 +1,16 @@
 //! Hanology acceptance corpus + golden gate (arrolio/design#29, design 13
 //! pass 5.2).
 //!
-//! Three works — 靜夜思 (poetry with pronunciation annotations), 老子 (prose
-//! with 王弼 / 河上公 commentary layers and a 白話譯文 translation layer) and
-//! 鹽鐵論 (prose with 文學 / 大夫 speaker and commentary layers) — are driven
-//! from CHAM JSON through the CHAM adapter, laid out in vertical writing
-//! (`tb_rl`) from the `fixtures/hanology/flavor` LayoutSpec (character grid,
-//! annotation lanes, scholar layers), annotated through the lane placement
-//! pass, lowered to PPS, and rendered to PDF and SVG.
+//! Four works — 靜夜思 (poetry with pronunciation annotations), 老子 (prose
+//! with 王弼 / 河上公 commentary layers and a 白話譯文 translation layer),
+//! 鹽鐵論 (prose with 文學 / 大夫 speaker and commentary layers) and 三字經
+//! (a Traditional Chinese classical sample on the `classical` page template
+//! with 古籍版式 furniture, 專名號 side-lines and 著重號 emphasis dots) — are
+//! driven from CHAM JSON through the CHAM adapter, laid out in vertical
+//! writing (`tb_rl`) from the `fixtures/hanology/flavor` LayoutSpec
+//! (character grid, annotation lanes, scholar layers, classical furniture),
+//! annotated through the lane placement pass, lowered to PPS, and rendered
+//! to PDF and SVG.
 //!
 //! Golden artifacts (`<name>.content.json`, `golden/<name>.layout.json`,
 //! `golden/<name>.pdf.json`) are regenerated with:
@@ -29,7 +32,7 @@ use serde_json::{json, Value};
 
 use arrolio::canonical::canonical_json;
 use arrolio::cham_adapter;
-use arrolio::common::{BoxEdges, Direction, Length, Size, WritingMode};
+use arrolio::common::{Alignment, Direction, Rect, WritingMode};
 use arrolio::config_driven_pipeline::ConfigDrivenPipeline;
 use arrolio::content::{annotation_plain_text, Annotation, Block, Content, Inline};
 use arrolio::diagnostics::Diagnostic;
@@ -38,15 +41,15 @@ use arrolio::engine::layout_flowables;
 use arrolio::facade;
 use arrolio::flowables::{Flowable, HeadingFlowable, TextFlowable, TextStyle};
 use arrolio::layout_spec::LayoutSpec as FlavorLayoutSpec;
-use arrolio::layoutspec::{Margins, PageMaster, PageSize};
 use arrolio::pps::{lower_psm, AnnotationOpKind, Op, PagePresentation};
 use arrolio::psm::{
-    Anchor, AnchorKind, AnchorSource, BoxItem, DocumentInfo, LayoutDocument, Orientation, Run,
-    TextBlock, TextDirection,
+    Anchor, AnchorKind, AnchorSource, BoxItem, DecorationSide, DocumentInfo, LayoutDocument,
+    Orientation, Page, Path as PsmPath, Run, RunDecorationKind, TextBlock, TextDirection, TextRun,
 };
 use arrolio::render_pdf::{render_document_with_report, DocumentMetadata, PdfPage};
 use arrolio::render_svg::render_svg;
 use arrolio::textlayout::vertical::upright;
+use arrolio::textlayout::ParagraphRun;
 
 // ---------------------------------------------------------------------------
 // Corpus definition and fixture paths
@@ -55,6 +58,8 @@ use arrolio::textlayout::vertical::upright;
 struct CorpusItem {
     name: &'static str,
     title: &'static str,
+    /// Flavor page template (`page_templates` key) the sample lays out on.
+    template: &'static str,
     /// Laid-out text blocks in reading (flow) order: the section heading
     /// followed by the verse lines / prose blocks.
     expected_blocks: &'static [&'static str],
@@ -63,10 +68,11 @@ struct CorpusItem {
     annotation_count: usize,
 }
 
-const CORPUS: [CorpusItem; 3] = [
+const CORPUS: [CorpusItem; 4] = [
     CorpusItem {
         name: "jingyesi",
         title: "靜夜思",
+        template: "body",
         expected_blocks: &[
             "靜夜思",
             "床前明月光，",
@@ -83,6 +89,7 @@ const CORPUS: [CorpusItem; 3] = [
     CorpusItem {
         name: "laozi",
         title: "老子第一章",
+        template: "body",
         expected_blocks: &[
             "老子第一章",
             "道可道，非常道；",
@@ -101,6 +108,7 @@ const CORPUS: [CorpusItem; 3] = [
     CorpusItem {
         name: "yantielun",
         title: "鹽鐵論本議",
+        template: "body",
         expected_blocks: &[
             "本議",
             "大夫曰：鹽鐵之利，所以佐百姓之急。",
@@ -114,6 +122,20 @@ const CORPUS: [CorpusItem; 3] = [
             ("dafu", "大夫"),
         ],
         annotation_count: 10,
+    },
+    CorpusItem {
+        name: "classical",
+        title: "三字經",
+        template: "classical",
+        expected_blocks: &[
+            "三字經",
+            "人之初，性本善。",
+            "性相近，習相遠。",
+            "昔孟母，擇鄰處。",
+            "竇燕山，有義方。",
+        ],
+        expected_layers: &[("classical-notes", "三字經注")],
+        annotation_count: 2,
     },
 ];
 
@@ -227,6 +249,47 @@ fn inline_text(inlines: &[Inline]) -> String {
     out
 }
 
+/// Builds the paragraph runs for an inline sequence: plain text uses the
+/// block style, while `Inline::Span { role }` resolves the role as a
+/// layout-spec style name (`proper_name` → 專名號 `side_line: left`,
+/// `emphasis` → 著重號 `emphasis_dot: true`); unknown roles inherit the
+/// enclosing style.
+fn inline_runs(inlines: &[Inline], base: &TextStyle, spec: &FlavorLayoutSpec) -> Vec<ParagraphRun> {
+    let mut runs = Vec::new();
+    push_inline_runs(inlines, base, spec, &mut runs);
+    if runs.is_empty() {
+        runs.push(base.run(String::new()));
+    }
+    runs
+}
+
+fn push_inline_runs(
+    inlines: &[Inline],
+    base: &TextStyle,
+    spec: &FlavorLayoutSpec,
+    out: &mut Vec<ParagraphRun>,
+) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(text) => out.push(base.run(text.text.clone())),
+            Inline::Span(span) => {
+                let style = if spec.styles.contains_key(&span.role) {
+                    text_style(spec, &span.role)
+                } else {
+                    base.clone()
+                };
+                push_inline_runs(&span.inlines, &style, spec, out);
+            }
+            other => {
+                let text = inline_text(std::slice::from_ref(other));
+                if !text.is_empty() {
+                    out.push(base.run(text));
+                }
+            }
+        }
+    }
+}
+
 fn content_flowables(content: &Content, spec: &FlavorLayoutSpec) -> Vec<Flowable> {
     let mut flowables = Vec::new();
     push_blocks(&content.body, spec, &mut flowables);
@@ -249,23 +312,20 @@ fn push_blocks(blocks: &[Block], spec: &FlavorLayoutSpec, out: &mut Vec<Flowable
             Block::Stanza(stanza) => push_blocks(&stanza.blocks, spec, out),
             Block::VerseLine(line) => {
                 let style = text_style(spec, "verse");
-                let text = inline_text(&line.inlines);
-                let flowable =
-                    TextFlowable::new(vec![style.run(text)], style).with_anchor_id(line.id.clone());
+                let runs = inline_runs(&line.inlines, &style, spec);
+                let flowable = TextFlowable::new(runs, style).with_anchor_id(line.id.clone());
                 out.push(Flowable::Text(flowable));
             }
             Block::TextBlock(text_block) => {
                 let style = text_style(spec, "body");
-                let text = inline_text(&text_block.inlines);
-                let flowable = TextFlowable::new(vec![style.run(text)], style)
-                    .with_anchor_id(text_block.id.clone());
+                let runs = inline_runs(&text_block.inlines, &style, spec);
+                let flowable = TextFlowable::new(runs, style).with_anchor_id(text_block.id.clone());
                 out.push(Flowable::Text(flowable));
             }
             Block::Para(paragraph) => {
                 let style = text_style(spec, "body");
-                let text = inline_text(&paragraph.inlines);
-                let flowable = TextFlowable::new(vec![style.run(text)], style)
-                    .with_anchor_id(paragraph.id.clone());
+                let runs = inline_runs(&paragraph.inlines, &style, spec);
+                let flowable = TextFlowable::new(runs, style).with_anchor_id(paragraph.id.clone());
                 out.push(Flowable::Text(flowable));
             }
             Block::Part(part) => {
@@ -281,31 +341,6 @@ fn push_blocks(blocks: &[Block], spec: &FlavorLayoutSpec, out: &mut Vec<Flowable
             }
             other => panic!("unsupported content block in hanology corpus: {other:?}"),
         }
-    }
-}
-
-/// Projects the flavor `PageTemplate` into the engine's `PageMaster` (the
-/// same projection `config_driven_pipeline` and `layout_golden` use).
-fn page_master(spec: &FlavorLayoutSpec) -> PageMaster {
-    let template = spec.page_template(None).expect("default page template");
-    PageMaster {
-        size: PageSize::Custom(Size {
-            width: template.page_size.0,
-            height: template.page_size.1,
-        }),
-        margins: Margins::Edges(BoxEdges {
-            top: Some(Length::Float(template.margins.top)),
-            right: Some(Length::Float(template.margins.right)),
-            bottom: Some(Length::Float(template.margins.bottom)),
-            left: Some(Length::Float(template.margins.left)),
-            start: None,
-            end: None,
-        }),
-        bleed: None,
-        regions: BTreeMap::new(),
-        columns: None,
-        character_grid: template.character_grid,
-        furniture: None,
     }
 }
 
@@ -388,9 +423,11 @@ fn emit(item: &CorpusItem) -> Emitted {
     let spec = &pipeline.layout_spec;
     let content = cham_content(item.name);
     let flowables = content_flowables(&content, spec);
-    let master = page_master(spec);
+    let master = pipeline
+        .page_master(Some(item.template))
+        .unwrap_or_else(|error| panic!("{}: page template {}: {error}", item.name, item.template));
     let info = document_info(&content);
-    let mut document = layout_flowables(&master, "body", &flowables, info, None);
+    let mut document = layout_flowables(&master, item.template, &flowables, info, None);
     add_full_anchor(&mut document, &content);
     let placement_diagnostics = pipeline.place_annotations(&mut document, &content);
     assert!(
@@ -681,8 +718,8 @@ fn committed_pdf_digests_match_the_rendered_pdf() {
     }
 }
 
-/// Laid-out body text blocks in the `body` region (annotation text blocks are
-/// excluded; see [`annotation_blocks`]).
+/// Laid-out body text blocks in the `body` region (annotation and classical
+/// page-furniture text blocks are excluded; see [`annotation_blocks`]).
 fn text_blocks(document: &LayoutDocument) -> Vec<&TextBlock> {
     document
         .pages
@@ -691,7 +728,15 @@ fn text_blocks(document: &LayoutDocument) -> Vec<&TextBlock> {
         .filter(|region| region.name == "body")
         .flat_map(|region| &region.items)
         .filter_map(|item| match item {
-            BoxItem::TextBlock(block) if block.role.as_deref() != Some("annotation") => Some(block),
+            BoxItem::TextBlock(block)
+                if block.role.as_deref() != Some("annotation")
+                    && !block
+                        .role
+                        .as_deref()
+                        .is_some_and(|role| role.starts_with("page-furniture-")) =>
+            {
+                Some(block)
+            }
             _ => None,
         })
         .collect()
@@ -1279,5 +1324,458 @@ fn emitting_the_corpus_twice_is_byte_identical() {
         assert_eq!(first.pdf, second.pdf);
         assert_eq!(first.svgs, second.svgs);
         assert_eq!(first.pps, second.pps);
+    }
+}
+
+fn classical_corpus_item() -> &'static CorpusItem {
+    CORPUS
+        .iter()
+        .find(|item| item.name == "classical")
+        .expect("classical corpus item")
+}
+
+fn page_path<'a>(page: &'a Page, id: &str) -> &'a PsmPath {
+    page.regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region")
+        .items
+        .iter()
+        .find_map(|item| match item {
+            BoxItem::Path(path) if path.id == id => Some(path),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing furniture path {id}"))
+}
+
+fn page_text<'a>(page: &'a Page, id: &str) -> &'a TextBlock {
+    page.regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region")
+        .items
+        .iter()
+        .find_map(|item| match item {
+            BoxItem::TextBlock(block) if block.id == id => Some(block),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing furniture text {id}"))
+}
+
+fn text_runs(block: &TextBlock) -> Vec<&TextRun> {
+    block
+        .lines
+        .iter()
+        .flat_map(|line| &line.items)
+        .map(|item| match item {
+            Run::TextRun(run) => run,
+            other => panic!("expected a text run, got {other:?}"),
+        })
+        .collect()
+}
+
+fn assert_close(actual: f64, expected: f64, what: &str) {
+    assert!(
+        (actual - expected).abs() < 1e-6,
+        "{what}: {actual} != {expected}"
+    );
+}
+
+fn assert_rect_close(actual: Rect, expected: Rect, what: &str) {
+    assert_close(actual.x, expected.x, &format!("{what} x"));
+    assert_close(actual.y, expected.y, &format!("{what} y"));
+    assert_close(actual.width, expected.width, &format!("{what} width"));
+    assert_close(actual.height, expected.height, &format!("{what} height"));
+}
+
+fn fmt_number(value: f64) -> String {
+    if !value.is_finite() {
+        return "0".to_string();
+    }
+    let mut text = format!("{value:.6}");
+    if text.contains('.') {
+        while text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+    }
+    if text == "-0" || text.is_empty() {
+        "0".to_string()
+    } else {
+        text
+    }
+}
+
+#[test]
+fn classical_sample_emits_furniture_column_rules_and_vertical_decorations() {
+    prepare_goldens();
+    let item = classical_corpus_item();
+    let emitted = emit(item);
+    let document = &emitted.document;
+    assert!(
+        document.diagnostics.is_empty(),
+        "classical: unexpected layout diagnostics: {:?}",
+        document.diagnostics
+    );
+    assert_eq!(document.pages.len(), 1, "classical: one page");
+    let page = &document.pages[0];
+    assert_eq!(
+        page.page_master, "classical",
+        "classical sample uses the classical page template"
+    );
+    let body = page
+        .regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region");
+
+    // Flavor page-template selection: the classical template carries the
+    // character grid, 12 columns and the 古籍版式 furniture config.
+    let pipeline = ConfigDrivenPipeline::new(flavor_dir()).expect("hanology flavor loads");
+    let template = pipeline
+        .layout_spec
+        .page_template(Some("classical"))
+        .expect("classical page template");
+    let grid = template.character_grid.expect("classical character grid");
+    assert_close(grid.line_pitch, 36.0, "classical grid line pitch");
+    let master = pipeline
+        .page_master(Some("classical"))
+        .expect("classical page master");
+    assert_eq!(
+        master.columns.as_ref().map(|columns| columns.count),
+        Some(12)
+    );
+    assert_eq!(
+        master
+            .furniture
+            .as_ref()
+            .and_then(|furniture| furniture.writing_mode),
+        Some(WritingMode::TbRl)
+    );
+
+    // 版框 — double frame (outer + inner) expanded from the body region.
+    let inset = 6.0;
+    let expected_frame = Rect {
+        x: body.rect.x - inset,
+        y: body.rect.y - inset,
+        width: body.rect.width + 2.0 * inset,
+        height: body.rect.height + 2.0 * inset,
+    };
+    let frame = page_path(page, "pg1-furniture-frame");
+    assert_eq!(frame.role.as_deref(), Some("page-furniture-frame"));
+    assert_eq!(frame.path.len(), 5);
+    assert_rect_close(
+        frame.rect.expect("frame rect"),
+        expected_frame,
+        "frame rect",
+    );
+    let frame_style = frame.style.as_ref().expect("frame style");
+    assert_eq!(
+        frame_style
+            .extra
+            .get("stroke_color")
+            .and_then(Value::as_str),
+        Some("#000000")
+    );
+    assert!(frame_style.extra.get("fill_color").is_none());
+    assert_close(
+        frame_style
+            .extra
+            .get("stroke_width")
+            .and_then(Value::as_f64)
+            .expect("frame stroke width"),
+        1.25,
+        "frame stroke width",
+    );
+    let inner = page_path(page, "pg1-furniture-frame-inner");
+    assert_eq!(inner.role.as_deref(), Some("page-furniture-frame-inner"));
+    assert_rect_close(
+        inner.rect.expect("inner frame rect"),
+        Rect {
+            x: expected_frame.x + 2.0,
+            y: expected_frame.y + 2.0,
+            width: expected_frame.width - 4.0,
+            height: expected_frame.height - 4.0,
+        },
+        "inner frame rect",
+    );
+
+    // 界行 — 12 columns produce 11 vertical rule lines.
+    for boundary in 1..12u32 {
+        let id = format!("pg1-furniture-rule-{boundary}");
+        let rule = page_path(page, &id);
+        assert_eq!(
+            rule.role.as_deref(),
+            Some("page-furniture-column-rule"),
+            "{id} role"
+        );
+        assert_eq!(rule.path.len(), 2, "{id} is a line");
+        let rect = rule.rect.expect("rule rect");
+        let column_width = expected_frame.width / 12.0;
+        assert_close(
+            rect.x,
+            expected_frame.x + f64::from(boundary) * column_width,
+            "column rule x",
+        );
+        assert_close(rect.y, expected_frame.y, "column rule y");
+        assert_close(rect.height, expected_frame.height, "column rule height");
+        let style = rule.style.as_ref().expect("rule style");
+        assert_close(
+            style
+                .extra
+                .get("stroke_width")
+                .and_then(Value::as_f64)
+                .expect("rule stroke width"),
+            0.75,
+            "rule stroke width",
+        );
+    }
+    let column_rule_count = body
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item,
+                BoxItem::Path(path)
+                    if path.role.as_deref() == Some("page-furniture-column-rule")
+            )
+        })
+        .count();
+    assert_eq!(column_rule_count, 11, "column rules are columns - 1");
+
+    // 版心 — leaf-center strip at the start edge of the frame.
+    let leaf = page_path(page, "pg1-furniture-leaf-center");
+    assert_eq!(leaf.role.as_deref(), Some("page-furniture-leaf-center"));
+    let leaf_rect = leaf.rect.expect("leaf center rect");
+    assert_rect_close(
+        leaf_rect,
+        Rect {
+            x: expected_frame.x,
+            y: expected_frame.y,
+            width: 28.0,
+            height: expected_frame.height,
+        },
+        "leaf center rect",
+    );
+    let leaf_text = page_text(page, "pg1-furniture-leaf-center-text");
+    assert_eq!(
+        leaf_text.role.as_deref(),
+        Some("page-furniture-leaf-center")
+    );
+    assert_eq!(block_text(leaf_text), "卷一");
+
+    // 魚尾 — filled top and bottom fish-tail polygons spanning the strip.
+    for (id, y) in [
+        ("pg1-furniture-fishtail-top", expected_frame.y),
+        (
+            "pg1-furniture-fishtail-bottom",
+            expected_frame.y + expected_frame.height - 16.0,
+        ),
+    ] {
+        let tail = page_path(page, id);
+        assert_eq!(tail.role.as_deref(), Some("page-furniture-fishtail"));
+        assert_eq!(tail.path.len(), 6, "{id} polygon");
+        assert_rect_close(
+            tail.rect.expect("fish tail rect"),
+            Rect {
+                x: leaf_rect.x,
+                y,
+                width: leaf_rect.width,
+                height: 16.0,
+            },
+            "fish tail rect",
+        );
+        let style = tail.style.as_ref().expect("fish tail style");
+        assert_eq!(
+            style.extra.get("fill_color").and_then(Value::as_str),
+            Some("#000000")
+        );
+        assert!(style.extra.get("stroke_color").is_none());
+    }
+
+    // 書眉 — running-head template `{title} {volume}` above the frame.
+    let head = page_text(page, "pg1-furniture-running-head");
+    assert_eq!(head.role.as_deref(), Some("page-furniture-running-head"));
+    assert_eq!(block_text(head), "三字經 上");
+    assert_eq!(head.lines[0].align, Some(Alignment::Center));
+    assert_close(head.rect.x, expected_frame.x, "running head x");
+    assert_close(head.rect.width, expected_frame.width, "running head width");
+    assert!(
+        head.rect.y + head.rect.height <= expected_frame.y + 1e-6,
+        "running head sits above the frame: {:?} vs {:?}",
+        head.rect,
+        expected_frame
+    );
+    assert!(head.rect.y >= 0.0, "running head stays on the page");
+
+    // 牌記 — colophon box and text in the bottom-left frame corner.
+    let colophon_box = page_path(page, "pg1-furniture-colophon-box");
+    assert_eq!(
+        colophon_box.role.as_deref(),
+        Some("page-furniture-colophon")
+    );
+    let box_rect = colophon_box.rect.expect("colophon box rect");
+    assert_close(box_rect.x, expected_frame.x, "colophon box x");
+    assert_close(
+        box_rect.y + box_rect.height,
+        expected_frame.y + expected_frame.height,
+        "colophon box bottom",
+    );
+    let colophon = page_text(page, "pg1-furniture-colophon");
+    assert_eq!(colophon.role.as_deref(), Some("page-furniture-colophon"));
+    assert_eq!(block_text(colophon), "牌記");
+    assert!(colophon.rect.x >= box_rect.x - 1e-6);
+    assert!(colophon.rect.y >= box_rect.y - 1e-6);
+    assert!(colophon.rect.x + colophon.rect.width <= box_rect.x + box_rect.width + 1e-6);
+    assert!(colophon.rect.y + colophon.rect.height <= box_rect.y + box_rect.height + 1e-6);
+
+    // 專名號 / 著重號 decorations on vertical runs.
+    let blocks = text_blocks(document);
+    let proper_block = blocks
+        .iter()
+        .copied()
+        .find(|block| block_text(block) == "昔孟母，擇鄰處。")
+        .expect("classical 昔孟母 block");
+    assert_eq!(
+        proper_block
+            .style
+            .as_ref()
+            .expect("tb-2 style")
+            .writing_mode,
+        Some(WritingMode::TbRl)
+    );
+    let proper_run = text_runs(proper_block)
+        .into_iter()
+        .find(|run| run.text.as_deref() == Some("孟母"))
+        .expect("孟母 decorated run");
+    assert_eq!(proper_run.direction, TextDirection::Ttb);
+    assert_eq!(proper_run.orientation, Orientation::Upright);
+    assert_eq!(proper_run.advances.as_ref().map(Vec::len), Some(2));
+    let proper_decorations = proper_run.decorations.as_ref().expect("孟母 decorations");
+    assert_eq!(proper_decorations.len(), 1);
+    assert_eq!(proper_decorations[0].kind, RunDecorationKind::SideLine);
+    assert_eq!(proper_decorations[0].side, Some(DecorationSide::Left));
+
+    let second_block = blocks
+        .iter()
+        .copied()
+        .find(|block| block_text(block) == "竇燕山，有義方。")
+        .expect("classical 竇燕山 block");
+    assert_eq!(
+        second_block
+            .style
+            .as_ref()
+            .expect("tb-3 style")
+            .writing_mode,
+        Some(WritingMode::TbRl)
+    );
+    let name_run = text_runs(second_block)
+        .into_iter()
+        .find(|run| run.text.as_deref() == Some("竇燕山"))
+        .expect("竇燕山 decorated run");
+    assert_eq!(name_run.direction, TextDirection::Ttb);
+    assert_eq!(name_run.orientation, Orientation::Upright);
+    assert_eq!(name_run.advances.as_ref().map(Vec::len), Some(3));
+    let name_decorations = name_run.decorations.as_ref().expect("竇燕山 decorations");
+    assert_eq!(name_decorations.len(), 1);
+    assert_eq!(name_decorations[0].kind, RunDecorationKind::SideLine);
+    assert_eq!(name_decorations[0].side, Some(DecorationSide::Left));
+
+    let emphasis_run = text_runs(second_block)
+        .into_iter()
+        .find(|run| run.text.as_deref() == Some("義方"))
+        .expect("義方 decorated run");
+    assert_eq!(emphasis_run.direction, TextDirection::Ttb);
+    assert_eq!(emphasis_run.orientation, Orientation::Upright);
+    assert_eq!(emphasis_run.advances.as_ref().map(Vec::len), Some(2));
+    let emphasis_decorations = emphasis_run.decorations.as_ref().expect("義方 decorations");
+    assert_eq!(emphasis_decorations.len(), 1);
+    assert_eq!(emphasis_decorations[0].kind, RunDecorationKind::EmphasisDot);
+    assert_eq!(emphasis_decorations[0].side, Some(DecorationSide::Under));
+
+    // The canonical layout golden carries both decorations.
+    assert!(emitted.layout_json.contains("\"side-line\""));
+    assert!(emitted.layout_json.contains("\"emphasis-dot\""));
+
+    // PDF: stroke `S` paths for frame/leaf-center/rules/colophon box and the
+    // two 專名號 side-lines; fill `f` paths for both fish tails and the two
+    // 著重號 dots.
+    let again = emit(item);
+    assert_eq!(emitted.pdf, again.pdf, "classical PDF bytes deterministic");
+    let pdf = parse_pdf(&emitted.pdf);
+    let pages = page_objects(&pdf);
+    assert_eq!(pages.len(), 1, "classical: one PDF page");
+    let content = content_stream(&pdf, pages[0]);
+    let lines: Vec<&str> = content.lines().map(str::trim).collect();
+    let strokes = lines.iter().filter(|line| **line == "S").count();
+    let fills = lines.iter().filter(|line| **line == "f").count();
+    assert_eq!(
+        strokes, 17,
+        "two frame borders, leaf center, 11 column rules, colophon box and the 孟母 / 竇燕山 side-lines:\n{content}"
+    );
+    assert_eq!(
+        fills, 4,
+        "two filled fish tails plus two emphasis dots:\n{content}"
+    );
+    assert_eq!(
+        content.matches(" c\n").count(),
+        8,
+        "emphasis dots: two glyphs × four cubic Béziers:\n{content}"
+    );
+    assert!(
+        content.contains("0 -1 1 0 "),
+        "vertical upright text matrix missing:\n{content}"
+    );
+
+    // Exact side-line rules for 孟母 and 竇燕山 (left of the vertical column).
+    let media = page.media_box;
+    for (run, baseline, cursor) in [
+        (name_run, second_block.lines[0].baseline, 0.0),
+        (proper_run, proper_block.lines[0].baseline, 16.0),
+    ] {
+        let rule_x = baseline.x - run.size * 0.18;
+        let width: f64 = run.advances.as_ref().expect("advances").iter().sum();
+        let top_y = media.height - (baseline.y + cursor);
+        let rule = format!(
+            "{} {} m {} {} l\nS\n",
+            fmt_number(rule_x),
+            fmt_number(top_y),
+            fmt_number(rule_x),
+            fmt_number(top_y - width)
+        );
+        assert!(
+            content.contains(&rule),
+            "vertical 專名號 side-line missing ({rule}):\n{content}"
+        );
+    }
+
+    // Emphasis-dot centres for 義方 (two glyphs, left of the column).
+    let mut dot_cursor = 0.0;
+    for run in text_runs(second_block) {
+        if run.text.as_deref() == Some("義方") {
+            break;
+        }
+        dot_cursor += run
+            .advances
+            .as_ref()
+            .map(|advances| advances.iter().sum::<f64>())
+            .unwrap_or(0.0);
+    }
+    let dot_baseline = second_block.lines[0].baseline;
+    let dot_radius = (emphasis_run.size * 0.06).max(0.5);
+    let dot_x = dot_baseline.x - emphasis_run.size * 0.32;
+    let dot_top = media.height - (dot_baseline.y + dot_cursor);
+    for glyph in 0..2 {
+        let centre_y = dot_top - (emphasis_run.advances.as_ref().expect("advances")[glyph] / 2.0);
+        assert!(
+            content.contains(&format!(
+                "{} {} m\n",
+                fmt_number(dot_x + dot_radius),
+                fmt_number(centre_y)
+            )),
+            "emphasis dot {glyph} missing:\n{content}"
+        );
     }
 }

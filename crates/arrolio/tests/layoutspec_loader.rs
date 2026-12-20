@@ -1,9 +1,11 @@
 use std::path::PathBuf;
 
+use arrolio::common::{Alignment, WritingMode};
 use arrolio::layout_spec::{
     parse_length, LayoutSpec, Loader, Margins, PageTemplate, PageTemplateSelector, RegionExtents,
     ScaleLength,
 };
+use arrolio::layoutspec::{ColophonCorner, FishTailPosition, LeafCenterSide};
 use serde_json::json;
 
 const MM: f64 = 2.83464567;
@@ -375,6 +377,81 @@ flows:
     let flow = spec.flow("main").expect("main flow");
     assert_eq!(flow.region.as_deref(), Some("body"));
     assert_eq!(flow.name, None);
+}
+
+#[test]
+fn page_template_loads_columns_and_classical_furniture() {
+    let yaml = "\
+default_page_template: classical
+page_templates:
+  classical:
+    page_size: A4
+    columns:
+      count: 12
+    furniture:
+      writing_mode: tb_rl
+      frame:
+        inset: 6
+        stroke_width: 1.25
+        double: true
+        gap: 2
+        color: \"#000000\"
+      column_rules:
+        enabled: true
+        width: 0.75
+      fish_tail:
+        position: both
+        size: 16
+        filled: true
+      leaf_center:
+        width: 28
+        side: start
+        text: 卷一
+        size: 9
+      running_head:
+        text: \"{title} {volume}\"
+        volume: 上
+        size: 10
+        align: center
+      colophon:
+        corner: bottom_left
+        text: 牌記
+        size: 9
+styles:
+  body: {}
+";
+    let spec = Loader::load_yaml(yaml).expect("layout spec loads");
+    let template = spec
+        .page_template(Some("classical"))
+        .expect("classical template");
+    assert_eq!(
+        template.columns.as_ref().map(|columns| columns.count),
+        Some(12)
+    );
+    let furniture = template.furniture.as_ref().expect("classical furniture");
+    assert_eq!(furniture.writing_mode, Some(WritingMode::TbRl));
+    let frame = furniture.frame.as_ref().expect("frame");
+    assert_eq!(frame.double, Some(true));
+    assert_eq!(frame.stroke_width, Some(1.25));
+    assert_eq!(frame.gap, Some(2.0));
+    let rules = furniture.column_rules.as_ref().expect("column rules");
+    assert_eq!(rules.enabled, Some(true));
+    assert_eq!(rules.width, Some(0.75));
+    let fish = furniture.fish_tail.as_ref().expect("fish tail");
+    assert_eq!(fish.position, Some(FishTailPosition::Both));
+    assert_eq!(fish.size, Some(16.0));
+    assert_eq!(fish.filled, Some(true));
+    let leaf = furniture.leaf_center.as_ref().expect("leaf center");
+    assert_eq!(leaf.width, Some(28.0));
+    assert_eq!(leaf.side, Some(LeafCenterSide::Start));
+    assert_eq!(leaf.text.as_deref(), Some("卷一"));
+    let head = furniture.running_head.as_ref().expect("running head");
+    assert_eq!(head.text, "{title} {volume}");
+    assert_eq!(head.volume.as_deref(), Some("上"));
+    assert_eq!(head.align, Some(Alignment::Center));
+    let colophon = furniture.colophon.as_ref().expect("colophon");
+    assert_eq!(colophon.corner, Some(ColophonCorner::BottomLeft));
+    assert_eq!(colophon.text.as_deref(), Some("牌記"));
 }
 
 #[test]

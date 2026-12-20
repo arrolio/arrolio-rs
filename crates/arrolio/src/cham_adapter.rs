@@ -105,6 +105,10 @@
 //!   `source` and `hierarchy` positions ride in `meta.extra`).
 //! * `textBlocks` → `VerseLine` blocks grouped into `Stanza`s by
 //!   `sectionIndex` for `genre: poetry`, or `TextBlock` blocks otherwise.
+//!   An optional per-block `spans` extension (`{ role, start, end }` with
+//!   character offsets into `text`, non-overlapping) becomes
+//!   `Inline::Span { role }` — the style role used for 專名號 / 書名號
+//!   side-lines and 著重號 emphasis dots.
 //! * `textSections` → nested [`Section`] blocks (`level_name`, `index`,
 //!   `label`); `meta.hierarchy` positions wrap the body in Sections
 //!   outermost → innermost.
@@ -135,7 +139,7 @@ use crate::cham::parse_target;
 use crate::common::{Direction, HierarchyLevel, HierarchySchema, ImageRef};
 use crate::content::{
     Annotation, AnnotationLayer, AnnotationNature, AnnotationRole, Block, Content, Contributor,
-    Genre, Headword, Inline, Meta, NodeRefTarget, Part, Payload, Resources, Section, Stanza,
+    Genre, Headword, Inline, Meta, NodeRefTarget, Part, Payload, Resources, Section, Span, Stanza,
     Target, TextBlock, TextInline, ValueOrInlines, VerseLine,
 };
 use crate::diagnostics::{
@@ -260,6 +264,18 @@ struct TextBlockInput {
     section_index: usize,
     #[serde(default, rename = "textSectionIndex", alias = "text_section_index")]
     text_section_index: Option<usize>,
+    /// Arrolio inline-span extension: character ranges of `text` mapped to
+    /// `Inline::Span { role }` (e.g. `proper_name` for 專名號 side-lines,
+    /// `emphasis` for 著重號 dots).
+    #[serde(default)]
+    spans: Vec<TextBlockSpanInput>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct TextBlockSpanInput {
+    role: String,
+    start: u32,
+    end: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -862,9 +878,7 @@ impl<'a> Converter<'a> {
                 format!("{prefix}tb-{index}")
             };
             node_lengths.push(u32::try_from(block.text.chars().count()).unwrap_or(u32::MAX));
-            let inlines = vec![Inline::Text(TextInline {
-                text: block.text.clone(),
-            })];
+            let inlines = text_block_inlines(block)?;
             let leaf = if poetry {
                 Block::VerseLine(VerseLine {
                     id: id.clone(),
@@ -1601,6 +1615,56 @@ fn build_section_slots<'a>(
         stack.push(index);
     }
     Ok((slots, roots))
+}
+
+fn text_block_inlines(block: &TextBlockInput) -> Result<Vec<Inline>> {
+    if block.spans.is_empty() {
+        return Ok(vec![Inline::Text(TextInline {
+            text: block.text.clone(),
+        })]);
+    }
+    let chars: Vec<char> = block.text.chars().collect();
+    let mut spans: Vec<&TextBlockSpanInput> = block.spans.iter().collect();
+    spans.sort_by_key(|span| (span.start, span.end));
+    let mut inlines = Vec::new();
+    let mut cursor = 0usize;
+    for span in spans {
+        let role = span.role.trim();
+        if role.is_empty() {
+            return Err(ModelError::Validation(
+                "CHAM text block span requires a non-empty \"role\"".to_string(),
+            ));
+        }
+        let start = span.start as usize;
+        let end = span.end as usize;
+        if start < cursor || end <= start || end > chars.len() {
+            return Err(ModelError::Validation(format!(
+                "CHAM text block span role \"{role}\" has invalid character range {}..{} for block text of {} characters",
+                span.start,
+                span.end,
+                chars.len()
+            )));
+        }
+        if start > cursor {
+            inlines.push(Inline::Text(TextInline {
+                text: chars[cursor..start].iter().collect(),
+            }));
+        }
+        inlines.push(Inline::Span(Span {
+            id: None,
+            role: span.role.clone(),
+            inlines: vec![Inline::Text(TextInline {
+                text: chars[start..end].iter().collect(),
+            })],
+        }));
+        cursor = end;
+    }
+    if cursor < chars.len() {
+        inlines.push(Inline::Text(TextInline {
+            text: chars[cursor..].iter().collect(),
+        }));
+    }
+    Ok(inlines)
 }
 
 fn assign_blocks(blocks: &[TextBlockInput], slots: &mut [SectionSlot<'_>]) -> Vec<usize> {
