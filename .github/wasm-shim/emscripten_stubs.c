@@ -36,6 +36,31 @@ int _gmtime_js(long long t, void *tm) {
   return 0;
 }
 
+static int stub_fd_read(int fd, const void *iovs, unsigned long iovs_len,
+                        unsigned long *nread) {
+  (void)fd;
+  (void)iovs;
+  (void)iovs_len;
+  if (nread) {
+    *nread = 0;
+  }
+  return 8; /* WASI EBADF */
+}
+
+/* wasi-libc declares this symbol with
+ * __attribute__((import_module("wasi_snapshot_preview1"),
+ *                import_name("fd_read"))); defining it here satisfies the
+ * wasm import without the wasi_snapshot_preview1 JS package. */
+int __wasi_fd_read(int fd, const void *iovs, unsigned long iovs_len,
+                   unsigned long *nread) {
+  return stub_fd_read(fd, iovs, iovs_len, nread);
+}
+
+int fd_read(int fd, const void *iovs, unsigned long iovs_len,
+            unsigned long *nread) {
+  return stub_fd_read(fd, iovs, iovs_len, nread);
+}
+
 void _tzset_js(long *timezone, int *daylight, char *std_name, char *dst_name) {
   (void)timezone;
   (void)daylight;
