@@ -218,24 +218,56 @@ pub fn render_document_with_options_and_report(
     }
 
     let mut page_annot_refs: Vec<Vec<Value>> = Vec::with_capacity(rendered.len());
-    for page in &rendered {
+    let mut annotation_links: Vec<AnnotationStructLink> = Vec::new();
+    let mut next_struct_key = rendered.len() as i64;
+    for (page_index, page) in rendered.iter().enumerate() {
         let mut refs = Vec::new();
         for annotation in &page.annotations {
-            refs.push(reference(add_annotation(&mut table, annotation)));
+            let association = annotation.enclosing_mcid.map(|mcid| {
+                let key = next_struct_key;
+                next_struct_key += 1;
+                (key, mcid)
+            });
+            let annot_oid = add_annotation(&mut table, annotation, association.map(|(key, _)| key));
+            if let Some((key, mcid)) = association {
+                annotation_links.push(AnnotationStructLink {
+                    page_index,
+                    mcid,
+                    key,
+                    annot_oid,
+                });
+            }
+            refs.push(reference(annot_oid));
         }
         page_annot_refs.push(refs);
     }
 
     let conformance = options.conformance;
-    let (struct_tree_oid, pages_with_structure) = build_structure_tree(
+    let structure = build_structure_tree(
         &mut table,
         pages,
         &page_oids,
         conformance.uses_pdf2_structure_namespace(),
+        &annotation_links,
+        next_struct_key,
     );
-    let outlines_oid = build_outlines(&mut table, headings, pages, &page_oids);
+    let outlines_oid = build_outlines(
+        &mut table,
+        headings,
+        pages,
+        &page_oids,
+        if conformance.uses_pdf2_structure_namespace() {
+            structure.as_ref()
+        } else {
+            None
+        },
+    );
 
-    let info_oid = build_info(&mut table, metadata);
+    let info_oid = if conformance.is_pdfa4() {
+        None
+    } else {
+        Some(build_info(&mut table, metadata))
+    };
     let metadata_oid = table.add(Value::Stream {
         dict: vec![
             (name("Type"), name("Metadata")),
@@ -298,8 +330,12 @@ pub fn render_document_with_options_and_report(
         ];
         if !page_annot_refs[index].is_empty() {
             entries.push((name("Annots"), Value::Array(page_annot_refs[index].clone())));
+            entries.push((name("Tabs"), name("S")));
         }
-        if pages_with_structure.contains(&index) {
+        if structure
+            .as_ref()
+            .is_some_and(|structure| structure.pages_with_structure.contains(&index))
+        {
             entries.push((name("StructParents"), Value::Integer(index as i64)));
         }
         table.put(page_oids[index], Value::Dictionary(entries));
@@ -329,10 +365,10 @@ pub fn render_document_with_options_and_report(
         (name("Pages"), reference(pages_oid)),
         (name("Metadata"), reference(metadata_oid)),
     ];
-    if let Some(root_oid) = struct_tree_oid {
-        catalog_entries.push((name("StructTreeRoot"), reference(root_oid)));
+    if let Some(structure) = &structure {
+        catalog_entries.push((name("StructTreeRoot"), reference(structure.root_oid)));
     }
-    if struct_tree_oid.is_some() || conformance.uses_pdf2_structure_namespace() {
+    if structure.is_some() || conformance.uses_pdf2_structure_namespace() {
         catalog_entries.push((
             name("MarkInfo"),
             Value::Dictionary(vec![(name("Marked"), Value::Boolean(true))]),
@@ -367,6 +403,22 @@ pub fn render_document_with_options_and_report(
             Value::Array(vec![reference(output_intent_oid)]),
         ));
     }
+    if conformance == PdfConformance::PdfA4f {
+        let file_spec_oid = add_embedded_file(&mut table);
+        catalog_entries.push((
+            name("Names"),
+            Value::Dictionary(vec![(
+                name("EmbeddedFiles"),
+                Value::Dictionary(vec![(
+                    name("Names"),
+                    Value::Array(vec![
+                        pdf_text_string("arrolio.txt"),
+                        reference(file_spec_oid),
+                    ]),
+                )]),
+            )]),
+        ));
+    }
     if !ocg_refs.is_empty() {
         let mut default_entries = vec![
             (name("Order"), Value::Array(ocg_refs.clone())),
@@ -393,11 +445,12 @@ pub fn render_document_with_options_and_report(
     for object in table.objects.into_values() {
         document.insert(object);
     }
-    document.trailer = Some(Value::Dictionary(vec![
-        (name("Root"), reference(catalog_oid)),
-        (name("Info"), reference(info_oid)),
-        (name("Size"), Value::Integer(size)),
-    ]));
+    let mut trailer_entries = vec![(name("Root"), reference(catalog_oid))];
+    if let Some(info_oid) = info_oid {
+        trailer_entries.push((name("Info"), reference(info_oid)));
+    }
+    trailer_entries.push((name("Size"), Value::Integer(size)));
+    document.trailer = Some(Value::Dictionary(trailer_entries));
     let bytes = assemble(&document)?;
     Ok(RenderReport { bytes, diagnostics })
 }
@@ -522,9 +575,13 @@ fn add_embedded_font(table: &mut ObjectTable, record: &EmbeddedFontRecord) -> i6
     ]))
 }
 
-fn add_annotation(table: &mut ObjectTable, annotation: &LinkAnnotation) -> i64 {
+fn add_annotation(
+    table: &mut ObjectTable,
+    annotation: &LinkAnnotation,
+    struct_parent: Option<i64>,
+) -> i64 {
     let [x1, y1, x2, y2] = annotation.rect;
-    table.add(Value::Dictionary(vec![
+    let mut entries = vec![
         (name("Type"), name("Annot")),
         (name("Subtype"), name("Link")),
         (
@@ -539,6 +596,7 @@ fn add_annotation(table: &mut ObjectTable, annotation: &LinkAnnotation) -> i64 {
                 Value::Integer(0),
             ]),
         ),
+        (name("F"), Value::Integer(4)),
         (
             name("A"),
             Value::Dictionary(vec![
@@ -546,24 +604,58 @@ fn add_annotation(table: &mut ObjectTable, annotation: &LinkAnnotation) -> i64 {
                 (name("URI"), Value::LiteralString(annotation.uri.clone())),
             ]),
         ),
-    ]))
+    ];
+    if let Some(key) = struct_parent {
+        entries.push((name("StructParent"), Value::Integer(key)));
+    }
+    table.add(Value::Dictionary(entries))
 }
 
 struct StructEntry {
     tag: String,
     page_index: usize,
     mcid: u32,
+    struct_id: String,
+}
+
+/// Associates a link annotation with the structure element of its enclosing
+/// marked-content sequence, linking them through a parent-tree key and an
+/// `OBJR` object reference.
+struct AnnotationStructLink {
+    page_index: usize,
+    mcid: u32,
+    key: i64,
+    annot_oid: i64,
+}
+
+/// Built tagged structure tree and the lookups needed by outlines and
+/// annotation associations.
+struct StructureTree {
+    root_oid: i64,
+    pages_with_structure: BTreeSet<usize>,
+    /// Struct node id (`struct_id`) → structure element object number.
+    struct_ids: BTreeMap<String, i64>,
+    /// Page index → first structure element on that page.
+    page_first_elem: BTreeMap<usize, i64>,
+    /// The single `Document` root element in the PDF 2.0 namespace.
+    document_oid: Option<i64>,
 }
 
 fn collect_struct_entries(pages: &[PdfPage<'_>]) -> Vec<StructEntry> {
     let mut entries = Vec::new();
     for (page_index, page) in pages.iter().enumerate() {
         for op in &page.presentation.ops {
-            if let crate::pps::Op::BeginMarkedContent { tag, mcid, .. } = op {
+            if let crate::pps::Op::BeginMarkedContent {
+                tag,
+                mcid,
+                struct_id,
+            } = op
+            {
                 entries.push(StructEntry {
                     tag: tag.clone(),
                     page_index,
                     mcid: *mcid,
+                    struct_id: struct_id.clone(),
                 });
             }
         }
@@ -600,28 +692,52 @@ fn pdf2_structure_type(pdf17_type: &str) -> (String, bool) {
 /// When `pdf2_namespace` is set (PDF/UA-2, WTPDF) the elements live in a
 /// single `Document` root structure element in the PDF 2.0 standard
 /// structure namespace declared in `/StructTreeRoot /Namespaces`.
-/// Returns the root object number and the set of pages carrying
-/// `StructParents` entries.
+/// Annotations that sit inside a marked-content sequence are attached to
+/// that sequence's structure element as `/OBJR` children and their
+/// `/StructParent` keys are added to the parent tree.
 fn build_structure_tree(
     table: &mut ObjectTable,
     pages: &[PdfPage<'_>],
     page_oids: &[i64],
     pdf2_namespace: bool,
-) -> (Option<i64>, BTreeSet<usize>) {
+    annotation_links: &[AnnotationStructLink],
+    next_key: i64,
+) -> Option<StructureTree> {
     let entries = collect_struct_entries(pages);
     if entries.is_empty() {
-        return (None, BTreeSet::new());
+        return None;
     }
 
     let root_oid = table.reserve();
     let elem_oids: Vec<i64> = entries.iter().map(|_| table.reserve()).collect();
 
     let mut per_page: BTreeMap<usize, BTreeMap<u32, i64>> = BTreeMap::new();
+    let mut page_first_elem: BTreeMap<usize, i64> = BTreeMap::new();
+    let mut struct_ids: BTreeMap<String, i64> = BTreeMap::new();
     for (entry, oid) in entries.iter().zip(elem_oids.iter()) {
         per_page
             .entry(entry.page_index)
             .or_default()
             .insert(entry.mcid, *oid);
+        page_first_elem.entry(entry.page_index).or_insert(*oid);
+        if !entry.struct_id.is_empty() {
+            struct_ids.entry(entry.struct_id.clone()).or_insert(*oid);
+        }
+    }
+
+    let mut annotation_targets: BTreeMap<(usize, u32), Vec<i64>> = BTreeMap::new();
+    let mut annotation_nums: Vec<(i64, i64)> = Vec::new();
+    for link in annotation_links {
+        if let Some(elem_oid) = per_page
+            .get(&link.page_index)
+            .and_then(|mcids| mcids.get(&link.mcid))
+        {
+            annotation_targets
+                .entry((link.page_index, link.mcid))
+                .or_default()
+                .push(link.annot_oid);
+            annotation_nums.push((link.key, *elem_oid));
+        }
     }
 
     let mut nums: Vec<Value> = Vec::new();
@@ -635,6 +751,10 @@ fn build_structure_tree(
         }
         nums.push(Value::Integer(*page_index as i64));
         nums.push(Value::Array(array));
+    }
+    for (key, elem_oid) in &annotation_nums {
+        nums.push(Value::Integer(*key));
+        nums.push(reference(*elem_oid));
     }
     let parent_tree_oid = table.add(Value::Dictionary(vec![(name("Nums"), Value::Array(nums))]));
 
@@ -657,12 +777,26 @@ fn build_structure_tree(
         } else {
             (base_type, false)
         };
+        let k_value = match annotation_targets.get(&(entry.page_index, entry.mcid)) {
+            Some(annot_oids) if !annot_oids.is_empty() => {
+                let mut kids = vec![Value::Integer(i64::from(entry.mcid))];
+                for annot_oid in annot_oids {
+                    kids.push(Value::Dictionary(vec![
+                        (name("Type"), name("OBJR")),
+                        (name("Obj"), reference(*annot_oid)),
+                        (name("Pg"), reference(page_oids[entry.page_index])),
+                    ]));
+                }
+                Value::Array(kids)
+            }
+            _ => Value::Integer(i64::from(entry.mcid)),
+        };
         let mut elem_entries = vec![
             (name("Type"), name("StructElem")),
             (name("S"), Value::name(struct_type.into_bytes())),
             (name("P"), reference(parent_oid)),
             (name("Pg"), reference(page_oids[entry.page_index])),
-            (name("K"), Value::Integer(i64::from(entry.mcid))),
+            (name("K"), k_value),
         ];
         if in_pdf2_namespace {
             if let Some(namespace_oid) = namespace_oid {
@@ -696,10 +830,7 @@ fn build_structure_tree(
         (name("Type"), name("StructTreeRoot")),
         (name("K"), kids),
         (name("ParentTree"), reference(parent_tree_oid)),
-        (
-            name("ParentTreeNextKey"),
-            Value::Integer(pages.len() as i64),
-        ),
+        (name("ParentTreeNextKey"), Value::Integer(next_key)),
     ];
     if let Some(namespace_oid) = namespace_oid {
         root_entries.push((
@@ -708,7 +839,43 @@ fn build_structure_tree(
         ));
     }
     table.put(root_oid, Value::Dictionary(root_entries));
-    (Some(root_oid), pages_with_structure)
+    Some(StructureTree {
+        root_oid,
+        pages_with_structure,
+        struct_ids,
+        page_first_elem,
+        document_oid,
+    })
+}
+
+/// Add the PDF/A-4f embedded file (`arrolio.txt`, MIME `text/plain`) and
+/// return its file specification object number.
+fn add_embedded_file(table: &mut ObjectTable) -> i64 {
+    let content = b"Arrolio PDF/A-4f embedded file\n".to_vec();
+    let stream_oid = table.add(Value::Stream {
+        dict: vec![
+            (name("Type"), name("EmbeddedFile")),
+            (name("Subtype"), Value::name(b"text/plain".to_vec())),
+            (
+                name("Params"),
+                Value::Dictionary(vec![(name("Size"), Value::Integer(content.len() as i64))]),
+            ),
+        ],
+        bytes: content,
+    });
+    table.add(Value::Dictionary(vec![
+        (name("Type"), name("Filespec")),
+        (name("F"), pdf_text_string("arrolio.txt")),
+        (name("UF"), pdf_text_string("arrolio.txt")),
+        (name("AFRelationship"), name("Unspecified")),
+        (
+            name("EF"),
+            Value::Dictionary(vec![
+                (name("F"), reference(stream_oid)),
+                (name("UF"), reference(stream_oid)),
+            ]),
+        ),
+    ]))
 }
 
 /// Add a PDF/A-4 sRGB `OutputIntent` dictionary with the embedded
@@ -737,6 +904,9 @@ struct OutlineNode {
     page_index: usize,
     page_height: f64,
     level: u32,
+    /// Optional structure node id (`HeadingEntry::id`) used to target a
+    /// structure destination.
+    struct_id: Option<String>,
     parent: Option<usize>,
     children: Vec<usize>,
     prev: Option<usize>,
@@ -779,6 +949,7 @@ fn build_outline_nodes(headings: &[HeadingEntry], pages: &[PdfPage<'_>]) -> Vec<
             page_index: index,
             page_height: page.height,
             level: heading.level,
+            struct_id: heading.id.clone(),
             parent,
             children: Vec::new(),
             prev: None,
@@ -813,6 +984,7 @@ fn build_outlines(
     headings: &[HeadingEntry],
     pages: &[PdfPage<'_>],
     page_oids: &[i64],
+    structure: Option<&StructureTree>,
 ) -> Option<i64> {
     let nodes = build_outline_nodes(headings, pages);
     if nodes.is_empty() {
@@ -852,16 +1024,31 @@ fn build_outlines(
         if let Some(next) = node.next {
             entries.push((name("Next"), reference(item_oids[next])));
         }
-        entries.push((
-            name("Dest"),
-            Value::Array(vec![
-                reference(page_oids[node.page_index]),
-                name("XYZ"),
-                Value::Integer(0),
-                real(node.page_height),
-                Value::Null,
+        let page_destination = Value::Array(vec![
+            reference(page_oids[node.page_index]),
+            name("XYZ"),
+            Value::Integer(0),
+            real(node.page_height),
+            Value::Null,
+        ]);
+        let structure_target = structure.and_then(|structure| {
+            node.struct_id
+                .as_deref()
+                .and_then(|id| structure.struct_ids.get(id).copied())
+                .or_else(|| structure.page_first_elem.get(&node.page_index).copied())
+                .or(structure.document_oid)
+        });
+        let destination = match structure_target {
+            Some(elem_oid) => Value::Dictionary(vec![
+                (name("D"), page_destination),
+                (
+                    name("SD"),
+                    Value::Array(vec![reference(elem_oid), name("Fit")]),
+                ),
             ]),
-        ));
+            None => page_destination,
+        };
+        entries.push((name("Dest"), destination));
         if !node.children.is_empty() {
             let first = node.children[0];
             let last = *node.children.last().unwrap_or(&first);

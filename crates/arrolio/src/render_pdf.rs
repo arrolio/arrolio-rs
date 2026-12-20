@@ -73,19 +73,28 @@
 //!   `pdfaid:rev` 2020 and, for the `f`/`e` sub-variants,
 //!   `pdfaid:conformance` `F`/`E`; a catalog `/OutputIntents` entry with an
 //!   embedded sRGB IEC61966-2.1 ICC destination profile (required because
-//!   page content uses DeviceRGB).
+//!   page content uses DeviceRGB); a deterministic trailer `/ID`; the
+//!   document information dictionary is omitted (PDF/A-4 only permits an
+//!   Info dictionary with a `ModDate` entry); annotations carry the print
+//!   flag `/F 4`; PDF/A-4f embeds an `arrolio.txt` file in the catalog
+//!   `/Names /EmbeddedFiles` name tree.
 //! * PDF/UA-2 (`PdfUa2`) — XMP `pdfuaid:part` 2 with `pdfuaid:rev` 2024;
 //!   catalog `/Lang` (from [`DocumentMetadata::lang`], defaulting to `en`),
 //!   `/ViewerPreferences << /DisplayDocTitle true >>`, `/MarkInfo
 //!   << /Marked true >>`; structure elements declared in the PDF 2.0
 //!   standard structure namespace `http://iso.org/pdf2/ssn` under a single
-//!   `Document` root, with `Footnote` mapped to `FENote` and `H` to `H1`.
+//!   `Document` root, with `Footnote` mapped to `FENote` and `H` to `H1`;
+//!   pages carrying annotations declare `/Tabs /S`; annotations inside a
+//!   marked-content sequence carry a `/StructParent` key and are attached
+//!   to the enclosing structure element as `OBJR` children; outline
+//!   destinations carry a structure destination (`/SD`).
 //! * WTPDF 1.0 (`WtpdfReuse`, `WtpdfAccessibility`) — the PDF Declarations
 //!   `pdfd:conformsTo` claim
 //!   (`.../wtpdf#reuse1.0` / `.../wtpdf#accessibility1.0`) in XMP, plus the
-//!   PDF 2.0 structure namespace, `Document` root, `/Lang`, `/MarkInfo` and
-//!   display-title preference; the Accessibility profile also carries the
-//!   PDF/UA-2 identification.
+//!   PDF 2.0 structure namespace, `Document` root, `/Lang`, `/MarkInfo`,
+//!   display-title preference, `/Tabs`, annotation structure associations
+//!   and structure destinations shared with PDF/UA-2; the Accessibility
+//!   profile also carries the PDF/UA-2 identification.
 //!
 //! Every profile other than `None` requires embedded text fonts; runs that
 //! fall back to a standard-14 Type1 font are reported as `ARO-RENDERER-002`
@@ -854,6 +863,9 @@ fn pdf_name(text: &str) -> Value {
 struct LinkAnnotation {
     rect: [f64; 4],
     uri: Vec<u8>,
+    /// MCID of the enclosing marked-content sequence, used to attach the
+    /// annotation to its structure element through an `OBJR` dictionary.
+    enclosing_mcid: Option<u32>,
 }
 
 /// One optional content group (OCG) registered from a `BeginLayer` op, in
@@ -1027,6 +1039,8 @@ struct Renderer<'a> {
     page_layers: BTreeSet<String>,
     diagnostics: &'a mut Vec<Diagnostic>,
     reported_images: BTreeSet<String>,
+    /// Stack of MCIDs for currently open marked-content sequences.
+    marked_stack: Vec<u32>,
 }
 
 impl<'a> Renderer<'a> {
@@ -1053,6 +1067,7 @@ impl<'a> Renderer<'a> {
             page_layers: BTreeSet::new(),
             diagnostics,
             reported_images: BTreeSet::new(),
+            marked_stack: Vec::new(),
         }
     }
 
@@ -1085,11 +1100,13 @@ impl<'a> Renderer<'a> {
                     let name = sanitize_name(tag);
                     self.content
                         .extend(format!("/{name} << /MCID {mcid} >> BDC\n").as_bytes());
+                    self.marked_stack.push(*mcid);
                     open_marked += 1;
                 }
                 Op::EndMarkedContent => {
                     if open_marked > 0 {
                         self.content.extend_from_slice(b"EMC\n");
+                        self.marked_stack.pop();
                         open_marked -= 1;
                     }
                 }
@@ -2111,6 +2128,7 @@ impl<'a> Renderer<'a> {
         self.annotations.push(LinkAnnotation {
             rect: [x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2)],
             uri: href.into_bytes(),
+            enclosing_mcid: self.marked_stack.last().copied(),
         });
     }
 }
@@ -2197,6 +2215,7 @@ fn assemble(document: &Document) -> Result<Vec<u8>> {
         out.extend_from_slice(&claricle_pdf::serialize_indirect(object));
     }
 
+    let id = file_identifier(&out);
     let xref_offset = out.len();
     let size = oids.last().copied().unwrap_or(0) + 1;
     out.extend_from_slice(b"xref\n");
@@ -2220,12 +2239,31 @@ fn assemble(document: &Document) -> Result<Vec<u8>> {
             trailer_entries.push((key.clone(), value.clone()));
         }
     }
+    let has_id = trailer_entries
+        .iter()
+        .any(|(key, _)| matches!(key, Value::Name(name) if name == b"ID"));
+    if !has_id {
+        trailer_entries.push((
+            Value::name(b"ID"),
+            Value::Array(vec![Value::HexString(id.clone()), Value::HexString(id)]),
+        ));
+    }
     trailer_entries.push((Value::name(b"Size"), Value::Integer(size)));
     let trailer_bytes = claricle_pdf::serialize(&Value::Dictionary(trailer_entries))?;
     out.extend_from_slice(b"trailer\n");
     out.extend_from_slice(&trailer_bytes);
     out.extend_from_slice(format!("\nstartxref\n{xref_offset}\n%%EOF\n").as_bytes());
     Ok(out)
+}
+
+/// Deterministic 16-byte trailer `/ID` derived from the serialized objects.
+fn file_identifier(body: &[u8]) -> Vec<u8> {
+    let first = fnv1a64(body);
+    let second = fnv1a64(&first.to_le_bytes());
+    let mut bytes = Vec::with_capacity(16);
+    bytes.extend_from_slice(&first.to_be_bytes());
+    bytes.extend_from_slice(&second.to_be_bytes());
+    bytes
 }
 
 fn fill_attr(style: Option<&Style>) -> Option<String> {
