@@ -4,6 +4,15 @@
 
 - Add CSS and XSL-FO emitters by @[object]
 
+### Other
+
+- Release v0.1.7 by @[object]
+
+
+### Added
+
+- Add CSS and XSL-FO emitters by @[object]
+
 
 ### Added
 
