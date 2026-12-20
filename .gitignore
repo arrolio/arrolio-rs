@@ -39,16 +39,7 @@ Cargo.lock
 /.leptris-engine-wasm/
 .github/wasm-shim/*.o
 
-# Python packaging
-/python/build/
-/python/dist/
-/python/src/arrolio/lib/
-/python/.pytest_cache/
+# Python/TypeScript packaging moved to their own repositories.
 __pycache__/
 *.egg-info/
-
-# TypeScript packaging
-/ts/node_modules/
-/ts/dist/
-/ts/dist-test/
 node_modules/

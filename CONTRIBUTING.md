@@ -35,18 +35,19 @@ design set and the M0–M6 milestone issues live in
 - **Release artifacts**: a GitHub release tagged `arrolio-v<version>` (from
   release-plz) fires `release-binary.yml` (CLI + C ABI cdylib + header) and
   `wasm-publish.yml` (`@arrolio/wasm` on npm via trusted publishing).
-  `python-publish.yml` (PyPI wheels + audit) and `ts-publish.yml`
-  (`arrolio-ts` on npm) are dispatched manually after the owner-side
-  trusted-publisher registration exists; publish `@arrolio/wasm` before
-  `arrolio-ts`.
+  The Python runtime (`arrolio/arrolio-python`), the TypeScript runtime
+  (`arrolio/arrolio-ts`) and the Ruby gem (`arrolio/arrolio`) each live in
+  their own repository with their own build/publish workflows; publish
+  `@arrolio/wasm` before `arrolio-ts`.
 - **libleptris**: every native artifact links libleptris statically through
   `.github/scripts/build-libleptris-static.sh` (pinned `LEPTRIS_REF`), so
   no system libleptris is needed at install/run time. The wasm build
   compiles the pinned libleptris source in (`LEPTRIS_SRC_PATH`), uses
   Emscripten SDK 3.1.50 for the vendored yeptris build, and supplies
   `.github/wasm-shim/unistd.h` for the leptris wasm shim.
-- **Ruby gem**: the precompiled platform gems, cross-gem matrix and
-  installed-gem smoke live in the `arrolio` gem repository
+- **Other runtimes**: the Ruby gem lives in `arrolio/arrolio`
   (`.github/workflows/gem-build.yml` / `release.yml`, `oxidize-rb/cross-gem`
   with `.github/scripts/build-libleptris-static.sh` as the container
-  `pre-script`).
+  `pre-script`); Python wheels in `arrolio/arrolio-python`; the TypeScript
+  package in `arrolio/arrolio-ts`. The C ABI (`arrolio-ffi`) and the WASM
+  npm package (`@arrolio/wasm`) stay in this repository.
