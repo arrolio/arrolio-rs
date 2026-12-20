@@ -44,6 +44,7 @@ fn fonts() -> BTreeMap<String, FontResource> {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     )])
 }
@@ -63,6 +64,7 @@ fn presentation(ops: Vec<Op>, fonts: BTreeMap<String, FontResource>) -> PagePres
             colours: None,
             layers: None,
         },
+        character_grid: None,
     }
 }
 

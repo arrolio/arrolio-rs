@@ -21,6 +21,7 @@ fn times_fonts() -> BTreeMap<String, FontResource> {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     fonts
@@ -38,6 +39,7 @@ fn fonts_named(name: &str) -> BTreeMap<String, FontResource> {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     fonts
@@ -62,6 +64,7 @@ fn presentation(
             colours: None,
             layers: None,
         },
+        character_grid: None,
     }
 }
 

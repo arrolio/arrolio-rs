@@ -22,6 +22,9 @@
     "page": {
       "$ref": "#/$defs/page_ref"
     },
+    "character_grid": {
+      "$ref": "common.schema.json#/$defs/character_grid"
+    },
     "ops": {
       "type": "array",
       "items": {
@@ -123,6 +126,50 @@
         },
         "embedded": {
           "type": "boolean"
+        },
+        "vertical_metrics": {
+          "$ref": "#/$defs/vertical_metrics"
+        }
+      },
+      "additionalProperties": false
+    },
+    "vertical_metrics": {
+      "type": "object",
+      "description": "Vertical metrics hook (vmtx/VORG-derived) for vertical writing.",
+      "required": [
+        "default_advance",
+        "default_origin_y",
+        "vertical_advances",
+        "vertical_origins"
+      ],
+      "properties": {
+        "default_advance": {
+          "type": "integer"
+        },
+        "default_origin_y": {
+          "type": "integer"
+        },
+        "vertical_advances": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "vertical_origins": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
         }
       },
       "additionalProperties": false

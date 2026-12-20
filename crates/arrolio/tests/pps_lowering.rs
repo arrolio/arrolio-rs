@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use arrolio::common::{ImageRef, PathCommand, PathOp, Point, Rect, Size};
+use arrolio::common::{CharacterGrid, ImageRef, PathCommand, PathOp, Point, Rect, Size};
+use arrolio::font_embed::VerticalMetrics;
 use arrolio::language::{parse_pps, print_pps};
 use arrolio::pps::{lower_psm, DrawBody, Op};
 use arrolio::psm::{
@@ -90,6 +91,39 @@ fn glyph_runs_carry_deterministic_ids_anchors_and_ivs() {
     assert_eq!(run.variation_selectors, Some(vec![0xE0100]));
     let text = print_pps(&pages[0]).expect("prints");
     assert_eq!(parse_pps(&text).expect("parses"), pages[0]);
+}
+
+#[test]
+fn page_character_grid_and_font_vertical_metrics_hooks_round_trip() {
+    let grid = CharacterGrid {
+        char_pitch: 18.0,
+        line_pitch: 24.0,
+        chars_per_line: 12,
+        lines_per_page: 10,
+    };
+    let json = fixture("psm", "valid-minimal.json");
+    let mut document: LayoutDocument = serde_json::from_str(&json).unwrap();
+    document.pages[0].character_grid = Some(grid);
+    let pages = lower_psm(&document);
+    assert_eq!(pages[0].character_grid, Some(grid));
+
+    let metrics = VerticalMetrics {
+        default_advance: 1000,
+        default_origin_y: 880,
+        vertical_advances: vec![(2, 1000)],
+        vertical_origins: vec![(2, 880)],
+    };
+    let mut page = pages[0].clone();
+    for font in page.resources.fonts.as_mut().unwrap().values_mut() {
+        font.vertical_metrics = Some(metrics.clone());
+    }
+    let text = print_pps(&page).expect("prints");
+    let parsed = parse_pps(&text).expect("parses");
+    assert_eq!(parsed, page);
+    assert_eq!(
+        parsed.resources.fonts.unwrap()["F1"].vertical_metrics,
+        Some(metrics)
+    );
 }
 
 #[test]

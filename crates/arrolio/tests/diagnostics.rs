@@ -449,6 +449,7 @@ fn font_resource(name: &str) -> FontResource {
         to_unicode: None,
         subset: None,
         embedded: None,
+        vertical_metrics: None,
     }
 }
 
@@ -492,6 +493,7 @@ fn presentation(
             colours: None,
             layers: None,
         },
+        character_grid: None,
     }
 }
 

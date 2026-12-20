@@ -93,6 +93,7 @@ fn font_resource() -> FontResource {
         to_unicode: None,
         subset: None,
         embedded: None,
+        vertical_metrics: None,
     }
 }
 
@@ -177,6 +178,7 @@ fn sample_presentation() -> PagePresentation {
             colours: None,
             layers: None,
         },
+        character_grid: None,
     }
 }
 

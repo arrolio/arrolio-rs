@@ -31,11 +31,13 @@ pub fn parse(input: &str) -> Result<PagePresentation> {
         )));
     }
     let mut page = None;
+    let mut character_grid = None;
     let mut ops = None;
     let mut resources = None;
     for (key, value) in &document.fields {
         match key.as_str() {
             "page" => page = Some(syntax::value_to_json(value, &form_to_json)?),
+            "character_grid" => character_grid = Some(syntax::value_to_json(value, &form_to_json)?),
             "ops" => ops = Some(ops_to_json(value)?),
             "resources" => resources = Some(syntax::value_to_json(value, &form_to_json)?),
             other => {
@@ -56,6 +58,9 @@ pub fn parse(input: &str) -> Result<PagePresentation> {
         "page".to_string(),
         page.ok_or_else(|| language_error("missing required field `page`"))?,
     );
+    if let Some(character_grid) = character_grid {
+        root.insert("character_grid".to_string(), character_grid);
+    }
     root.insert(
         "ops".to_string(),
         ops.ok_or_else(|| language_error("missing required field `ops`"))?,
@@ -71,23 +76,27 @@ pub fn parse(input: &str) -> Result<PagePresentation> {
 
 /// Prints a `PagePresentation` in the canonical PPS language.
 pub fn print(presentation: &PagePresentation) -> Result<String> {
-    let fields = vec![
-        ("page".to_string(), page_ref_value(&presentation.page)),
-        (
-            "ops".to_string(),
-            Value::List(
-                presentation
-                    .ops
-                    .iter()
-                    .map(op_value)
-                    .collect::<Result<Vec<_>>>()?,
-            ),
+    let mut fields = vec![("page".to_string(), page_ref_value(&presentation.page))];
+    if let Some(grid) = &presentation.character_grid {
+        fields.push((
+            "character_grid".to_string(),
+            syntax::json_to_value(&serde_json::to_value(grid)?),
+        ));
+    }
+    fields.push((
+        "ops".to_string(),
+        Value::List(
+            presentation
+                .ops
+                .iter()
+                .map(op_value)
+                .collect::<Result<Vec<_>>>()?,
         ),
-        (
-            "resources".to_string(),
-            resources_value(&presentation.resources)?,
-        ),
-    ];
+    ));
+    fields.push((
+        "resources".to_string(),
+        resources_value(&presentation.resources)?,
+    ));
     let root = syntax::Document {
         dialect: "pps".to_string(),
         version: presentation.schema_version.clone(),
@@ -283,6 +292,12 @@ fn font_resource_value(font: &FontResource) -> Result<Value> {
     }
     if let Some(embedded) = font.embedded {
         fields.push(("embedded".to_string(), Value::Bool(embedded)));
+    }
+    if let Some(vertical_metrics) = &font.vertical_metrics {
+        fields.push((
+            "vertical_metrics".to_string(),
+            syntax::json_to_value(&serde_json::to_value(vertical_metrics)?),
+        ));
     }
     Ok(Value::Map(fields))
 }

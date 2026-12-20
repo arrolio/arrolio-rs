@@ -38,6 +38,7 @@ fn empty_page(
             colours: None,
             layers: None,
         },
+        character_grid: None,
     }
 }
 
@@ -53,6 +54,7 @@ fn times_font() -> BTreeMap<String, FontResource> {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     fonts
@@ -335,6 +337,7 @@ fn unknown_font_falls_back_to_helvetica_and_bad_size_is_an_error() {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     let page = empty_page(

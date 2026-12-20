@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 use ttf_parser::{head, hhea, loca, maxp, os2, vorg, GlyphId};
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{ModelError, Result};
 use crate::font_tables;
 use crate::gsub::{language_system_tag, LocalizedSubstitutions, VerticalSubstitutions};
@@ -25,7 +27,7 @@ pub fn is_variation_selector(character: char) -> bool {
 
 /// Vertical metrics for a PDF vertical font (`/DW2`, `/W2` and `/VORG` on
 /// a CIDFontType2), in 1000-unit PDF glyph space.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerticalMetrics {
     /// Default vertical advance (`DW2[0]`), the em advance.
     pub default_advance: i64,
