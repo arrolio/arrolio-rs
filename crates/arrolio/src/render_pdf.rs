@@ -51,7 +51,9 @@
 //!   `LayerResource.default_visible: Some(false)` places the OCG in `/OFF`
 //!   instead of `/ON`.
 //! * link annotations — `BeginAnnotation` with a `rect` and a text/`href`
-//!   target become `/Subtype /Link` annotations on the page.
+//!   target become `/Subtype /Link` URI annotations on the page; structured
+//!   `goto`/`dest` targets become GoTo actions pointing at a page
+//!   destination.
 //!
 //! Constructs the renderer cannot express are skipped without failing the
 //! render (missing or unparsable font/image files, JPEG2000 and unavailable
@@ -860,9 +862,17 @@ fn pdf_name(text: &str) -> Value {
     Value::name(text.as_bytes().to_vec())
 }
 
+enum LinkTarget {
+    Uri(Vec<u8>),
+    /// 1-based destination page number for a GoTo link.
+    Destination {
+        page: u32,
+    },
+}
+
 struct LinkAnnotation {
     rect: [f64; 4],
-    uri: Vec<u8>,
+    target: LinkTarget,
     /// MCID of the enclosing marked-content sequence, used to attach the
     /// annotation to its structure element through an `OBJR` dictionary.
     enclosing_mcid: Option<u32>,
@@ -2109,7 +2119,7 @@ impl<'a> Renderer<'a> {
             );
             return;
         };
-        let Some(href) = annotation_href(target) else {
+        let Some(target) = annotation_target(target) else {
             let mut extra = serde_json::Map::new();
             extra.insert(
                 "reason".to_string(),
@@ -2117,12 +2127,12 @@ impl<'a> Renderer<'a> {
             );
             self.report(
                 "ARO-RENDERER-006",
-                "link annotation has no href target; annotation skipped".to_string(),
+                "link annotation has no href or GoTo target; annotation skipped".to_string(),
                 extra,
             );
             return;
         };
-        if href.is_empty() {
+        if matches!(&target, LinkTarget::Uri(uri) if uri.is_empty()) {
             let mut extra = serde_json::Map::new();
             extra.insert(
                 "reason".to_string(),
@@ -2139,7 +2149,7 @@ impl<'a> Renderer<'a> {
         let (x2, y2) = self.pdf_point(rect.x + rect.width, rect.y + rect.height);
         self.annotations.push(LinkAnnotation {
             rect: [x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2)],
-            uri: href.into_bytes(),
+            target,
             enclosing_mcid: self.marked_stack.last().copied(),
         });
     }
@@ -2308,15 +2318,37 @@ fn normalize_rect(rect: crate::common::Rect) -> crate::common::Rect {
     }
 }
 
-fn annotation_href(target: &Option<AnnotationTarget>) -> Option<String> {
+fn annotation_target(target: &Option<AnnotationTarget>) -> Option<LinkTarget> {
     match target.as_ref()? {
-        AnnotationTarget::Text(text) => Some(text.clone()),
-        AnnotationTarget::Structured(map) => map
-            .get("href")
-            .or_else(|| map.get("url"))
-            .or_else(|| map.get("uri"))
-            .and_then(|value| value.as_str())
-            .map(str::to_string),
+        AnnotationTarget::Text(text) => Some(LinkTarget::Uri(text.clone().into_bytes())),
+        AnnotationTarget::Structured(map) => {
+            if let Some(href) = map
+                .get("href")
+                .or_else(|| map.get("url"))
+                .or_else(|| map.get("uri"))
+                .and_then(|value| value.as_str())
+            {
+                return Some(LinkTarget::Uri(href.as_bytes().to_vec()));
+            }
+            ["goto", "dest", "destination"]
+                .into_iter()
+                .find_map(|key| map.get(key))
+                .and_then(destination_page)
+                .map(|page| LinkTarget::Destination { page })
+        }
+    }
+}
+
+/// Parses a GoTo destination target: a 1-based page number, or an object
+/// carrying `{ "page": n }` (with optional extra keys ignored for now).
+fn destination_page(value: &serde_json::Value) -> Option<u32> {
+    match value {
+        serde_json::Value::Number(number) => number
+            .as_u64()
+            .and_then(|page| u32::try_from(page).ok())
+            .filter(|page| *page >= 1),
+        serde_json::Value::Object(map) => map.get("page").and_then(destination_page),
+        _ => None,
     }
 }
 
