@@ -2,6 +2,11 @@
 
 ### Added
 
+- Carry deterministic text anchors and variation selectors on glyph runs by @[object]
+
+
+### Added
+
 - Support GoTo page destinations for link annotations by @[object]
 
 ### Other
