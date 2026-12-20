@@ -25,7 +25,10 @@
 
 The Rust implementation issues live in this repository. The architecture
 design set and the M0–M6 milestone issues live in
-[arrolio/design](https://github.com/arrolio/design).
+[arrolio/design](https://github.com/arrolio/design). The language
+specifications (RS 1000–1004) live in
+[arrolio/docs](https://github.com/arrolio/docs) and are published at
+https://www.arrolio.org/docs/.
 
 ## Releases and precompiled packages
 
