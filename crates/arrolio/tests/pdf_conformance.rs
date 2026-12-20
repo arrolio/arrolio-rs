@@ -555,6 +555,7 @@ fn conformance_profiles_report_unembedded_standard_fonts() {
         &RenderOptions {
             font_paths,
             conformance: PdfConformance::PdfA4,
+            ..RenderOptions::default()
         },
     )
     .expect("renders document");

@@ -15,7 +15,7 @@ use ttf_parser::{head, hhea, loca, maxp, os2, vorg, GlyphId};
 
 use crate::error::{ModelError, Result};
 use crate::font_tables;
-use crate::gsub::VerticalSubstitutions;
+use crate::gsub::{language_system_tag, LocalizedSubstitutions, VerticalSubstitutions};
 
 /// Whether `character` is a Unicode variation selector (VS1–VS16 in
 /// U+FE00–U+FE0F or VS17–VS256 in U+E0100–U+E01EF).
@@ -116,6 +116,11 @@ pub struct EmbeddedFont {
     /// Vertical glyph substitutions (`vert` / `vrt2`) from the source
     /// font's `GSUB` table, keyed by original glyph id.
     pub vertical_substitutions: BTreeMap<u16, u16>,
+    /// Language-localized glyph substitutions (`locl`) retained in this
+    /// subset, keyed by original glyph id. Empty when no language was
+    /// requested or the font declares no `locl` mapping. When several
+    /// languages are retained, the first mapping for each glyph wins.
+    pub localized_substitutions: BTreeMap<u16, u16>,
 }
 
 impl EmbeddedFont {
@@ -153,6 +158,22 @@ struct SubsetBuild {
     variation_to_gid: BTreeMap<(u32, u32), u16>,
 }
 
+/// Options for subsetting or embedding a font.
+///
+/// The default options retain no variation sequences, no vertical glyph
+/// forms, and no language-localized glyph forms.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EmbedOptions<'a> {
+    /// Ideographic Variation Sequences `(base, selector)` to retain.
+    pub variations: &'a [(char, char)],
+    /// Retain the vertical glyph substitutions (`vrt2` / `vert`) of every
+    /// requested glyph.
+    pub vertical: bool,
+    /// BCP 47 language tag (e.g. `zh-Hant`) selecting `GSUB` `locl`
+    /// localized glyph substitutions to retain.
+    pub language: Option<&'a str>,
+}
+
 /// Parses a TrueType font and produces Type0/CIDFontType2 embedding data,
 /// mirroring Ruby `Arrolio::Font::Embedder`.
 #[derive(Debug, Clone)]
@@ -167,6 +188,7 @@ pub struct Embedder {
     vertical_ascender: Option<i16>,
     vorg_default_y: Option<i16>,
     vorg_origins: BTreeMap<u16, i16>,
+    gsub_data: Option<Vec<u8>>,
     vertical_substitutions: VerticalSubstitutions,
     units_per_em: u16,
     font_bbox: [i64; 4],
@@ -208,7 +230,9 @@ impl Embedder {
             }
             None => (None, BTreeMap::new()),
         };
-        let vertical_substitutions = font_tables::table(&face, b"GSUB")
+        let gsub_data = font_tables::table(&face, b"GSUB").map(|table| table.to_vec());
+        let vertical_substitutions = gsub_data
+            .as_deref()
             .map(VerticalSubstitutions::from_gsub_table)
             .unwrap_or_default();
         let head_table = font_tables::table(&face, b"head").and_then(head::Table::parse);
@@ -254,6 +278,7 @@ impl Embedder {
             vertical_ascender,
             vorg_default_y,
             vorg_origins,
+            gsub_data,
             vertical_substitutions,
             units_per_em,
             font_bbox,
@@ -334,6 +359,51 @@ impl Embedder {
         self.vertical_glyph_id(
             self.glyph_id_for_codepoint_with_variation(codepoint, variation_selector),
         )
+    }
+
+    /// The font's `GSUB` language-localized glyph substitutions (`locl`)
+    /// for the BCP 47 `language` tag (e.g. `zh-Hant`).
+    pub fn localized_substitutions(&self, language: &str) -> LocalizedSubstitutions {
+        let Some(tag) = language_system_tag(language) else {
+            return LocalizedSubstitutions::default();
+        };
+        self.gsub_data
+            .as_deref()
+            .map(|table| LocalizedSubstitutions::from_gsub_table(table, Some(tag)))
+            .unwrap_or_default()
+    }
+
+    /// The localized-form glyph id for `glyph_id` (`GSUB` `locl`) in
+    /// `language`, or `glyph_id` when the font has no localized form.
+    pub fn localized_glyph_id(&self, language: &str, glyph_id: u16) -> u16 {
+        self.localized_substitutions(language).substitute(glyph_id)
+    }
+
+    /// The original-font localized-form glyph id for `codepoint` in
+    /// `language`.
+    pub fn localized_glyph_id_for_codepoint(&self, language: &str, codepoint: u32) -> u16 {
+        self.localized_glyph_id(language, self.glyph_id_for_codepoint(codepoint))
+    }
+
+    /// The original-font localized-form glyph id for `codepoint` with an
+    /// optional Ideographic Variation Sequence selector, applying `locl`
+    /// after the variation glyph is selected.
+    pub fn localized_glyph_id_for_codepoint_with_variation(
+        &self,
+        language: &str,
+        codepoint: u32,
+        variation_selector: Option<u32>,
+    ) -> u16 {
+        self.localized_glyph_id(
+            language,
+            self.glyph_id_for_codepoint_with_variation(codepoint, variation_selector),
+        )
+    }
+
+    /// The subset-state localized-form glyph id for `codepoint` after
+    /// [`Embedder::embed`] / [`Embedder::embed_with_options`].
+    pub fn subset_localized_gid_for_codepoint(&self, language: &str, codepoint: u32) -> u16 {
+        self.localized_glyph_id(language, self.subset_gid_for_codepoint(codepoint))
     }
 
     /// The subset-state vertical-form glyph id for `codepoint` after
@@ -447,7 +517,49 @@ impl Embedder {
         variations: &[(char, char)],
         vertical: bool,
     ) -> Result<SubsetFont> {
-        let build = self.build_subset(codepoints, variations, vertical)?;
+        self.subset_with_options(
+            codepoints,
+            &EmbedOptions {
+                variations,
+                vertical,
+                language: None,
+            },
+        )
+    }
+
+    /// Subsets the font retaining the glyphs selected by `options`:
+    /// variation sequences, vertical substitutions (`vrt2` / `vert`) and
+    /// language-localized substitutions (`locl`).
+    pub fn subset_with_options(
+        &self,
+        codepoints: &[u32],
+        options: &EmbedOptions<'_>,
+    ) -> Result<SubsetFont> {
+        let localized = self.localized_map(options.language);
+        let localized_maps: Vec<&LocalizedSubstitutions> = localized.iter().collect();
+        let build = self.build_subset(
+            codepoints,
+            options.variations,
+            options.vertical,
+            &localized_maps,
+        )?;
+        Ok(SubsetFont {
+            bytes: build.bytes,
+            gid_map: build.gid_map,
+        })
+    }
+
+    /// Like [`Embedder::subset_with_options`], also retaining the localized
+    /// glyph substitutions of every language in `languages`.
+    pub fn subset_with_languages(
+        &self,
+        codepoints: &[u32],
+        options: &EmbedOptions<'_>,
+        languages: &[&str],
+    ) -> Result<SubsetFont> {
+        let localized_maps = self.localized_maps(languages);
+        let refs: Vec<&LocalizedSubstitutions> = localized_maps.iter().collect();
+        let build = self.build_subset(codepoints, options.variations, options.vertical, &refs)?;
         Ok(SubsetFont {
             bytes: build.bytes,
             gid_map: build.gid_map,
@@ -490,7 +602,79 @@ impl Embedder {
         variations: &[(char, char)],
         vertical: bool,
     ) -> Result<EmbeddedFont> {
-        let build = self.build_subset(codepoints, variations, vertical)?;
+        self.embed_with_options(
+            codepoints,
+            &EmbedOptions {
+                variations,
+                vertical,
+                language: None,
+            },
+        )
+    }
+
+    /// Like [`Embedder::embed_with_variations_and_vertical`], also
+    /// retaining the language-localized glyph substitutions (`GSUB`
+    /// `locl`) for `language` when given. `locl` selects the localized
+    /// base glyph first; vertical substitution is then applied to that
+    /// localized glyph. Localized and vertical glyphs are included in the
+    /// subset closure, their widths, and `ToUnicode` (mapped back to the
+    /// base code point unless another code point owns the glyph).
+    pub fn embed_with_variations_and_vertical_and_language(
+        &mut self,
+        codepoints: &[u32],
+        variations: &[(char, char)],
+        vertical: bool,
+        language: Option<&str>,
+    ) -> Result<EmbeddedFont> {
+        self.embed_with_options(
+            codepoints,
+            &EmbedOptions {
+                variations,
+                vertical,
+                language,
+            },
+        )
+    }
+
+    /// Like [`Embedder::embed`], also retaining the language-localized
+    /// glyph substitutions (`locl`) for `language`.
+    pub fn embed_with_language(
+        &mut self,
+        codepoints: &[u32],
+        language: &str,
+    ) -> Result<EmbeddedFont> {
+        self.embed_with_options(
+            codepoints,
+            &EmbedOptions {
+                variations: &[],
+                vertical: false,
+                language: Some(language),
+            },
+        )
+    }
+
+    /// Embeds the font retaining the glyphs selected by `options`.
+    pub fn embed_with_options(
+        &mut self,
+        codepoints: &[u32],
+        options: &EmbedOptions<'_>,
+    ) -> Result<EmbeddedFont> {
+        let languages: Vec<&str> = options.language.into_iter().collect();
+        self.embed_with_languages(codepoints, options, &languages)
+    }
+
+    /// Like [`Embedder::embed_with_options`], retaining localized glyphs
+    /// for every language in `languages` (for example a document-level
+    /// language plus per-run language overrides).
+    pub fn embed_with_languages(
+        &mut self,
+        codepoints: &[u32],
+        options: &EmbedOptions<'_>,
+        languages: &[&str],
+    ) -> Result<EmbeddedFont> {
+        let localized_maps = self.localized_maps(languages);
+        let refs: Vec<&LocalizedSubstitutions> = localized_maps.iter().collect();
+        let build = self.build_subset(codepoints, options.variations, options.vertical, &refs)?;
         let cp_to_gid: BTreeMap<u32, u16> = self
             .unicode_to_gid
             .iter()
@@ -508,9 +692,10 @@ impl Embedder {
                 to_unicode_order.push((gid, base));
             }
         }
-        // Vertical substitution glyphs likewise map back to their base
-        // code point (or variation's base code point) in ToUnicode.
-        if vertical {
+        // Localized and vertical substitution glyphs likewise map back to
+        // their base code point (or variation's base code point) in
+        // ToUnicode.
+        if options.vertical || !refs.is_empty() {
             let mut candidates: Vec<(u16, u32)> = cp_to_gid
                 .iter()
                 .map(|(&codepoint, &gid)| (gid, codepoint))
@@ -522,15 +707,30 @@ impl Embedder {
                     .map(|(&(base, _selector), &gid)| (gid, base)),
             );
             for (gid, base_codepoint) in candidates {
-                let substituted = self.vertical_glyph_id(gid);
-                if substituted == gid || !build.closure.contains(&substituted) {
+                let mut record = |substituted: u16| {
+                    if substituted != gid && build.closure.contains(&substituted) {
+                        if let std::collections::btree_map::Entry::Vacant(entry) =
+                            gid_to_cp.entry(substituted)
+                        {
+                            entry.insert(base_codepoint);
+                            to_unicode_order.push((substituted, base_codepoint));
+                        }
+                    }
+                };
+                if refs.is_empty() {
+                    if options.vertical {
+                        record(self.vertical_glyph_id(gid));
+                    }
                     continue;
                 }
-                if let std::collections::btree_map::Entry::Vacant(entry) =
-                    gid_to_cp.entry(substituted)
-                {
-                    entry.insert(base_codepoint);
-                    to_unicode_order.push((substituted, base_codepoint));
+                for map in &refs {
+                    let localized = map.substitute(gid);
+                    if localized != gid {
+                        record(localized);
+                    }
+                    if options.vertical {
+                        record(self.vertical_glyph_id(localized));
+                    }
                 }
             }
         }
@@ -548,6 +748,12 @@ impl Embedder {
         let retained_gids: Vec<u16> = to_unicode_order.iter().map(|(gid, _)| *gid).collect();
         let vertical_metrics = self.build_vertical_metrics(&retained_gids);
         let to_unicode = build_tounicode_stream(&to_unicode_order);
+        let mut localized_substitutions = BTreeMap::new();
+        for map in &localized_maps {
+            for (&gid, &substituted) in map.substitutions() {
+                localized_substitutions.entry(gid).or_insert(substituted);
+            }
+        }
         self.subset_maps = Some(SubsetMaps {
             cp_to_gid: cp_to_gid.clone(),
             variation_to_gid: build.variation_to_gid.clone(),
@@ -567,7 +773,25 @@ impl Embedder {
             cap_height: self.cap_height,
             vertical_metrics,
             vertical_substitutions: self.vertical_substitutions.substitutions().clone(),
+            localized_substitutions,
         })
+    }
+
+    fn localized_map(&self, language: Option<&str>) -> Option<LocalizedSubstitutions> {
+        let language = language?;
+        let map = self.localized_substitutions(language);
+        (!map.is_empty()).then_some(map)
+    }
+
+    fn localized_maps(&self, languages: &[&str]) -> Vec<LocalizedSubstitutions> {
+        let mut maps: Vec<LocalizedSubstitutions> = Vec::new();
+        for language in languages {
+            let map = self.localized_substitutions(language);
+            if !map.is_empty() && !maps.contains(&map) {
+                maps.push(map);
+            }
+        }
+        maps
     }
 
     fn build_vertical_metrics(&self, gids: &[u16]) -> VerticalMetrics {
@@ -611,6 +835,7 @@ impl Embedder {
         codepoints: &[u32],
         variations: &[(char, char)],
         vertical: bool,
+        localized_maps: &[&LocalizedSubstitutions],
     ) -> Result<SubsetBuild> {
         let face = font_tables::raw_face(&self.data).ok_or_else(|| {
             ModelError::Validation(format!("failed to parse font {}", self.font_path.display()))
@@ -645,12 +870,15 @@ impl Embedder {
                 requested.insert(gid);
             }
         }
+        if !localized_maps.is_empty() {
+            let base: Vec<u16> = requested.iter().copied().collect();
+            for map in localized_maps {
+                requested.extend(base.iter().map(|gid| map.substitute(*gid)));
+            }
+        }
         if vertical {
-            let substituted: Vec<u16> = requested
-                .iter()
-                .map(|gid| self.vertical_glyph_id(*gid))
-                .collect();
-            requested.extend(substituted);
+            let base: Vec<u16> = requested.iter().copied().collect();
+            requested.extend(base.iter().map(|gid| self.vertical_glyph_id(*gid)));
         }
         requested.insert(0);
         for gid in &requested {
@@ -764,12 +992,16 @@ impl Embedder {
 
 /// Converts a Unicode string into a 2-byte-big-endian glyph-id sequence
 /// for an Identity-H-encoded CIDFont, mirroring Ruby
-/// `Arrolio::Font::TextEncoder`. A vertical encoder additionally applies
-/// the font's `vrt2` / `vert` glyph substitutions to every encoded glyph.
-#[derive(Debug, Clone, Copy)]
+/// `Arrolio::Font::TextEncoder`. An encoder configured with a language
+/// applies the font's `locl` localized glyph substitutions, and a vertical
+/// encoder additionally applies the font's `vrt2` / `vert` glyph
+/// substitutions to every encoded glyph (after `locl`).
+#[derive(Debug, Clone)]
 pub struct TextEncoder<'a> {
     embedder: &'a Embedder,
     vertical: bool,
+    language: Option<String>,
+    localized: LocalizedSubstitutions,
 }
 
 impl<'a> TextEncoder<'a> {
@@ -778,13 +1010,42 @@ impl<'a> TextEncoder<'a> {
         Self {
             embedder,
             vertical: false,
+            language: None,
+            localized: LocalizedSubstitutions::default(),
         }
     }
 
     /// Creates an encoder, enabling `vrt2` / `vert` vertical glyph
     /// substitution when `vertical` is true.
     pub fn with_vertical(embedder: &'a Embedder, vertical: bool) -> Self {
-        Self { embedder, vertical }
+        Self::with_vertical_and_language(embedder, vertical, None)
+    }
+
+    /// Creates a horizontal encoder applying the font's `GSUB` `locl`
+    /// localized glyph substitutions for `language` (a BCP 47 tag such as
+    /// `zh-Hant`).
+    pub fn with_language(embedder: &'a Embedder, language: &str) -> Self {
+        Self::with_vertical_and_language(embedder, false, Some(language))
+    }
+
+    /// Creates an encoder applying `locl` localized glyph substitution
+    /// for `language` (when given) and optionally `vrt2` / `vert`
+    /// vertical substitution. `locl` is applied first, then vertical
+    /// substitution to the localized glyph.
+    pub fn with_vertical_and_language(
+        embedder: &'a Embedder,
+        vertical: bool,
+        language: Option<&str>,
+    ) -> Self {
+        let localized = language
+            .map(|language| embedder.localized_substitutions(language))
+            .unwrap_or_default();
+        Self {
+            embedder,
+            vertical,
+            language: language.map(str::to_string),
+            localized,
+        }
     }
 
     pub fn embedder(&self) -> &'a Embedder {
@@ -797,12 +1058,24 @@ impl<'a> TextEncoder<'a> {
         self.vertical
     }
 
+    /// The BCP 47 language tag selected for `locl` substitution, if any.
+    pub fn language(&self) -> Option<&str> {
+        self.language.as_deref()
+    }
+
+    /// The localized glyph substitutions resolved for this encoder's
+    /// language.
+    pub fn localized_substitutions(&self) -> &LocalizedSubstitutions {
+        &self.localized
+    }
+
     /// Encodes `text` as big-endian glyph ids. A base character followed
     /// by a variation selector (`U+FE00`–`U+FE0F` or `U+E0100`–`U+E01EF`)
     /// is emitted as a single glyph id resolved through the font's UVS
     /// mapping (falling back to the base glyph when the sequence is
-    /// undefined); the selector itself is not encoded. In vertical mode
-    /// each glyph id is replaced by its `vrt2` / `vert` substitute.
+    /// undefined); the selector itself is not encoded. With a language,
+    /// each glyph id is replaced by its `locl` substitute; in vertical
+    /// mode it is then replaced by its `vrt2` / `vert` substitute.
     pub fn encode(&self, text: &str) -> Vec<u8> {
         self.encode_with(text, self.vertical)
     }
@@ -840,6 +1113,9 @@ impl<'a> TextEncoder<'a> {
                 index += 1;
                 gid
             };
+            if !self.localized.is_empty() {
+                gid = self.localized.substitute(gid);
+            }
             if vertical {
                 gid = self.embedder.vertical_glyph_id(gid);
             }

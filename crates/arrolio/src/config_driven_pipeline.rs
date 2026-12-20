@@ -237,6 +237,8 @@ impl ConfigDrivenPipeline {
         let document_metadata = DocumentMetadata {
             title: metadata_string(&document_metadata, "title"),
             author: metadata_string(&document_metadata, "author"),
+            lang: metadata_string(&document_metadata, "lang")
+                .or_else(|| (!psm.document.lang.is_empty()).then(|| psm.document.lang.clone())),
             ..DocumentMetadata::default()
         };
         render_document_with_options_and_report(

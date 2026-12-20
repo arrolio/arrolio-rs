@@ -273,6 +273,7 @@ pub fn render_pdf_report(
     let options = RenderOptions {
         font_paths: pipeline.resolved_font_paths_for_renderer(),
         conformance,
+        ..RenderOptions::default()
     };
     pipeline.render_with_options(xml, metadata, &options)
 }

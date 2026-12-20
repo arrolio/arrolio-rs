@@ -1,6 +1,8 @@
 //! Synthetic TrueType font builder shared by the font subsystem and PDF
 //! embedding integration tests.
 
+#![allow(dead_code)]
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -540,4 +542,214 @@ pub fn write_font(path: &Path, bytes: &[u8]) {
         fs::create_dir_all(parent).expect("create fixture directory");
     }
     fs::write(path, bytes).expect("write fixture");
+}
+
+/// Feature record for [`build_gsub`].
+pub struct GsubFeatureDef<'a> {
+    pub tag: &'a str,
+    pub lookups: &'a [u16],
+}
+
+/// Named LangSys record for [`GsubScriptDef`].
+pub struct GsubLangSysDef<'a> {
+    pub tag: &'a str,
+    pub features: &'a [u16],
+}
+
+/// Script record for [`build_gsub`]: a default LangSys plus optional named
+/// LangSys records (e.g. `ZHT ` for Traditional Chinese `locl`).
+pub struct GsubScriptDef<'a> {
+    pub tag: &'a str,
+    pub default_features: &'a [u16],
+    pub lang_systems: &'a [GsubLangSysDef<'a>],
+}
+
+fn gsub_coverage(glyphs: &[u16]) -> Vec<u8> {
+    let mut out = Vec::new();
+    push_u16(&mut out, 1);
+    push_u16(&mut out, glyphs.len() as u16);
+    for &glyph in glyphs {
+        push_u16(&mut out, glyph);
+    }
+    out
+}
+
+/// A SingleSubst format 1 subtable (`glyph + delta`).
+pub fn gsub_single_delta(glyphs: &[u16], delta: i16) -> Vec<u8> {
+    let coverage = gsub_coverage(glyphs);
+    let mut out = Vec::new();
+    push_u16(&mut out, 1);
+    push_u16(&mut out, 6);
+    push_i16(&mut out, delta);
+    out.extend_from_slice(&coverage);
+    out
+}
+
+/// A SingleSubst format 2 subtable (`glyphs[i] -> substitutes[i]`).
+pub fn gsub_single_array(glyphs: &[u16], substitutes: &[u16]) -> Vec<u8> {
+    assert_eq!(glyphs.len(), substitutes.len());
+    let coverage = gsub_coverage(glyphs);
+    let header = 6 + 2 * substitutes.len();
+    let mut out = Vec::new();
+    push_u16(&mut out, 2);
+    push_u16(&mut out, header as u16);
+    push_u16(&mut out, substitutes.len() as u16);
+    for &substitute in substitutes {
+        push_u16(&mut out, substitute);
+    }
+    out.extend_from_slice(&coverage);
+    out
+}
+
+/// Wraps a subtable in a GSUB Extension (lookup type 7, format 1) subtable.
+pub fn gsub_extension_wrapped(subtable: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::new();
+    push_u16(&mut out, 1);
+    push_u16(&mut out, 1);
+    push_u32(&mut out, 8);
+    out.extend_from_slice(&subtable);
+    out
+}
+
+/// A GSUB Lookup table with the given type and subtables.
+pub fn gsub_lookup_table(lookup_type: u16, subtables: &[Vec<u8>]) -> Vec<u8> {
+    let header = 6 + 2 * subtables.len();
+    let mut out = Vec::new();
+    push_u16(&mut out, lookup_type);
+    push_u16(&mut out, 0);
+    push_u16(&mut out, subtables.len() as u16);
+    let mut offset = header;
+    for subtable in subtables {
+        push_u16(&mut out, offset as u16);
+        offset += subtable.len();
+    }
+    for subtable in subtables {
+        out.extend_from_slice(subtable);
+    }
+    out
+}
+
+fn gsub_lang_sys(features: &[u16]) -> Vec<u8> {
+    let mut out = Vec::new();
+    push_u16(&mut out, 0); // lookupOrder
+    push_u16(&mut out, 0xFFFF); // requiredFeatureIndex
+    push_u16(&mut out, features.len() as u16);
+    for &index in features {
+        push_u16(&mut out, index);
+    }
+    out
+}
+
+fn gsub_script_list(scripts: &[GsubScriptDef<'_>]) -> Vec<u8> {
+    let tables: Vec<Vec<u8>> = scripts
+        .iter()
+        .map(|script| {
+            let default_lang_sys = gsub_lang_sys(script.default_features);
+            let named: Vec<Vec<u8>> = script
+                .lang_systems
+                .iter()
+                .map(|lang_sys| {
+                    assert_eq!(lang_sys.tag.len(), 4, "LangSys tags are four bytes");
+                    gsub_lang_sys(lang_sys.features)
+                })
+                .collect();
+            let header_size = 4 + 6 * script.lang_systems.len();
+            let mut offset = header_size + default_lang_sys.len();
+            let mut table = Vec::new();
+            push_u16(&mut table, header_size as u16);
+            push_u16(&mut table, script.lang_systems.len() as u16);
+            for (lang_sys, bytes) in script.lang_systems.iter().zip(&named) {
+                table.extend_from_slice(lang_sys.tag.as_bytes());
+                push_u16(&mut table, offset as u16);
+                offset += bytes.len();
+            }
+            table.extend_from_slice(&default_lang_sys);
+            for bytes in &named {
+                table.extend_from_slice(bytes);
+            }
+            table
+        })
+        .collect();
+    let mut out = Vec::new();
+    push_u16(&mut out, scripts.len() as u16);
+    let header = 2 + 6 * scripts.len();
+    let mut offset = header;
+    for (script, table) in scripts.iter().zip(&tables) {
+        assert_eq!(script.tag.len(), 4, "Script tags are four bytes");
+        out.extend_from_slice(script.tag.as_bytes());
+        push_u16(&mut out, offset as u16);
+        offset += table.len();
+    }
+    for table in &tables {
+        out.extend_from_slice(table);
+    }
+    out
+}
+
+fn gsub_feature_list(features: &[GsubFeatureDef<'_>]) -> Vec<u8> {
+    let tables: Vec<Vec<u8>> = features
+        .iter()
+        .map(|feature| {
+            assert_eq!(feature.tag.len(), 4, "Feature tags are four bytes");
+            let mut table = Vec::new();
+            push_u16(&mut table, 0);
+            push_u16(&mut table, feature.lookups.len() as u16);
+            for &index in feature.lookups {
+                push_u16(&mut table, index);
+            }
+            table
+        })
+        .collect();
+    let mut out = Vec::new();
+    push_u16(&mut out, features.len() as u16);
+    let header = 2 + 6 * features.len();
+    let mut offset = header;
+    for (feature, table) in features.iter().zip(&tables) {
+        out.extend_from_slice(feature.tag.as_bytes());
+        push_u16(&mut out, offset as u16);
+        offset += table.len();
+    }
+    for table in &tables {
+        out.extend_from_slice(table);
+    }
+    out
+}
+
+fn gsub_lookup_list(lookups: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    push_u16(&mut out, lookups.len() as u16);
+    let header = 2 + 2 * lookups.len();
+    let mut offset = header;
+    for lookup in lookups {
+        push_u16(&mut out, offset as u16);
+        offset += lookup.len();
+    }
+    for lookup in lookups {
+        out.extend_from_slice(lookup);
+    }
+    out
+}
+
+/// Builds a synthetic raw `GSUB` table with the given features, scripts
+/// (default and named LangSys records) and lookups.
+pub fn build_gsub(
+    features: &[GsubFeatureDef<'_>],
+    scripts: &[GsubScriptDef<'_>],
+    lookups: &[Vec<u8>],
+) -> Vec<u8> {
+    let script_list = gsub_script_list(scripts);
+    let feature_list = gsub_feature_list(features);
+    let lookup_list = gsub_lookup_list(lookups);
+    let mut out = Vec::new();
+    push_u32(&mut out, 0x0001_0000);
+    let script_offset = 10u16;
+    let feature_offset = script_offset + script_list.len() as u16;
+    let lookup_offset = feature_offset + feature_list.len() as u16;
+    push_u16(&mut out, script_offset);
+    push_u16(&mut out, feature_offset);
+    push_u16(&mut out, lookup_offset);
+    out.extend_from_slice(&script_list);
+    out.extend_from_slice(&feature_list);
+    out.extend_from_slice(&lookup_list);
+    out
 }

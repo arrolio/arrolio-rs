@@ -132,7 +132,17 @@ pub fn render_document_with_options_and_report(
     options: &RenderOptions,
 ) -> Result<RenderReport> {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let embedded = prepare_embedded_fonts(pages, &options.font_paths, &mut diagnostics);
+    let language = metadata
+        .and_then(|metadata| metadata.lang.as_deref())
+        .filter(|lang| !lang.is_empty())
+        .map(str::to_string)
+        .or_else(|| options.lang.clone().filter(|lang| !lang.is_empty()));
+    let embedded = prepare_embedded_fonts(
+        pages,
+        &options.font_paths,
+        language.as_deref(),
+        &mut diagnostics,
+    );
     let mut registries = RenderRegistries::new();
     let mut rendered: Vec<RenderedPage> = Vec::with_capacity(pages.len());
     for page in pages {
@@ -142,6 +152,7 @@ pub fn render_document_with_options_and_report(
             page.height,
             &mut registries,
             &embedded,
+            language.as_deref(),
             &mut diagnostics,
         )?);
     }
@@ -334,6 +345,7 @@ pub fn render_document_with_options_and_report(
         .and_then(|metadata| metadata.lang.as_deref())
         .filter(|lang| !lang.is_empty())
         .map(str::to_string)
+        .or_else(|| options.lang.clone().filter(|lang| !lang.is_empty()))
         .or_else(|| {
             conformance
                 .uses_pdf2_structure_namespace()
