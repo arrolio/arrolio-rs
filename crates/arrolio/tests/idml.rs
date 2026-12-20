@@ -715,3 +715,38 @@ fn zip_reader_supports_deflate_entries() {
     // Truncated archives are rejected cleanly.
     assert!(read_zip(&out[..out.len() - 10]).is_err());
 }
+
+#[test]
+fn real_idml_gem_fixtures_parse_and_round_trip() {
+    for (name, bytes) in [
+        (
+            "article-1photo.idml",
+            &include_bytes!("fixtures/idml/article-1photo.idml")[..],
+        ),
+        (
+            "4-pages.idml",
+            &include_bytes!("fixtures/idml/4-pages.idml")[..],
+        ),
+        (
+            "interview.idml",
+            &include_bytes!("fixtures/idml/interview.idml")[..],
+        ),
+        (
+            "2articles-1photo.idml",
+            &include_bytes!("fixtures/idml/2articles-1photo.idml")[..],
+        ),
+    ] {
+        let parsed = parse_idml(bytes).unwrap_or_else(|err| panic!("{name} parses: {err}"));
+        assert!(
+            !parsed.content.body.is_empty(),
+            "{name}: expected content blocks from IDML stories"
+        );
+        let exported = to_idml(&parsed.content, &parsed.layout_spec)
+            .unwrap_or_else(|err| panic!("{name} exports: {err}"));
+        let reparsed = parse_idml(&exported).unwrap_or_else(|err| panic!("{name} reparse: {err}"));
+        assert!(
+            !reparsed.content.body.is_empty(),
+            "{name}: reparse lost content"
+        );
+    }
+}
