@@ -4,6 +4,22 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (dictionary hyphenation with Liang patterns, design #15)
+
+- `hyphenation`: Knuth–Liang pattern algorithm — `Hyphenator`
+  (`from_patterns`, `from_tex_file`, `hyphenate`, `hyphenate_word`,
+  minima), exceptions, global language registry
+  (`register_patterns`, `register_hyphenator`, `hyphenator`,
+  `hyphenate`).
+- `hyphenate`/`hyphenation_lang` style plumbing (YAML `hyphenate`,
+  `hyphenation_lang`; CSS `hyphens: auto|manual|none`) through
+  `common::Style`, `Definition`, `TextStyle`, `ParagraphRun`.
+- Line breaking: `BreakKind::Hyphen` opportunities, hyphen width in
+  line metrics, hyphen insertion on break in greedy and Knuth–Plass
+  (penalty) layouts; Latin words only, CJK untouched.
+- 10 tests in `tests/hyphenation.rs`; full suite at 818 passed,
+  1 ignored.
+
 ### Added — 2026-12-20 (OpenType pair kerning, design #15)
 
 - `gpos::Kerning`: GPOS `kern` feature parser (ScriptList/FeatureList/

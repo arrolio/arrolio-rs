@@ -315,6 +315,14 @@
           "type": "boolean",
           "description": "Horizontal pair kerning: apply the font's OpenType kern feature (GPOS PairPos or legacy kern table) to adjacent character pairs (CSS font-kerning: normal | auto -> true, none -> false)."
         },
+        "hyphenate": {
+          "type": "boolean",
+          "description": "Dictionary hyphenation: allow line breaks inside words at hyphenator break points, inserting a hyphen at the line end (CSS hyphens: auto -> true, manual | none -> false)."
+        },
+        "hyphenation_lang": {
+          "type": "string",
+          "description": "Language tag selecting a registered hyphenation pattern set (e.g. en)."
+        },
         "indent": {
           "oneOf": [
             {

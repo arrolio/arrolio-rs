@@ -507,6 +507,13 @@ pub struct Style {
     /// unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_kerning: Option<bool>,
+    /// Dictionary hyphenation (CSS `hyphens: auto` → `Some(true)`,
+    /// `manual`/`none` → `Some(false)`). Absent leaves hyphenation off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyphenate: Option<bool>,
+    /// Language tag selecting a registered hyphenation pattern set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyphenation_lang: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indent: Option<Indent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

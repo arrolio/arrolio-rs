@@ -1105,6 +1105,8 @@ fn styled_run(text: impl Into<String>, style: &TextStyle) -> ParagraphRun {
     run.wavy = style.wavy;
     run.side_line = style.side_line.clone();
     run.font_kerning = style.font_kerning;
+    run.hyphenate = style.hyphenate;
+    run.hyphenation_lang = style.hyphenation_lang.clone();
     run
 }
 

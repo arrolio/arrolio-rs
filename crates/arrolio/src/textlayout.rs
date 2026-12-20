@@ -1,8 +1,11 @@
 //! Paragraph line breaking: first-fit greedy breaker mirroring the Ruby
 //! `Arrolio::TextLayout::Greedy` / `BreakOpportunity` / `Line`.
 
+use std::sync::Arc;
+
 use crate::common::Alignment;
 use crate::fontmetrics::GlyphMeasurer;
+use crate::hyphenation::{self, Hyphenator};
 use crate::psm::Orientation;
 
 mod bidi;
@@ -274,6 +277,16 @@ pub struct ParagraphRun {
     /// Whether horizontal pair kerning is enabled for this run (OpenType
     /// `kern` feature / legacy `kern` table). Off by default.
     pub font_kerning: bool,
+    /// Whether dictionary hyphenation is enabled for this run. Off by
+    /// default; breaks are added only when a [`Hyphenator`] is attached
+    /// or `hyphenation_lang` resolves in the global registry.
+    pub hyphenate: bool,
+    /// Language tag selecting a registered hyphenation pattern set
+    /// (see [`crate::hyphenation::hyphenator`]).
+    pub hyphenation_lang: Option<String>,
+    /// Explicit hyphenator attached to the run (takes precedence over
+    /// `hyphenation_lang`).
+    pub hyphenator: Option<Arc<Hyphenator>>,
 }
 
 impl ParagraphRun {
@@ -298,6 +311,9 @@ impl ParagraphRun {
             vertical_orientation: None,
             tate_chu_yoko: false,
             font_kerning: false,
+            hyphenate: false,
+            hyphenation_lang: None,
+            hyphenator: None,
         }
     }
 }
@@ -306,6 +322,9 @@ impl ParagraphRun {
 pub enum BreakKind {
     Start,
     Soft,
+    /// Optional dictionary hyphenation break: breaking here inserts a
+    /// hyphen at the end of the preceding line.
+    Hyphen,
     Forced,
     End,
 }
@@ -413,15 +432,57 @@ pub(crate) fn uax14_break_cuts(text: &str) -> Vec<usize> {
     cuts
 }
 
+/// The hyphenator for `run`: an attached [`Hyphenator`] wins, otherwise
+/// the run's `hyphenation_lang` is looked up in the global registry.
+/// Returns `None` when hyphenation is disabled or unresolved.
+pub(crate) fn run_hyphenator(run: &ParagraphRun) -> Option<Arc<Hyphenator>> {
+    if !run.hyphenate {
+        return None;
+    }
+    if let Some(hyphenator) = &run.hyphenator {
+        return Some(hyphenator.clone());
+    }
+    run.hyphenation_lang
+        .as_deref()
+        .and_then(hyphenation::hyphenator)
+}
+
+/// Allowed hyphenation cuts inside every ASCII alphabetic word of `text`,
+/// as character offsets relative to `text`.
+pub(crate) fn hyphenation_cuts(text: &str, hyphenator: &Hyphenator) -> Vec<usize> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut cuts = Vec::new();
+    let mut index = 0usize;
+    while index < chars.len() {
+        if !chars[index].is_ascii_alphabetic() {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < chars.len() && chars[index].is_ascii_alphabetic() {
+            index += 1;
+        }
+        let word: String = chars[start..index].iter().collect();
+        for boundary in hyphenator.hyphenate(&word) {
+            let cut = start + boundary;
+            if cut > start && cut < index && !cuts.contains(&cut) {
+                cuts.push(cut);
+            }
+        }
+    }
+    cuts
+}
+
 /// All candidate break positions in the run sequence, following Unicode
 /// UAX #14 (CJK ideographs break between each other; kinsoku opening and
 /// closing punctuation stays attached) plus explicit forced breaks at
 /// newlines. The candidates are further filtered by
 /// [`kinsoku::line_start_prohibited`] / [`kinsoku::line_end_prohibited`]
 /// (no break before a closing mark, none after an opening mark).
-/// Hyphenation is limited to the explicit break opportunities encoded in
-/// the text (U+00AD soft hyphen, hyphen/em-dash breaks from UAX #14);
-/// dictionary-driven hyphenation is not enabled by default.
+/// Runs with hyphenation enabled add [`BreakKind::Hyphen`] candidates at
+/// dictionary hyphenation points inside ASCII alphabetic words; without
+/// hyphenation only the explicit break opportunities encoded in the text
+/// (U+00AD soft hyphen, hyphen/em-dash breaks from UAX #14) are present.
 pub fn break_opportunities(
     runs: &[ParagraphRun],
     measurer: &GlyphMeasurer,
@@ -457,6 +518,9 @@ pub(crate) fn next_char_in_runs(
 pub(crate) struct BreakScan {
     pub(crate) opportunities: Vec<BreakOpportunity>,
     pub(crate) cuts: Vec<usize>,
+    /// Hyphen advance contributed when a line ends at the corresponding
+    /// opportunity (zero except at [`BreakKind::Hyphen`] opportunities).
+    pub(crate) hyphen_widths: Vec<f64>,
     chars: Vec<char>,
     widths: Vec<f64>,
     base_widths: Vec<f64>,
@@ -465,14 +529,20 @@ pub(crate) struct BreakScan {
 
 impl BreakScan {
     /// Width of the line spanning character cuts `[start_cut, end_cut)`:
-    /// the cumulative prefix width minus the pair adjustment that
-    /// straddles the end boundary (it belongs to the next line) and the
-    /// line-end punctuation compression of the last character.
-    pub(crate) fn line_width(&self, start_cut: usize, end_cut: usize) -> f64 {
+    /// the cumulative prefix width plus any trailing hyphen advance minus
+    /// the pair adjustment that straddles the end boundary (it belongs to
+    /// the next line) and the line-end punctuation compression of the
+    /// last character.
+    pub(crate) fn line_width_with_hyphen(
+        &self,
+        start_cut: usize,
+        end_cut: usize,
+        hyphen_width: f64,
+    ) -> f64 {
         if end_cut <= start_cut {
             return 0.0;
         }
-        let raw = self.width_before[end_cut] - self.width_before[start_cut];
+        let raw = self.width_before[end_cut] - self.width_before[start_cut] + hyphen_width;
         raw - self.boundary_pair_adjustment(end_cut) - self.line_end_compression(end_cut)
     }
 
@@ -509,7 +579,9 @@ fn scan_breaks(
     let mut text = String::new();
     let mut chars: Vec<char> = Vec::new();
     let mut owners: Vec<(usize, usize)> = Vec::new();
+    let mut run_starts: Vec<usize> = Vec::with_capacity(runs.len());
     for (run_index, run) in runs.iter().enumerate() {
+        run_starts.push(chars.len());
         for (char_offset, character) in run.text.chars().enumerate() {
             text.push(character);
             chars.push(character);
@@ -542,12 +614,13 @@ fn scan_breaks(
         width_before.push(cumulative);
     }
 
-    let mut pending: Vec<(usize, u8, BreakOpportunity)> = Vec::new();
+    let mut pending: Vec<(usize, u8, f64, BreakOpportunity)> = Vec::new();
     for cut in uax14_break_cuts(&text) {
         if let Some(&(run_index, char_offset)) = owners.get(cut) {
             pending.push((
                 cut,
                 0,
+                0.0,
                 BreakOpportunity {
                     run_index,
                     char_offset,
@@ -557,12 +630,37 @@ fn scan_breaks(
             ));
         }
     }
+    for (run_index, run) in runs.iter().enumerate() {
+        let Some(hyphenator) = run_hyphenator(run) else {
+            continue;
+        };
+        let run_start = run_starts[run_index];
+        let run_measurer = measurer_for(run, measurer);
+        let hyphen_width = measure.measured_text_width(&run_measurer, run, "-", None);
+        for local_cut in hyphenation_cuts(&run.text, &hyphenator) {
+            let cut = run_start + local_cut;
+            if let Some(&(owner_run, char_offset)) = owners.get(cut) {
+                pending.push((
+                    cut,
+                    0,
+                    hyphen_width,
+                    BreakOpportunity {
+                        run_index: owner_run,
+                        char_offset,
+                        width_before: width_before[cut] + hyphen_width,
+                        kind: BreakKind::Hyphen,
+                    },
+                ));
+            }
+        }
+    }
     for (global_index, &character) in chars.iter().enumerate() {
         if character == '\n' {
             if let Some(&(run_index, char_offset)) = owners.get(global_index) {
                 pending.push((
                     global_index,
                     1,
+                    0.0,
                     BreakOpportunity {
                         run_index,
                         char_offset,
@@ -573,10 +671,29 @@ fn scan_breaks(
             }
         }
     }
-    pending.sort_by_key(|(position, priority, _)| (*position, *priority));
+    pending.sort_by_key(|(position, priority, _, _)| (*position, *priority));
+    let mut deduped: Vec<(usize, u8, f64, BreakOpportunity)> = Vec::with_capacity(pending.len());
+    for entry in pending {
+        if let Some(last) = deduped.last_mut() {
+            if last.0 == entry.0 {
+                let keep_new = match (last.3.kind, entry.3.kind) {
+                    (_, BreakKind::Forced) => true,
+                    (BreakKind::Forced, _) => false,
+                    (BreakKind::Soft, BreakKind::Hyphen) => true,
+                    _ => false,
+                };
+                if keep_new {
+                    *last = entry;
+                }
+                continue;
+            }
+        }
+        deduped.push(entry);
+    }
 
-    let mut opportunities = Vec::with_capacity(pending.len() + 2);
-    let mut cuts = Vec::with_capacity(pending.len() + 2);
+    let mut opportunities = Vec::with_capacity(deduped.len() + 2);
+    let mut cuts = Vec::with_capacity(deduped.len() + 2);
+    let mut hyphen_widths = Vec::with_capacity(deduped.len() + 2);
     opportunities.push(BreakOpportunity {
         run_index: 0,
         char_offset: 0,
@@ -584,9 +701,11 @@ fn scan_breaks(
         kind: BreakKind::Start,
     });
     cuts.push(0);
-    for (position, _, opportunity) in pending {
+    hyphen_widths.push(0.0);
+    for (position, _, hyphen_width, opportunity) in deduped {
         opportunities.push(opportunity);
         cuts.push(position);
+        hyphen_widths.push(hyphen_width);
     }
     opportunities.push(BreakOpportunity {
         run_index: runs.len(),
@@ -595,9 +714,11 @@ fn scan_breaks(
         kind: BreakKind::End,
     });
     cuts.push(chars.len());
+    hyphen_widths.push(0.0);
     BreakScan {
         opportunities,
         cuts,
+        hyphen_widths,
         chars,
         widths,
         base_widths,
@@ -623,7 +744,8 @@ fn line_width_for(scan: &BreakScan, start_index: usize, end_index: usize) -> f64
         .get(end_index)
         .copied()
         .unwrap_or(scan.chars.len());
-    scan.line_width(start_cut, end_cut)
+    let hyphen_width = scan.hyphen_widths.get(end_index).copied().unwrap_or(0.0);
+    scan.line_width_with_hyphen(start_cut, end_cut, hyphen_width)
 }
 
 /// First-fit greedy line layout (linear time, FOP's default).
@@ -698,6 +820,7 @@ pub(crate) fn greedy_layout_with_measure(
                 },
             );
             scan.cuts.insert(index + 1, forced_cut + 1);
+            scan.hyphen_widths.insert(index + 1, 0.0);
             line_start = index + 1;
             index += 2;
             continue;
@@ -821,9 +944,12 @@ fn build_placed_runs(
         if s_off >= e_off || e_off > chars.len() {
             continue;
         }
-        let slice: String = chars[s_off..e_off].iter().collect();
+        let mut slice: String = chars[s_off..e_off].iter().collect();
         if slice.is_empty() {
             continue;
+        }
+        if end_opportunity.kind == BreakKind::Hyphen && run_index == end_run {
+            slice.push('-');
         }
         let mut sub_run = run.clone();
         sub_run.text = slice;

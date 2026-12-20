@@ -2014,6 +2014,11 @@ fn parse_style_property(
             "none" => single("font_kerning", SlotValue::Bool(false)),
             _ => Err(PropertyProblem::Invalid),
         },
+        "hyphens" => match trimmed.to_ascii_lowercase().as_str() {
+            "auto" => single("hyphenate", SlotValue::Bool(true)),
+            "manual" | "none" => single("hyphenate", SlotValue::Bool(false)),
+            _ => Err(PropertyProblem::Invalid),
+        },
         "text-emphasis" | "text-emphasis-style" => {
             if trimmed.is_empty() {
                 Err(PropertyProblem::Invalid)
@@ -3023,10 +3028,12 @@ impl Compiler {
 // Finalization: cascade, styles, page masters, generated content
 // ---------------------------------------------------------------------------
 
-const INHERITABLE_SLOTS: [&str; 13] = [
+const INHERITABLE_SLOTS: [&str; 15] = [
     "font",
     "font_fallbacks",
     "font_kerning",
+    "hyphenate",
+    "hyphenation_lang",
     "size",
     "color",
     "align",
@@ -3281,6 +3288,16 @@ fn finalize_style(map: &BTreeMap<String, SlotValue>) -> Style {
             "font_kerning" => {
                 if let SlotValue::Bool(flag) = value {
                     style.font_kerning = Some(*flag);
+                }
+            }
+            "hyphenate" => {
+                if let SlotValue::Bool(flag) = value {
+                    style.hyphenate = Some(*flag);
+                }
+            }
+            "hyphenation_lang" => {
+                if let SlotValue::Text(text) = value {
+                    style.hyphenation_lang = Some(text.clone());
                 }
             }
             "indent" => {
