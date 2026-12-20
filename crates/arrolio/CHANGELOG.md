@@ -2,6 +2,11 @@
 
 ### Added
 
+- Carry character grid and vertical metrics hooks by @[object]
+
+
+### Added
+
 - Carry deterministic text anchors and variation selectors on glyph runs by @[object]
 
 
