@@ -511,12 +511,14 @@ fn underline_draws_in_frame_for_rotated_and_vertical_runs() {
                     to_unicode: None,
                     subset: None,
                     embedded: None,
+                    vertical_metrics: None,
                 },
             )])),
             images: None,
             colours: None,
             layers: None,
         },
+        character_grid: None,
     };
     let bytes = render_pdf(&page, 100.0, 100.0).expect("renders without crashing");
     let content = content_stream(&bytes);

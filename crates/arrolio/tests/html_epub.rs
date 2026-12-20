@@ -325,6 +325,7 @@ fn sample_presentation(number: u32) -> PagePresentation {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     PagePresentation {
@@ -372,6 +373,7 @@ fn sample_presentation(number: u32) -> PagePresentation {
             colours: None,
             layers: None,
         },
+        character_grid: None,
     }
 }
 

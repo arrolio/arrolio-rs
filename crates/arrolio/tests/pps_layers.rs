@@ -39,6 +39,7 @@ fn times_fonts() -> BTreeMap<String, FontResource> {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     fonts
@@ -59,6 +60,7 @@ fn layer_page(ops: Vec<Op>, layers: Option<BTreeMap<String, LayerResource>>) -> 
             colours: None,
             layers,
         },
+        character_grid: None,
     }
 }
 

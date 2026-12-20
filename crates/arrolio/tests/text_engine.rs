@@ -489,6 +489,7 @@ fn pdf_reverses_glyphs_and_advances_for_rtl_runs() {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     let page = PagePresentation {
@@ -522,6 +523,7 @@ fn pdf_reverses_glyphs_and_advances_for_rtl_runs() {
             colours: None,
             layers: None,
         },
+        character_grid: None,
     };
     let bytes = render_pdf(&page, 100.0, 100.0).expect("renders");
     let content = content_stream(&bytes);

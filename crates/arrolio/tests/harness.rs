@@ -38,6 +38,7 @@ fn rendered_pdf_text() -> Vec<u8> {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     let run = |text: &str, y: f64| Op::GlyphText {
@@ -72,6 +73,7 @@ fn rendered_pdf_text() -> Vec<u8> {
             colours: None,
             layers: None,
         },
+        character_grid: None,
     };
     render_pdf(&page, 595.28, 841.89).expect("renders fixture PDF")
 }

@@ -20,6 +20,9 @@ pub struct PagePresentation {
     pub schema: String,
     pub schema_version: String,
     pub page: PageRef,
+    /// Character grid (字格/行格) carried from the PSM page, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character_grid: Option<crate::common::CharacterGrid>,
     pub ops: Vec<Op>,
     pub resources: Resources,
 }
@@ -91,6 +94,9 @@ pub struct FontResource {
     pub subset: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embedded: Option<bool>,
+    /// Vertical metrics hook (vmtx/VORG-derived) for vertical writing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_metrics: Option<crate::font_embed::VerticalMetrics>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,6 +338,7 @@ pub fn lower_psm_with_diagnostics(
                             to_unicode: None,
                             subset: None,
                             embedded: None,
+                            vertical_metrics: None,
                         },
                     )
                 })
@@ -571,6 +578,7 @@ fn lower_page(
             number: page.number,
             page_master: Some(page.page_master.clone()),
         },
+        character_grid: page.character_grid,
         ops,
         resources: resources.clone(),
     }

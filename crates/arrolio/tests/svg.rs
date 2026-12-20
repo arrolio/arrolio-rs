@@ -19,6 +19,7 @@ fn page(ops: Vec<Op>) -> PagePresentation {
             to_unicode: None,
             subset: None,
             embedded: None,
+            vertical_metrics: None,
         },
     );
     let mut images = BTreeMap::new();
@@ -45,6 +46,7 @@ fn page(ops: Vec<Op>) -> PagePresentation {
             colours: None,
             layers: None,
         },
+        character_grid: None,
     }
 }
 
