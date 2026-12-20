@@ -2575,6 +2575,9 @@ fn run_offsets(run: &ParagraphRun, x_offset: f64) -> Option<Vec<Point>> {
         Some(BaselineShift::Sup) => -run.font_size * 0.4,
         None => 0.0,
     };
+    let round = |value: f64| (value * 1_000_000.0).round() / 1_000_000.0;
+    let x_offset = round(x_offset);
+    let shift_y = round(shift_y);
     if x_offset == 0.0 && shift_y == 0.0 {
         None
     } else {
