@@ -17,6 +17,15 @@ name = "arrolio"
 name = "arrolio"
 path = "src/bin/arrolio.rs"
 
+[features]
+default = []
+# Ruby bindings: `arrolio::ffi::ruby` defines the `Arrolio::Native` module
+# (magnus / rb-sys) for the arrolio gem's native extension.
+ruby = ["dep:magnus"]
+# WebAssembly bindings: `arrolio::ffi::wasm` exposes the JSON-level
+# interface through wasm-bindgen and compiles libleptris into the crate.
+wasm = ["dep:wasm-bindgen", "dep:console_error_panic_hook", "leptris/wasm"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -30,6 +39,9 @@ flate2 = { workspace = true }
 unicode-bidi = { workspace = true }
 unicode-linebreak = { workspace = true }
 yeptris = { workspace = true }
+magnus = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
+console_error_panic_hook = { workspace = true, optional = true }
 
 [dev-dependencies]
 jsonschema = { workspace = true }

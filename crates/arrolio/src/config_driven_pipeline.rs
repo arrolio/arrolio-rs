@@ -81,6 +81,36 @@ impl ConfigDrivenPipeline {
         })
     }
 
+    /// Loads the flavor from in-memory sources instead of a directory.
+    ///
+    /// Used by embedders without a filesystem (WebAssembly) and by FFI
+    /// callers that ship the flavor configuration as text. Relative
+    /// `font_paths` are left as given (there is no flavor directory to
+    /// resolve them against). The manifest is not loaded.
+    pub fn from_sources(
+        flavor_name: impl Into<String>,
+        layout_spec_yml: &str,
+        adapter_rules_yml: &str,
+        flow_rules_yml: &str,
+    ) -> Result<Self> {
+        let layout_source = non_null_yaml(style::parse_yaml(layout_spec_yml)?);
+        let layout_spec = layout_spec::Loader::build_from_hash(&layout_source)?;
+        let adapter_rules = non_null_yaml(style::parse_yaml(adapter_rules_yml)?);
+        let flow_rules = non_null_yaml(style::parse_yaml(flow_rules_yml)?);
+        Ok(Self {
+            flavor_dir: PathBuf::from(flavor_name.into()),
+            layout_spec,
+            adapter_rules,
+            flow_rules,
+            manifest: None,
+            input_path: None,
+            extra_image_dirs: Vec::new(),
+            logo_path: None,
+            strict: false,
+            max_passes: DEFAULT_MAX_PASSES,
+        })
+    }
+
     pub fn with_input_path(mut self, input_path: impl Into<String>) -> Self {
         self.input_path = Some(input_path.into());
         self
@@ -565,12 +595,15 @@ fn load_yaml_file(flavor_dir: &Path, filename: &str) -> Result<Value> {
     let source = std::fs::read_to_string(&path).map_err(|error| {
         ModelError::Validation(format!("could not read {}: {error}", path.display()))
     })?;
-    let value = style::parse_yaml(&source)?;
-    Ok(if value.is_null() {
+    Ok(non_null_yaml(style::parse_yaml(&source)?))
+}
+
+fn non_null_yaml(value: Value) -> Value {
+    if value.is_null() {
         Value::Object(Map::new())
     } else {
         value
-    })
+    }
 }
 
 fn load_layout_spec(flavor_dir: &Path) -> Result<LayoutSpec> {

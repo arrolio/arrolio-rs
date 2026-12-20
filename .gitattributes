@@ -12,3 +12,6 @@ crates/arrolio/tests/fixtures/hanology/** text eol=lf
 
 # Embedded sRGB ICC profile: binary bytes must round-trip untouched.
 crates/arrolio/data/*.icc -text
+
+# Shell scripts run on Windows Git Bash too: LF only.
+*.sh text eol=lf

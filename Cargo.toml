@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/arrolio",
+    "crates/arrolio-ffi",
 ]
 
 [workspace.package]
@@ -26,6 +27,9 @@ flate2 = "1"
 unicode-bidi = "0.3.18"
 unicode-linebreak = "0.1.5"
 yeptris = { version = "0.6.113", features = ["vendored"] }
+magnus = "0.9"
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
 
 [profile.release]
 opt-level = 3

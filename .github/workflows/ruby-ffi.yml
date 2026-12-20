@@ -1,0 +1,61 @@
+# Ruby FFI Integration Tests
+#
+# Builds arrolio with the `ruby` feature (magnus / rb-sys bindings that
+# define the `Arrolio::Native` module for the arrolio gem's native
+# extension) against a freshly built libleptris.
+#
+# The precompiled platform gem build + installed-gem smoke lives in the
+# arrolio gem repository (.github/workflows/gem-build.yml).
+
+name: Ruby FFI
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '**.rs'
+      - 'Cargo.toml'
+      - '.github/workflows/ruby-ffi.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**.rs'
+      - 'Cargo.toml'
+      - '.github/workflows/ruby-ffi.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LEPTRIS_REF: v1.9.470
+
+jobs:
+  ruby-ffi:
+    name: Ruby FFI Tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Bootstrap libleptris
+        run: bash .github/scripts/bootstrap-leptris.sh
+
+      - name: Check the ruby feature compiles
+        run: cargo check --features ruby
+
+      - name: Clippy the ruby feature
+        run: cargo clippy --features ruby -- -D warnings

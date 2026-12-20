@@ -1,0 +1,94 @@
+name: WASM Publish
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+# id-token: write is required for npm trusted publishing (OIDC);
+# no NPM_TOKEN secret is needed.
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  LEPTRIS_REF: v1.9.470
+
+jobs:
+  publish:
+    name: Build and publish @arrolio/wasm to npm
+    runs-on: ubuntu-latest
+    # Only the main crate's release tag publishes (release-plz may cut
+    # other tags); workflow_dispatch publishes manually.
+    if: startsWith(github.event.release.tag_name, 'arrolio-v') || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      - name: Install Emscripten SDK 3.1.50 (yeptris vendored browser build)
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.50
+          actions-cache-folder: emsdk-cache
+
+      - name: Build the Emscripten libc archive
+        run: embuilder build libc
+
+      - name: Fetch the pinned libleptris source
+        run: git clone --depth 1 --branch "$LEPTRIS_REF" https://github.com/leptris/leptris .leptris-engine-wasm
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      # Trusted publishing requires npm >= 11.5.1 (OIDC support).
+      # Node 24 bundles npm 11; Node 22 bundles npm 10, which cannot
+      # authenticate via OIDC.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      # wasm-pack requires a cdylib, but the crate stays rlib-only in the
+      # tree so normal workspace builds (and the Java/Ruby extension twin
+      # crates) keep plain rlib artifacts. Enable it just-in-time.
+      - name: Enable cdylib for wasm-pack
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("crates/arrolio/Cargo.toml")
+          text = path.read_text()
+          old = '[lib]\nname = "arrolio"\n'
+          new = '[lib]\nname = "arrolio"\ncrate-type = ["rlib", "cdylib"]\n'
+          assert old in text, "crates/arrolio/Cargo.toml [lib] block changed"
+          path.write_text(text.replace(old, new, 1))
+          PY
+
+      # Generated npm payload lives OUTSIDE the crate dir so it can never
+      # leak into a `cargo publish` tarball; /wasm/ is gitignored.
+      - name: Build wasm-pack
+        env:
+          LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
+          CFLAGS_wasm32_unknown_unknown: "-I${{ github.workspace }}/.github/wasm-shim"
+        run: wasm-pack build crates/arrolio --target web --scope arrolio --out-dir ../../wasm --release --features wasm
+
+      - name: Smoke the wasm package in Node
+        run: node .github/scripts/wasm_smoke.mjs wasm
+
+      - name: Prepare npm package
+        run: node .github/scripts/prepare_wasm_package.mjs wasm arrolio tools/wasm-README.md
+
+      - name: Publish to npm
+        run: cd wasm && npm publish --access public

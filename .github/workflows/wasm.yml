@@ -1,0 +1,112 @@
+# WASM Integration Tests
+#
+# Builds the `wasm` feature for wasm32-unknown-unknown (libleptris compiled
+# into the crate from the pinned source tree + the freestanding shim; yeptris
+# vendored via Emscripten SDK 3.1.50), runs the native wasm-feature clippy and
+# tests, and proves the wasm-pack output with a Node smoke.
+
+name: WASM
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '**.rs'
+      - 'Cargo.toml'
+      - '.github/workflows/wasm.yml'
+      - '.github/wasm-shim/**'
+  push:
+    branches: [main]
+    paths:
+      - '**.rs'
+      - 'Cargo.toml'
+      - '.github/workflows/wasm.yml'
+      - '.github/wasm-shim/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LEPTRIS_REF: v1.9.470
+  # libleptris >= 1.9.470 includes <unistd.h> for getcwd() in uri_base.c;
+  # the leptris crate's wasm shim does not ship it.
+  CFLAGS_wasm32_unknown_unknown: "-I.github/wasm-shim"
+
+jobs:
+  wasm:
+    name: WASM Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      - name: Install Emscripten SDK 3.1.50 (yeptris vendored browser build)
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.50
+          actions-cache-folder: emsdk-cache
+
+      - name: Build the Emscripten libc archive
+        run: embuilder build libc
+
+      - name: Fetch the pinned libleptris source
+        run: git clone --depth 1 --branch "$LEPTRIS_REF" https://github.com/leptris/leptris .leptris-engine-wasm
+
+      - name: Build for wasm32-unknown-unknown
+        env:
+          LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
+        run: cargo build --no-default-features --features wasm --target wasm32-unknown-unknown --lib
+
+      - name: Bootstrap libleptris for native checks
+        run: bash .github/scripts/bootstrap-leptris.sh
+
+      - name: Run clippy with the wasm feature
+        run: cargo clippy --no-default-features --features wasm -- -D warnings
+
+      - name: Run the ffi tests with the wasm feature
+        run: "cargo test --no-default-features --features wasm --lib ffi::"
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Enable cdylib for wasm-pack
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("crates/arrolio/Cargo.toml")
+          text = path.read_text()
+          old = '[lib]\nname = "arrolio"\n'
+          new = '[lib]\nname = "arrolio"\ncrate-type = ["rlib", "cdylib"]\n'
+          assert old in text, "crates/arrolio/Cargo.toml [lib] block changed"
+          path.write_text(text.replace(old, new, 1))
+          PY
+
+      - name: Build the wasm-pack package
+        env:
+          LEPTRIS_SRC_PATH: ${{ github.workspace }}/.leptris-engine-wasm
+          CFLAGS_wasm32_unknown_unknown: "-I${{ github.workspace }}/.github/wasm-shim"
+        run: wasm-pack build crates/arrolio --target web --scope arrolio --out-dir ../../wasm --release --features wasm
+
+      - name: Smoke the wasm package in Node
+        run: node .github/scripts/wasm_smoke.mjs wasm
