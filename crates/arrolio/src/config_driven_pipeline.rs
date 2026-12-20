@@ -110,6 +110,15 @@ impl ConfigDrivenPipeline {
         self
     }
 
+    /// Projects the named page template (or the flavor's default template
+    /// when `template_name` is `None`) into the engine's [`PageMaster`],
+    /// carrying the template's character grid, columns and classical page
+    /// furniture.
+    pub fn page_master(&self, template_name: Option<&str>) -> Result<PageMaster> {
+        let template = self.layout_spec.page_template(template_name)?;
+        Ok(page_master_from_template(template))
+    }
+
     /// Runs the layout passes and returns the typed Paged Stream Model.
     pub fn layout_psm(&self, xml: &str, metadata: &Metadata) -> Result<LayoutDocument> {
         let (outcome, _metadata) = self.layout_pages_resolved(xml, metadata)?;
@@ -368,8 +377,7 @@ impl ConfigDrivenPipeline {
         let base_flowables = builder.build(&document);
 
         let page_master_name = self.layout_spec.default_page_template.clone();
-        let template = self.layout_spec.page_template(None)?;
-        let master = page_master_from_template(template);
+        let master = self.page_master(Some(&page_master_name))?;
         let engine_layout_spec = engine_layout_spec(&self.layout_spec);
         let info = document_info(&document_metadata);
         let outcome = resolver::resolve_layout(
@@ -654,9 +662,9 @@ fn page_master_from_template(template: &layout_spec::PageTemplate) -> PageMaster
         }),
         bleed: None,
         regions,
-        columns: None,
+        columns: template.columns.clone(),
         character_grid: template.character_grid,
-        furniture: None,
+        furniture: template.furniture.clone(),
     }
 }
 

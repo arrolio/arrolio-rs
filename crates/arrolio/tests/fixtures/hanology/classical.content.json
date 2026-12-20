@@ -1,0 +1,207 @@
+{
+  "annotation_layers": [
+    {
+      "contributor": "C400",
+      "dynasty": "宋",
+      "id": "classical-notes",
+      "nature": "annotation",
+      "role": "annotator",
+      "title": "注釋"
+    }
+  ],
+  "annotations": [
+    {
+      "contributor": "C400",
+      "display_order": 8,
+      "headword": "孟母",
+      "id": "ann-1",
+      "kind": "commentary",
+      "layer": "classical-notes",
+      "order": 1,
+      "target": {
+        "end": 3,
+        "marker_id": 1,
+        "node": "tb-2",
+        "start": 1,
+        "type": "char_range"
+      },
+      "value": "孟軻之母，三遷其居以教子。"
+    },
+    {
+      "contributor": "C400",
+      "display_order": 8,
+      "headword": "竇燕山",
+      "id": "ann-2",
+      "kind": "commentary",
+      "layer": "classical-notes",
+      "order": 2,
+      "target": {
+        "end": 3,
+        "marker_id": 2,
+        "node": "tb-3",
+        "start": 0,
+        "type": "char_range"
+      },
+      "value": "竇禹鈞，五代人，教五子皆成器。"
+    }
+  ],
+  "body": [
+    {
+      "blocks": [
+        {
+          "id": "tb-0",
+          "inlines": [
+            {
+              "text": "人之初，性本善。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-1",
+          "inlines": [
+            {
+              "text": "性相近，習相遠。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-2",
+          "inlines": [
+            {
+              "text": "昔",
+              "type": "text"
+            },
+            {
+              "inlines": [
+                {
+                  "text": "孟母",
+                  "type": "text"
+                }
+              ],
+              "role": "proper_name",
+              "type": "span"
+            },
+            {
+              "text": "，擇鄰處。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        },
+        {
+          "id": "tb-3",
+          "inlines": [
+            {
+              "inlines": [
+                {
+                  "text": "竇燕山",
+                  "type": "text"
+                }
+              ],
+              "role": "proper_name",
+              "type": "span"
+            },
+            {
+              "text": "，有",
+              "type": "text"
+            },
+            {
+              "inlines": [
+                {
+                  "text": "義方",
+                  "type": "text"
+                }
+              ],
+              "role": "emphasis",
+              "type": "span"
+            },
+            {
+              "text": "。",
+              "type": "text"
+            }
+          ],
+          "type": "text_block"
+        }
+      ],
+      "id": "sec-1",
+      "index": 1,
+      "label": "三字經",
+      "level": 1,
+      "level_name": "篇",
+      "title": [
+        {
+          "text": "三字經",
+          "type": "text"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "hierarchy": {
+    "levels": [
+      {
+        "name": "篇"
+      }
+    ]
+  },
+  "meta": {
+    "contributors": [
+      {
+        "ref": "WangYinglin",
+        "role": "author",
+        "title": "王應麟"
+      },
+      {
+        "ref": "C400",
+        "role": "annotator",
+        "title": "注釋者"
+      }
+    ],
+    "date": {
+      "dynasty": "宋"
+    },
+    "genre": "prose",
+    "hierarchy": [
+      {
+        "index": 1,
+        "label": "三字經",
+        "level": "篇"
+      }
+    ],
+    "id": "classical",
+    "lang": "zh-Hant",
+    "title": "三字經"
+  },
+  "resources": {
+    "registry": {
+      "contributors": {
+        "C400": {
+          "ref": "C400",
+          "role": "annotator",
+          "title": "注釋者"
+        },
+        "WangYinglin": {
+          "ref": "WangYinglin",
+          "role": "author",
+          "title": "王應麟"
+        }
+      },
+      "layers": {
+        "classical-notes": {
+          "contributor": "C400",
+          "dynasty": "宋",
+          "nature": "annotation",
+          "role": "annotator",
+          "section": "注釋",
+          "title": "注釋"
+        }
+      }
+    }
+  },
+  "schema": "arrolio.content",
+  "schema_version": "0.1.0"
+}

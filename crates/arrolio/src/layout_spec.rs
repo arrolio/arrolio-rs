@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use crate::common::{CharacterGrid, HierarchySchema};
 use crate::error::{ModelError, Result};
 use crate::geometry::page_size_pt;
-use crate::layoutspec::{Generated, PageSize, PageSizeName};
+use crate::layoutspec::{ClassicalFurniture, Columns, Generated, PageSize, PageSizeName};
 use crate::style::{ruby_to_f, ruby_to_i, Definition, Registry};
 
 pub const MM_TO_PT: f64 = 2.83464567;
@@ -189,6 +189,13 @@ pub struct PageTemplate {
     pub region_extents: RegionExtents,
     pub regions: BTreeMap<String, Region>,
     pub character_grid: Option<CharacterGrid>,
+    /// Column layout for the template (`columns` in the flavor
+    /// `layout_spec.yml`), e.g. the column count driving 界行 rules.
+    pub columns: Option<Columns>,
+    /// Classical Chinese page furniture (古籍版式): 版框 frame, 界行
+    /// column rules, 版心 leaf center, 魚尾 fish tails, 書眉 running head
+    /// and 牌記 colophon.
+    pub furniture: Option<ClassicalFurniture>,
 }
 
 impl PageTemplate {
@@ -219,6 +226,8 @@ impl PageTemplate {
             region_extents,
             regions: BTreeMap::new(),
             character_grid,
+            columns: None,
+            furniture: None,
         };
         template.rebuild_regions();
         template
@@ -244,6 +253,18 @@ impl PageTemplate {
 
     pub fn with_character_grid(mut self, character_grid: Option<CharacterGrid>) -> Self {
         self.character_grid = character_grid;
+        self
+    }
+
+    /// Sets the template's column layout.
+    pub fn with_columns(mut self, columns: Option<Columns>) -> Self {
+        self.columns = columns;
+        self
+    }
+
+    /// Sets the template's classical page furniture.
+    pub fn with_furniture(mut self, furniture: Option<ClassicalFurniture>) -> Self {
+        self.furniture = furniture;
         self
     }
 
@@ -711,13 +732,35 @@ fn build_template(name: &str, attrs: Option<&Map<String, Value>>) -> Result<Page
     let margins = build_margins(attrs)?;
     let region_extents = build_region_extents(get("region_extents"))?;
     let character_grid = build_character_grid(get("character_grid"))?;
-    Ok(PageTemplate::from_parts(
-        name,
-        page_size,
-        margins,
-        region_extents,
-        character_grid,
-    ))
+    let columns = build_columns(get("columns"))?;
+    let furniture = build_furniture(get("furniture"))?;
+    Ok(
+        PageTemplate::from_parts(name, page_size, margins, region_extents, character_grid)
+            .with_columns(columns)
+            .with_furniture(furniture),
+    )
+}
+
+fn build_columns(value: Option<&Value>) -> Result<Option<Columns>> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone())
+            .map(Some)
+            .map_err(|error| {
+                ModelError::Validation(format!("invalid page template columns: {error}"))
+            }),
+    }
+}
+
+fn build_furniture(value: Option<&Value>) -> Result<Option<ClassicalFurniture>> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone())
+            .map(Some)
+            .map_err(|error| {
+                ModelError::Validation(format!("invalid page template furniture: {error}"))
+            }),
+    }
 }
 
 fn named_page_size(name: &str) -> Option<(f64, f64)> {

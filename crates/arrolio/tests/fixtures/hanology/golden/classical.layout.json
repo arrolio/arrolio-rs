@@ -1,0 +1,1942 @@
+{
+  "anchors": [
+    {
+      "box": "pg1-body-b0",
+      "glyph_range": [
+        0,
+        3
+      ],
+      "id": "anchor-pg1-body-b0",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "sec-1",
+        "offset_range": [
+          0,
+          3
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b1",
+      "glyph_range": [
+        0,
+        8
+      ],
+      "id": "anchor-pg1-body-b1",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "tb-0",
+        "offset_range": [
+          0,
+          8
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b2",
+      "glyph_range": [
+        0,
+        8
+      ],
+      "id": "anchor-pg1-body-b2",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "tb-1",
+        "offset_range": [
+          0,
+          8
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b3",
+      "glyph_range": [
+        0,
+        8
+      ],
+      "id": "anchor-pg1-body-b3",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "tb-2",
+        "offset_range": [
+          0,
+          8
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b4",
+      "glyph_range": [
+        0,
+        8
+      ],
+      "id": "anchor-pg1-body-b4",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "tb-3",
+        "offset_range": [
+          0,
+          8
+        ]
+      }
+    },
+    {
+      "box": "pg1-body-b0",
+      "glyph_range": [
+        0,
+        1
+      ],
+      "id": "anchor-full-classical",
+      "kind": "structure",
+      "page": 1,
+      "source": {
+        "node": "classical",
+        "offset_range": [
+          0,
+          3
+        ]
+      }
+    }
+  ],
+  "annotations": [
+    {
+      "anchor": "anchor-pg1-body-b3",
+      "annotation": "ann-1",
+      "base_range": [
+        1,
+        3
+      ],
+      "continuation": false,
+      "kind": "commentary",
+      "lane": "margin",
+      "layer": "classical-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 81.0393701,
+        "x": 4.0,
+        "y": 95.37007875999996
+      }
+    },
+    {
+      "anchor": "anchor-pg1-body-b4",
+      "annotation": "ann-2",
+      "base_range": [
+        0,
+        3
+      ],
+      "continuation": false,
+      "kind": "commentary",
+      "lane": "margin",
+      "layer": "classical-notes",
+      "orientation": "upright",
+      "rect": {
+        "height": 9.6,
+        "width": 81.0393701,
+        "x": 4.0,
+        "y": 79.37007875999996
+      }
+    }
+  ],
+  "diagnostics": [],
+  "document": {
+    "direction": "ltr",
+    "id": "classical",
+    "lang": "zh-Hant",
+    "title": "三字經"
+  },
+  "pages": [
+    {
+      "character_grid": {
+        "char_pitch": 16.0,
+        "chars_per_line": 24,
+        "line_pitch": 36.0,
+        "lines_per_page": 19
+      },
+      "id": "pg1",
+      "media_box": {
+        "height": 841.89,
+        "width": 595.276,
+        "x": 0.0,
+        "y": 0.0
+      },
+      "number": 1,
+      "page_master": "classical",
+      "regions": [
+        {
+          "items": [
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b0",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 474.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b0-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        20.0,
+                        20.0,
+                        20.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b0-c0-r0",
+                      "orientation": "upright",
+                      "size": 20.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 20.0
+                      },
+                      "text": "三字經",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 474.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 20.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b1",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 438.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b1-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "人之初",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 46.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s2",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 64.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "性本善",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b1-c0-r0-s3",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 110.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 438.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b2",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 402.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b2-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "性相近",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s1",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 46.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s2",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 64.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "習相遠",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b2-c0-r0-s3",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 110.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 402.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b3",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 366.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b3-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "昔",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0
+                      ],
+                      "decorations": [
+                        {
+                          "kind": "side-line",
+                          "side": "left"
+                        }
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r1",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 16.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "decoration": "side-line",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "孟母",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r2-s0",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 46.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r2-s1",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 64.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "擇鄰處",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b3-c0-r2-s2",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 110.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 366.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-body-b4",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 330.23662989999997,
+                    "y": 79.37007875999996
+                  },
+                  "id": "pg1-body-b4-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        16.0,
+                        16.0,
+                        16.0
+                      ],
+                      "decorations": [
+                        {
+                          "kind": "side-line",
+                          "side": "left"
+                        }
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r0",
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "decoration": "side-line",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "竇燕山",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r1-s0",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 46.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "，",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r1-s1",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 64.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "有",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        16.0,
+                        16.0
+                      ],
+                      "decorations": [
+                        {
+                          "kind": "emphasis-dot",
+                          "side": "under"
+                        }
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r2",
+                      "offsets": [
+                        {
+                          "x": 0.0,
+                          "y": 80.0
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "decoration": "emphasis-dot",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "義方",
+                      "type": "text_run"
+                    },
+                    {
+                      "advances": [
+                        8.0
+                      ],
+                      "direction": "ttb",
+                      "font": "Han-Corpus",
+                      "id": "pg1-body-b4-c0-r3",
+                      "offsets": [
+                        {
+                          "x": 8.0,
+                          "y": 110.4
+                        }
+                      ],
+                      "orientation": "upright",
+                      "size": 16.0,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 16.0
+                      },
+                      "text": "。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 683.1498424800001,
+                    "width": 36.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 683.1498424800001,
+                "width": 36.0,
+                "x": 330.23662989999997,
+                "y": 79.37007875999996
+              },
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 16.0,
+                "writing_mode": "tb_rl"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "pg1-furniture-frame",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      79.0393701,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      516.2366299,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      516.2366299,
+                      768.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      79.0393701,
+                      768.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "Z"
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 437.1972598,
+                "x": 79.0393701,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-frame",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 1.25
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-frame-inner",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      81.0393701,
+                      75.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      514.2366299,
+                      75.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      514.2366299,
+                      766.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      81.0393701,
+                      766.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "Z"
+                }
+              ],
+              "rect": {
+                "height": 691.1498424800001,
+                "width": 433.1972598,
+                "x": 81.0393701,
+                "y": 75.37007875999996
+              },
+              "role": "page-furniture-frame-inner",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 1.25
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-leaf-center",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      79.0393701,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      107.0393701,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      107.0393701,
+                      768.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      79.0393701,
+                      768.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "Z"
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 28.0,
+                "x": 79.0393701,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-leaf-center",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.5
+              },
+              "type": "path"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-furniture-leaf-center-text",
+              "lines": [
+                {
+                  "align": "center",
+                  "baseline": {
+                    "x": 93.0393701,
+                    "y": 422.412
+                  },
+                  "id": "pg1-furniture-leaf-center-text-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        0.0,
+                        0.0
+                      ],
+                      "direction": "ltr",
+                      "font": "Helvetica",
+                      "id": "pg1-furniture-leaf-center-text-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.0,
+                      "style": {
+                        "align": "center",
+                        "font": "Helvetica",
+                        "size": 9.0
+                      },
+                      "text": "卷一",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.989999999999998,
+                    "width": 0.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.989999999999998,
+                "width": 28.0,
+                "x": 79.0393701,
+                "y": 415.95
+              },
+              "role": "page-furniture-leaf-center",
+              "style": {
+                "align": "center",
+                "font": "Helvetica",
+                "size": 9.0
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "pg1-furniture-rule-1",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      115.47247508333334,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      115.47247508333334,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 115.47247508333334,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-2",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      151.90558006666666,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      151.90558006666666,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 151.90558006666666,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-3",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      188.33868504999998,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      188.33868504999998,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 188.33868504999998,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-4",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      224.77179003333333,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      224.77179003333333,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 224.77179003333333,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-5",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      261.2048950166666,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      261.2048950166666,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 261.2048950166666,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-6",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      297.638,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      297.638,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 297.638,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-7",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      334.0711049833333,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      334.0711049833333,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 334.0711049833333,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-8",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      370.5042099666666,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      370.5042099666666,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 370.5042099666666,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-9",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      406.93731495,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      406.93731495,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 406.93731495,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-10",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      443.37041993333327,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      443.37041993333327,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 443.37041993333327,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-rule-11",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      479.8035249166666,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      479.8035249166666,
+                      768.51992124
+                    ]
+                  ]
+                }
+              ],
+              "rect": {
+                "height": 695.1498424800001,
+                "width": 0.0,
+                "x": 479.8035249166666,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-column-rule",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.75
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-fishtail-top",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      79.0393701,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      107.0393701,
+                      73.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      107.0393701,
+                      89.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      93.0393701,
+                      80.57007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      79.0393701,
+                      89.37007875999996
+                    ]
+                  ]
+                },
+                {
+                  "op": "Z"
+                }
+              ],
+              "rect": {
+                "height": 16.0,
+                "width": 28.0,
+                "x": 79.0393701,
+                "y": 73.37007875999996
+              },
+              "role": "page-furniture-fishtail",
+              "style": {
+                "fill_color": "#000000"
+              },
+              "type": "path"
+            },
+            {
+              "id": "pg1-furniture-fishtail-bottom",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      79.0393701,
+                      768.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      107.0393701,
+                      768.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      107.0393701,
+                      752.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      93.0393701,
+                      761.31992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      79.0393701,
+                      752.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "Z"
+                }
+              ],
+              "rect": {
+                "height": 16.0,
+                "width": 28.0,
+                "x": 79.0393701,
+                "y": 752.51992124
+              },
+              "role": "page-furniture-fishtail",
+              "style": {
+                "fill_color": "#000000"
+              },
+              "type": "path"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-furniture-running-head",
+              "lines": [
+                {
+                  "align": "center",
+                  "baseline": {
+                    "x": 296.248,
+                    "y": 65.45007875999994
+                  },
+                  "id": "pg1-furniture-running-head-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        2.78,
+                        0.0
+                      ],
+                      "direction": "ltr",
+                      "font": "Helvetica",
+                      "id": "pg1-furniture-running-head-l0-r0",
+                      "orientation": "upright",
+                      "size": 10.0,
+                      "style": {
+                        "align": "center",
+                        "font": "Helvetica",
+                        "size": 10.0
+                      },
+                      "text": "三字經 上",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 11.1,
+                    "width": 2.7800000000000002
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 11.1,
+                "width": 437.1972598,
+                "x": 79.0393701,
+                "y": 58.27007875999993
+              },
+              "role": "page-furniture-running-head",
+              "style": {
+                "align": "center",
+                "font": "Helvetica",
+                "size": 10.0
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "pg1-furniture-colophon-box",
+              "path": [
+                {
+                  "op": "M",
+                  "points": [
+                    [
+                      79.0393701,
+                      758.52992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      232.05841103,
+                      758.52992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      232.05841103,
+                      768.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "L",
+                  "points": [
+                    [
+                      79.0393701,
+                      768.51992124
+                    ]
+                  ]
+                },
+                {
+                  "op": "Z"
+                }
+              ],
+              "rect": {
+                "height": 9.989999999999998,
+                "width": 153.01904093,
+                "x": 79.0393701,
+                "y": 758.52992124
+              },
+              "role": "page-furniture-colophon",
+              "style": {
+                "stroke_color": "#000000",
+                "stroke_width": 0.5
+              },
+              "type": "path"
+            },
+            {
+              "character_grid": {
+                "char_pitch": 16.0,
+                "chars_per_line": 24,
+                "line_pitch": 36.0,
+                "lines_per_page": 19
+              },
+              "id": "pg1-furniture-colophon",
+              "lines": [
+                {
+                  "align": "center",
+                  "baseline": {
+                    "x": 155.548890565,
+                    "y": 764.99192124
+                  },
+                  "id": "pg1-furniture-colophon-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        0.0,
+                        0.0
+                      ],
+                      "direction": "ltr",
+                      "font": "Helvetica",
+                      "id": "pg1-furniture-colophon-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.0,
+                      "style": {
+                        "align": "center",
+                        "font": "Helvetica",
+                        "size": 9.0
+                      },
+                      "text": "牌記",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.989999999999998,
+                    "width": 0.0
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.989999999999998,
+                "width": 153.01904093,
+                "x": 79.0393701,
+                "y": 758.52992124
+              },
+              "role": "page-furniture-colophon",
+              "style": {
+                "align": "center",
+                "font": "Helvetica",
+                "size": 9.0
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-1",
+              "layer": "classical-notes",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 4.0,
+                    "y": 103.05007875999996
+                  },
+                  "id": "ann-ann-1-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-1-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.6,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 9.6
+                      },
+                      "text": "孟軻之母，三遷其居以教子。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.6,
+                    "width": 59.999999999999986
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.6,
+                "width": 81.0393701,
+                "x": 4.0,
+                "y": 95.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 9.6,
+                "writing_mode": "lr_tb"
+              },
+              "type": "text_block"
+            },
+            {
+              "id": "ann-ann-2",
+              "layer": "classical-notes",
+              "lines": [
+                {
+                  "align": "left",
+                  "baseline": {
+                    "x": 4.0,
+                    "y": 87.05007875999996
+                  },
+                  "id": "ann-ann-2-l0",
+                  "items": [
+                    {
+                      "advances": [
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8,
+                        4.8
+                      ],
+                      "direction": "ltr",
+                      "font": "Han-Corpus",
+                      "id": "ann-ann-2-l0-r0",
+                      "orientation": "upright",
+                      "size": 9.6,
+                      "style": {
+                        "align": "left",
+                        "font": "Han-Corpus",
+                        "size": 9.6
+                      },
+                      "text": "竇禹鈞，五代人，教五子皆成器。",
+                      "type": "text_run"
+                    }
+                  ],
+                  "size": {
+                    "height": 9.6,
+                    "width": 69.59999999999998
+                  },
+                  "type": "line"
+                }
+              ],
+              "rect": {
+                "height": 9.6,
+                "width": 81.0393701,
+                "x": 4.0,
+                "y": 79.37007875999996
+              },
+              "role": "annotation",
+              "style": {
+                "align": "left",
+                "font": "Han-Corpus",
+                "size": 9.6,
+                "writing_mode": "lr_tb"
+              },
+              "type": "text_block"
+            }
+          ],
+          "name": "body",
+          "rect": {
+            "height": 683.1498424800001,
+            "width": 425.1972598,
+            "x": 85.0393701,
+            "y": 79.37007875999996
+          }
+        }
+      ]
+    }
+  ],
+  "schema": "arrolio.psm",
+  "schema_version": "0.1.0",
+  "streams": [
+    {
+      "flow": "body",
+      "fragments": [
+        {
+          "break": "none",
+          "id": "frag-1",
+          "item_range": [
+            0,
+            5
+          ],
+          "page": 1,
+          "region": "body"
+        }
+      ],
+      "id": "stream-body"
+    }
+  ],
+  "structure": {
+    "children": [
+      {
+        "children": [
+          {
+            "box": "pg1-body-b0"
+          }
+        ],
+        "id": "struct-pg1-body-b0",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b1"
+          }
+        ],
+        "id": "struct-pg1-body-b1",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b2"
+          }
+        ],
+        "id": "struct-pg1-body-b2",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b3"
+          }
+        ],
+        "id": "struct-pg1-body-b3",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      },
+      {
+        "children": [
+          {
+            "box": "pg1-body-b4"
+          }
+        ],
+        "id": "struct-pg1-body-b4",
+        "namespace": "SSN_2_0",
+        "role": "P"
+      }
+    ],
+    "id": "struct-root",
+    "namespace": "SSN_2_0",
+    "role": "Document"
+  }
+}

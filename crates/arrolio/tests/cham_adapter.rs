@@ -965,3 +965,85 @@ fn from_str_from_slice_and_custom_registry_display_order() {
     schema::validate("content", &serde_json::to_value(&content).unwrap())
         .expect("custom registry content validates");
 }
+
+#[test]
+fn converts_text_block_inline_spans_and_validates_ranges() {
+    let document = json!({
+        "meta": { "type": "primary", "id": "spans", "title": "三字經", "genre": "prose" },
+        "textBlocks": [
+            {
+                "sectionIndex": 0,
+                "text": "昔孟母，擇鄰處。",
+                "spans": [{ "role": "proper_name", "start": 1, "end": 3 }]
+            },
+            {
+                "sectionIndex": 0,
+                "text": "竇燕山，有義方。",
+                "spans": [
+                    { "role": "proper_name", "start": 0, "end": 3 },
+                    { "role": "emphasis", "start": 5, "end": 7 }
+                ]
+            }
+        ]
+    });
+    let content = convert_valid(&document);
+    let Block::TextBlock(block) = &content.body[0] else {
+        panic!("expected a text block, got {:?}", content.body[0]);
+    };
+    assert_eq!(block.inlines.len(), 3);
+    assert_eq!(block.inlines[0], plain_text("昔")[0]);
+    let Inline::Span(span) = &block.inlines[1] else {
+        panic!("expected span, got {:?}", block.inlines[1]);
+    };
+    assert_eq!(span.role, "proper_name");
+    assert_eq!(span.inlines, plain_text("孟母"));
+    assert_eq!(block.inlines[2], plain_text("，擇鄰處。")[0]);
+
+    let Block::TextBlock(second) = &content.body[1] else {
+        panic!("expected second text block");
+    };
+    assert_eq!(second.inlines.len(), 4);
+    let Inline::Span(proper) = &second.inlines[0] else {
+        panic!("expected proper-name span");
+    };
+    assert_eq!(proper.role, "proper_name");
+    assert_eq!(proper.inlines, plain_text("竇燕山"));
+    assert_eq!(second.inlines[1], plain_text("，有")[0]);
+    let Inline::Span(emphasis) = &second.inlines[2] else {
+        panic!("expected emphasis span");
+    };
+    assert_eq!(emphasis.role, "emphasis");
+    assert_eq!(emphasis.inlines, plain_text("義方"));
+    assert_eq!(second.inlines[3], plain_text("。")[0]);
+
+    assert_validation_error(
+        &json!({
+            "meta": { "type": "primary", "id": 1, "title": "x", "genre": "prose" },
+            "textBlocks": [
+                { "text": "ab", "spans": [{ "role": "r", "start": 0, "end": 3 }] }
+            ]
+        }),
+        "invalid character range",
+    );
+    assert_validation_error(
+        &json!({
+            "meta": { "type": "primary", "id": 1, "title": "x", "genre": "prose" },
+            "textBlocks": [
+                { "text": "abcd", "spans": [
+                    { "role": "a", "start": 0, "end": 3 },
+                    { "role": "b", "start": 2, "end": 4 }
+                ] }
+            ]
+        }),
+        "invalid character range",
+    );
+    assert_validation_error(
+        &json!({
+            "meta": { "type": "primary", "id": 1, "title": "x", "genre": "prose" },
+            "textBlocks": [
+                { "text": "ab", "spans": [{ "role": " ", "start": 0, "end": 1 }] }
+            ]
+        }),
+        "non-empty",
+    );
+}

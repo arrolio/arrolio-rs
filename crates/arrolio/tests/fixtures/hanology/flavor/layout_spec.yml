@@ -2,7 +2,9 @@
 #
 # Traditional Chinese vertical writing (`tb_rl`) with a character grid,
 # annotation lanes for the CHAM kind families, and scholar layers
-# (visibility sets rendered as PDF optional content groups).
+# (visibility sets rendered as PDF optional content groups). The `classical`
+# page template adds classical page furniture (古籍版式) for the 三字經
+# sample, selected per corpus item through `ConfigDrivenPipeline::page_master`.
 
 default_page_template: body
 
@@ -22,6 +24,55 @@ page_templates:
       line_pitch: 36
       chars_per_line: 24
       lines_per_page: 19
+  classical:
+    page_size: A4
+    margins:
+      top: 28mm
+      bottom: 28mm
+      left: 30mm
+      right: 30mm
+    region_extents:
+      before: 16mm
+      after: 16mm
+    # 12 columns: the character grid line_pitch (36pt) across the 437.2pt
+    # frame area yields floor(437.2 / 36) = 12 columns, driving 11 界行 rules.
+    columns:
+      count: 12
+    character_grid:
+      char_pitch: 16
+      line_pitch: 36
+      chars_per_line: 24
+      lines_per_page: 19
+    furniture:
+      writing_mode: tb_rl
+      frame:
+        inset: 6
+        stroke_width: 1.25
+        double: true
+        gap: 2
+        color: "#000000"
+      column_rules:
+        enabled: true
+        width: 0.75
+        color: "#000000"
+      fish_tail:
+        position: both
+        size: 16
+        filled: true
+      leaf_center:
+        width: 28
+        side: start
+        text: 卷一
+        size: 9
+      running_head:
+        text: "{title} {volume}"
+        volume: 上
+        size: 10
+        align: center
+      colophon:
+        corner: bottom_left
+        text: 牌記
+        size: 9
 
 styles:
   body:
@@ -40,6 +91,12 @@ styles:
     font_size: 20
     line_spacing: 1.2
     writing_mode: tb_rl
+  proper_name:
+    parent: body
+    side_line: left
+  emphasis:
+    parent: body
+    emphasis_dot: true
   annotation:
     font_name: Han-Corpus
     font_size: 9
@@ -172,6 +229,9 @@ layers:
     default: true
   - id: dafu
     name: 大夫
+    default: true
+  - id: classical-notes
+    name: 三字經注
     default: true
 
 flows:
