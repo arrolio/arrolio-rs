@@ -75,6 +75,26 @@ if [ "$TARGET" = "x86_64-apple-darwin" ] && [ -f "$cpu_c" ] &&
   log "patched cpu.c: scalar CPU detection on Apple x86_64"
 fi
 
+# On Windows, also use the native SRWLock mutex path for MinGW compilers
+# (llvm-mingw/clang does not define _MSC_VER and does not link winpthreads
+# by default; mingw-w64 provides SRWLOCK in <windows.h>).
+case "$TARGET" in
+  *-windows-*)
+    port_h="$SRC/src/leptris/common/port.h"
+    if [ -f "$port_h" ]; then
+      awk '
+        /---- Mutex/ { in_mutex = 1 }
+        in_mutex && $0 == "#if defined(_MSC_VER)" {
+          print "#if defined(_MSC_VER) || defined(_WIN32)"
+          in_mutex = 0
+          next
+        }
+        { print }
+      ' "$port_h" > "$port_h.tmp" && mv "$port_h.tmp" "$port_h"
+    fi
+    ;;
+esac
+
 # --- Toolchain selection -------------------------------------------------
 cc_var="CC_$VAR"
 cxx_var="CXX_$VAR"
