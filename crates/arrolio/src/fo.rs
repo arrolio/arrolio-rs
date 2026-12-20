@@ -310,6 +310,7 @@ struct FoStyle {
     text_orientation: Option<TextOrientation>,
     text_combine_upright: Option<TextCombineUpright>,
     text_autospace: Option<bool>,
+    font_kerning: Option<bool>,
     indent: Option<f64>,
     text_transform: Option<String>,
     vertical_align: Option<String>,
@@ -355,6 +356,7 @@ impl FoStyle {
         }
         style.combine_upright = self.text_combine_upright;
         style.text_autospace = self.text_autospace.unwrap_or(false);
+        style.font_kerning = self.font_kerning.unwrap_or(false);
         style.margin_top = self
             .space_before
             .resolved()
@@ -395,6 +397,7 @@ impl FoStyle {
         run.emphasis_dot = style.emphasis_dot;
         run.wavy = style.wavy;
         run.side_line = style.side_line.clone();
+        run.font_kerning = style.font_kerning;
         run.baseline_shift = baseline_override.or(self.baseline_shift);
         run.href = href;
         run
@@ -436,6 +439,7 @@ impl FoStyle {
         style.text_orientation = self.text_orientation;
         style.text_combine_upright = self.text_combine_upright;
         style.text_autospace = self.text_autospace;
+        style.font_kerning = self.font_kerning;
         if let Some(indent) = self.indent {
             style.indent = Some(Indent::Length(length_value(indent)));
         }
@@ -2710,6 +2714,11 @@ impl Context {
                     style.text_autospace = Some(true)
                 }
                 "none" | "no-autospace" => style.text_autospace = Some(false),
+                _ => self.bad_value(element, key, raw),
+            },
+            "font-kerning" => match raw.trim().to_ascii_lowercase().as_str() {
+                "normal" | "auto" => style.font_kerning = Some(true),
+                "none" => style.font_kerning = Some(false),
                 _ => self.bad_value(element, key, raw),
             },
             "vertical-align" => self.apply_vertical_align(element, style, key, raw),

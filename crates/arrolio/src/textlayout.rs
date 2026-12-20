@@ -51,6 +51,25 @@ pub(crate) trait InlineMeasure {
         measurer.advance_width(character, run.font_size * run.font_size_scale)
     }
 
+    /// Pair kerning adjustment in points between `left` and `right` when
+    /// the run has font kerning enabled; `0.0` otherwise. The default
+    /// applies the font's OpenType `kern` / legacy `kern` pair through
+    /// [`GlyphMeasurer::kern`]; vertical measurement overrides it to
+    /// kern rotated runs only (upright glyphs do not kern along a column).
+    fn pair_kerning(
+        &self,
+        measurer: &GlyphMeasurer,
+        run: &ParagraphRun,
+        left: char,
+        right: char,
+    ) -> f64 {
+        if run.font_kerning {
+            measurer.kern(left, right, run.font_size * run.font_size_scale)
+        } else {
+            0.0
+        }
+    }
+
     /// Whether Han–Latin automatic spacing (中西文間隔) is applied.
     fn text_autospace(&self) -> bool {
         false
@@ -59,9 +78,11 @@ pub(crate) trait InlineMeasure {
     /// Applies CJK typographic adjustments to a character's base advance:
     /// adjacent-mark punctuation compression (halving the advance of a
     /// closing/full-stop mark followed by another full-width punctuation
-    /// mark) and, when enabled, the Han–Latin automatic spacing gap.
+    /// mark), the Han–Latin automatic spacing gap and pair kerning when
+    /// enabled.
     fn adjust_char_width(
         &self,
+        measurer: &GlyphMeasurer,
         run: &ParagraphRun,
         character: char,
         next: Option<char>,
@@ -75,6 +96,7 @@ pub(crate) trait InlineMeasure {
             if self.text_autospace() && cjk::autospace_between(character, next_char) {
                 width += cjk::AUTOSPACE_EM * run.font_size * run.font_size_scale;
             }
+            width += self.pair_kerning(measurer, run, character, next_char);
         }
         width
     }
@@ -120,6 +142,7 @@ pub(crate) trait InlineMeasure {
             if self.text_autospace() && cjk::autospace_between(character, next_char) {
                 adjustment += gap;
             }
+            adjustment += self.pair_kerning(measurer, run, character, next_char);
         }
         adjustment
     }
@@ -248,6 +271,9 @@ pub struct ParagraphRun {
     /// isolates the group into its own run and sets this flag; PSM
     /// emission records the group in the run style.
     pub tate_chu_yoko: bool,
+    /// Whether horizontal pair kerning is enabled for this run (OpenType
+    /// `kern` feature / legacy `kern` table). Off by default.
+    pub font_kerning: bool,
 }
 
 impl ParagraphRun {
@@ -271,6 +297,7 @@ impl ParagraphRun {
             direction: None,
             vertical_orientation: None,
             tate_chu_yoko: false,
+            font_kerning: false,
         }
     }
 }
@@ -501,7 +528,7 @@ fn scan_breaks(
         }
         let base = measure.char_break_width(measurer, first_font_size, run, character);
         let next = chars.get(global_index + 1).copied();
-        widths.push(measure.adjust_char_width(run, character, next, base));
+        widths.push(measure.adjust_char_width(measurer, run, character, next, base));
         base_widths.push(base);
     }
     // `width_before[i]` is the cumulative width of characters with global

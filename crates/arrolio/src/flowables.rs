@@ -95,6 +95,12 @@ pub struct TextStyle {
     /// ideograph and an adjacent Latin letter or digit. Opt-in; false
     /// leaves metrics unchanged.
     pub text_autospace: bool,
+    /// Horizontal pair kerning (`font_kerning` / CSS `font-kerning:
+    /// normal | auto`): apply the font's OpenType `kern` feature (GPOS
+    /// PairPos or legacy `kern` table) to adjacent character pairs in
+    /// measurement and emitted advances. Opt-in; false leaves metrics
+    /// unchanged.
+    pub font_kerning: bool,
 }
 
 impl Default for TextStyle {
@@ -125,6 +131,7 @@ impl Default for TextStyle {
             text_orientation: TextOrientation::Mixed,
             combine_upright: None,
             text_autospace: false,
+            font_kerning: false,
         }
     }
 }
@@ -141,6 +148,7 @@ impl TextStyle {
         run.emphasis_dot = self.emphasis_dot;
         run.wavy = self.wavy;
         run.side_line = self.side_line.clone();
+        run.font_kerning = self.font_kerning;
         run
     }
 
@@ -197,6 +205,7 @@ impl From<&crate::style::Definition> for TextStyle {
                 .unwrap_or(TextOrientation::Mixed),
             combine_upright: definition.text_combine_upright,
             text_autospace: definition.text_autospace,
+            font_kerning: definition.font_kerning,
         }
     }
 }
@@ -225,7 +234,12 @@ pub struct TextFlowable {
 }
 
 impl TextFlowable {
-    pub fn new(runs: Vec<ParagraphRun>, style: TextStyle) -> Self {
+    pub fn new(mut runs: Vec<ParagraphRun>, style: TextStyle) -> Self {
+        if style.font_kerning {
+            for run in &mut runs {
+                run.font_kerning = true;
+            }
+        }
         let measurer = style.measurer();
         Self {
             runs,
@@ -254,7 +268,16 @@ impl TextFlowable {
     /// Replaces the runs of this flowable (builder style), keeping the
     /// style, hanging indent, anchor id and measurer.
     pub fn with_runs(mut self, runs: Vec<ParagraphRun>) -> Self {
-        self.runs = runs;
+        self.runs = if self.style.font_kerning {
+            runs.into_iter()
+                .map(|mut run| {
+                    run.font_kerning = true;
+                    run
+                })
+                .collect()
+        } else {
+            runs
+        };
         self
     }
 

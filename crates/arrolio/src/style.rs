@@ -289,6 +289,11 @@ pub struct Definition {
     /// `text-autospace: ideograph-alpha`): a quarter-em gap between a
     /// Han ideograph and an adjacent Latin letter/digit. Default off.
     pub text_autospace: bool,
+    /// Horizontal pair kerning (`font_kerning` / `font-kerning`, CSS
+    /// `normal`/`auto` → true, `none` → false): applies the font's
+    /// OpenType `kern` feature (GPOS PairPos or legacy `kern` table) to
+    /// adjacent character pairs. Default off.
+    pub font_kerning: bool,
     pub text_transform: Option<StyleValue>,
 }
 
@@ -330,6 +335,7 @@ impl Default for Definition {
             text_orientation: None,
             text_combine_upright: None,
             text_autospace: false,
+            font_kerning: false,
             text_transform: None,
         }
     }
@@ -394,6 +400,7 @@ impl Definition {
             text_orientation: text_orientation_value(&get("text_orientation")),
             text_combine_upright: text_combine_upright_value(&get("text_combine_upright")),
             text_autospace: text_autospace_value(&get("text_autospace")),
+            font_kerning: font_kerning_value(&get("font_kerning")),
             text_transform: optional("text_transform"),
         }
     }
@@ -543,6 +550,10 @@ impl Definition {
             StyleValue::Bool(self.text_autospace),
         );
         map.insert(
+            "font_kerning".to_string(),
+            StyleValue::Bool(self.font_kerning),
+        );
+        map.insert(
             "text_transform".to_string(),
             self.text_transform.clone().unwrap_or(StyleValue::Null),
         );
@@ -560,6 +571,7 @@ fn normalized_style_key(key: &str) -> &str {
         "text-orientation" => "text_orientation",
         "text-combine-upright" => "text_combine_upright",
         "text-autospace" => "text_autospace",
+        "font-kerning" => "font_kerning",
         other => other,
     }
 }
@@ -622,6 +634,25 @@ fn text_autospace_value(value: &StyleValue) -> bool {
                 other => other
                     .split_whitespace()
                     .any(|token| token.starts_with("ideograph-")),
+            }
+        }
+        other => truthy(other),
+    }
+}
+
+/// Normalizes the `font_kerning` style attribute (`font_kerning` or
+/// `font-kerning`): `true`, `"true"`, `"auto"`, `"normal"`, `"on"` and
+/// `"yes"` enable pair kerning; `false`/`"none"`/`"off"`/blank disable it.
+fn font_kerning_value(value: &StyleValue) -> bool {
+    match value {
+        StyleValue::Null => false,
+        StyleValue::Bool(flag) => *flag,
+        StyleValue::Str(text) => {
+            let lower = text.trim().to_ascii_lowercase();
+            match lower.as_str() {
+                "" | "false" | "none" | "off" | "no" => false,
+                "true" | "auto" | "normal" | "on" | "yes" => true,
+                _ => false,
             }
         }
         other => truthy(other),

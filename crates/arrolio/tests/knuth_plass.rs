@@ -35,6 +35,7 @@ fn style(line_break: LineBreak) -> TextStyle {
         text_orientation: Default::default(),
         combine_upright: None,
         text_autospace: false,
+        font_kerning: false,
     }
 }
 

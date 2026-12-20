@@ -41,6 +41,7 @@ mod furniture;
 pub mod generic_adapter;
 pub mod generic_flow_builder;
 pub mod geometry;
+pub mod gpos;
 pub mod gsub;
 pub mod harness;
 pub mod hierarchy;
