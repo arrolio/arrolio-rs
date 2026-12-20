@@ -482,10 +482,22 @@ impl ConfigDrivenPipeline {
 
     fn toc_flowables(&self, entries: &[HeadingEntry]) -> Vec<TocLineFlowable> {
         let hierarchy = self.layout_spec.hierarchy.as_ref();
+        let toc_rules = self.flow_rules.get("toc").and_then(Value::as_object);
+        let max_depth = toc_rules
+            .and_then(|toc| toc.get("max_depth"))
+            .and_then(Value::as_u64)
+            .and_then(|depth| u32::try_from(depth).ok());
+        let excluded_titles: Vec<String> = toc_rules
+            .and_then(|toc| toc.get("exclude_titles"))
+            .and_then(Value::as_array)
+            .map(|items| items.iter().map(value_string).collect())
+            .unwrap_or_default();
         let entries: Vec<HeadingEntry> = entries
             .iter()
             .filter(|entry| {
                 hierarchy.is_none_or(|schema| crate::hierarchy::toc_included(schema, entry.level))
+                    && max_depth.is_none_or(|depth| entry.level <= depth)
+                    && !excluded_titles.iter().any(|title| title == &entry.title)
             })
             .cloned()
             .collect();

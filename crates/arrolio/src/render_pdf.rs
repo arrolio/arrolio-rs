@@ -1539,6 +1539,11 @@ impl<'a> Renderer<'a> {
         if let Some(record) = record {
             let mut missing: Vec<char> = Vec::new();
             for character in text.chars() {
+                if character == '\u{200b}' {
+                    // Zero-width spaces are layout spacers (emitted as an
+                    // advance without a glyph); they need no font glyph.
+                    continue;
+                }
                 if record
                     .embedder
                     .subset_gid_for_codepoint(u32::from(character))
@@ -1661,6 +1666,13 @@ impl<'a> Renderer<'a> {
             for (index, character) in glyph_chars.iter().enumerate() {
                 if index > 0 {
                     offset += advances[index - 1];
+                }
+                // Zero-width spaces are used by text layout as advance-only
+                // spacers (for example heading number gaps). Keeping their
+                // advance while emitting no glyph preserves the visual gap
+                // without inserting an invisible character into the text layer.
+                if *character == '\u{200b}' {
+                    continue;
                 }
                 let (dx, dy) = match &per_glyph_offsets {
                     Some(offsets) => (offsets[index].x, offsets[index].y),

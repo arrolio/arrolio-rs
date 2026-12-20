@@ -225,6 +225,7 @@ struct ListGeometry {
     marker_width: f64,
     body_indent: f64,
     item_spacing: f64,
+    marker_scale: f64,
 }
 
 struct TableGeometry {
@@ -395,12 +396,8 @@ impl BuildContext<'_> {
                 "text" => {
                     let style_id = entry.get("style").map(ruby_to_s).unwrap_or_default();
                     let mut definition = self.resolve(&style_id);
-                    let align = entry
-                        .get("align")
-                        .map(ruby_to_s)
-                        .unwrap_or_else(|| "center".to_string());
-                    if align == "center" {
-                        definition.align = "center".to_string();
+                    if let Some(align) = entry.get("align") {
+                        definition.align = ruby_to_s(align);
                     }
                     let text = self.interpolate(entry.get("source")).unwrap_or_default();
                     let style = TextStyle::from(&definition);
@@ -474,6 +471,10 @@ impl BuildContext<'_> {
             if let Some(number) = &section.number {
                 heading = heading.with_number(number.clone());
             }
+            let gap = self.heading_number_gap(section.level);
+            if gap > 0.0 {
+                heading = heading.with_number_gap(gap);
+            }
             if let Some(id) = &section.id {
                 heading = heading.with_id(id.clone());
             }
@@ -489,6 +490,24 @@ impl BuildContext<'_> {
             let followed_by_keep = children.get(index + 1).is_some_and(keeps_with_previous);
             self.append_child(child, out, true, followed_by_keep, false);
         }
+    }
+
+    /// Gap between a heading's number and title from `heading.number_gap`
+    /// (a scalar applies to every level; a mapping keys levels and
+    /// `default`).
+    fn heading_number_gap(&self, level: u32) -> f64 {
+        let Some(value) = self.dig_truthy(&["heading", "number_gap"]) else {
+            return 0.0;
+        };
+        if let Some(map) = value.as_object() {
+            return map
+                .get(&level.to_string())
+                .or_else(|| map.get("default"))
+                .filter(|entry| ruby_truthy(entry))
+                .map(value_to_f)
+                .unwrap_or(0.0);
+        }
+        value_to_f(value)
     }
 
     // ---- dispatch ----
@@ -695,7 +714,9 @@ impl BuildContext<'_> {
             "title_part_present" => self.cover_present("title_part"),
             "title_intro_present" => self.cover_present("title_intro"),
             "title_complementary_present" => self.cover_present("title_complementary"),
-            _ => false,
+            other => other
+                .strip_suffix("_present")
+                .is_some_and(|key| self.cover_present(key)),
         }
     }
 
@@ -1006,6 +1027,7 @@ impl BuildContext<'_> {
             .with_marker_width(geometry.marker_width)
             .with_body_indent(geometry.body_indent)
             .with_item_spacing(geometry.item_spacing)
+            .with_marker_scale(geometry.marker_scale)
     }
 
     fn flowable_for_list_content(&self, content: &Node) -> Vec<Flowable> {
@@ -1020,6 +1042,13 @@ impl BuildContext<'_> {
 
     fn list_geometry(&self, kind: &str, container: Option<&str>) -> ListGeometry {
         let mut merged: BTreeMap<String, Value> = BTreeMap::new();
+        if let Some(list) = self.dig_object(&["list"]) {
+            for (key, value) in list {
+                if !value.is_object() {
+                    merged.insert(key.clone(), value.clone());
+                }
+            }
+        }
         if let Some(geometry) = self.dig_object(&["list", "geometry"]) {
             for (key, value) in geometry {
                 merged.insert(key.clone(), value.clone());
@@ -1048,6 +1077,7 @@ impl BuildContext<'_> {
             marker_width: fetch("marker_width", 18.0),
             body_indent: fetch("body_indent", 6.0),
             item_spacing: fetch("item_spacing", 0.0),
+            marker_scale: fetch("marker_scale", 0.6),
         }
     }
 
@@ -1089,13 +1119,14 @@ impl BuildContext<'_> {
             return;
         }
         let body = self.paragraph_flowable(&body_paragraph, false);
+        let marker_width = map_f64(self.rules_object("bibliography"), "marker_width", 24.0);
         let note = NoteFlowable::new(
             tag.to_string(),
             vec![Flowable::Text(body)],
             self.resolve_text_style(&item.style_id),
         )
         .with_label_style(self.resolve_text_style("bibitem_marker"))
-        .with_marker_width(24.0);
+        .with_marker_width(marker_width);
         out.push(Flowable::Note(note));
     }
 

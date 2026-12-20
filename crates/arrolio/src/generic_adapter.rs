@@ -492,18 +492,17 @@ impl<'a> Conversion<'a> {
         let parent = parent?;
         let mut nodes = vec![parent];
         for segment in ruby_split(path, '/') {
-            let (name, predicate) = parse_segment(segment);
+            let (name, predicates) = parse_segment(segment);
             let mut next = Vec::new();
             for node in nodes {
                 for child in self.direct_children(node) {
                     if !name.is_some_and(|name| self.name(child) == name) {
                         continue;
                     }
-                    let predicate_matches = match &predicate {
-                        Some((attr, value)) => self.attr(child, attr) == Some(value.as_str()),
-                        None => true,
-                    };
-                    if predicate_matches {
+                    if predicates
+                        .iter()
+                        .all(|(attr, value)| self.attr(child, attr) == Some(value.as_str()))
+                    {
                         next.push(child);
                     }
                 }
@@ -546,6 +545,31 @@ impl<'a> Conversion<'a> {
             match child {
                 XmlChild::Text(text) => out.push_str(text),
                 XmlChild::Element(child_id) => self.collect_text_into(*child_id, out),
+            }
+        }
+    }
+
+    /// Text content of `id` excluding the subtrees rooted at any element
+    /// named in `skip`, normalized like inline text.
+    fn visible_text_excluding(&self, id: usize, skip: &[&str]) -> String {
+        let mut raw = String::new();
+        self.collect_visible_text(id, skip, &mut raw);
+        ruby_strip(&normalize_text(&raw))
+    }
+
+    fn collect_visible_text(&self, id: usize, skip: &[&str], out: &mut String) {
+        for child in &self.tree.nodes[id].children {
+            match child {
+                XmlChild::Text(text) => out.push_str(text),
+                XmlChild::Element(child_id) => {
+                    if skip
+                        .iter()
+                        .any(|name| !name.is_empty() && self.name(*child_id) == *name)
+                    {
+                        continue;
+                    }
+                    self.collect_visible_text(*child_id, skip, out);
+                }
             }
         }
     }
@@ -1020,14 +1044,14 @@ impl<'a> Conversion<'a> {
         };
 
         let title = if !title_parts.is_empty() {
-            Some(ruby_strip(&title_parts.join("")))
+            Some(normalize_text(&ruby_strip(&title_parts.join(""))))
         } else if parts.iter().any(|part| part == "\t") {
             let joined = parts.join("");
             let mut split = joined.splitn(2, '\t');
             let _first = split.next();
-            split.next().map(ruby_strip)
+            split.next().map(|part| normalize_text(&ruby_strip(part)))
         } else {
-            Some(ruby_strip(&non_number_parts.join("")))
+            Some(normalize_text(&ruby_strip(&non_number_parts.join(""))))
         }
         .filter(|title| !title.is_empty());
 
@@ -1339,20 +1363,7 @@ impl<'a> Conversion<'a> {
         let mut definition: Vec<Node> = Vec::new();
         if let Some(definition_elem) = self.find_first(Some(elem), self.selector("term_definition"))
         {
-            if let Some(para_name) = self.adapter.selector_str("paragraph") {
-                for paragraph in self.descendants(definition_elem) {
-                    if self.name(paragraph) != para_name {
-                        continue;
-                    }
-                    if self.parent(paragraph) != Some(definition_elem)
-                        && self.nested_in_term(paragraph, definition_elem)
-                    {
-                        continue;
-                    }
-                    definition.push(Node::Paragraph(self.convert_paragraph(paragraph)));
-                    definition.extend(self.extract_embedded_blocks(paragraph));
-                }
-            }
+            self.collect_definition_nodes(definition_elem, definition_elem, &mut definition);
         }
 
         let source = self
@@ -1400,6 +1411,30 @@ impl<'a> Conversion<'a> {
         let mut result = vec![Node::TermEntry(entry)];
         result.extend(nested);
         result
+    }
+
+    /// Collects a term definition's block content in document order:
+    /// paragraphs and embedded lists (`ul`/`ol`/`dl`) under any wrapper
+    /// element, skipping nested `<term>` subtrees (converted as their own
+    /// entries) and paragraph descendants of lists.
+    fn collect_definition_nodes(&self, parent: usize, boundary: usize, out: &mut Vec<Node>) {
+        let para_name = self.adapter.selector_str("paragraph").map(str::to_string);
+        for child in self.direct_children(parent) {
+            let name = self.name(child).to_string();
+            if name == "term" || self.nested_in_term(child, boundary) {
+                continue;
+            }
+            if Some(name.as_str()) == para_name.as_deref() {
+                out.push(Node::Paragraph(self.convert_paragraph(child)));
+                out.extend(self.extract_embedded_blocks(child));
+                continue;
+            }
+            if matches!(name.as_str(), "ul" | "ol" | "dl") {
+                self.dispatch_list(child, out);
+                continue;
+            }
+            self.collect_definition_nodes(child, boundary, out);
+        }
     }
 
     // ---- note / example ----
@@ -1504,21 +1539,76 @@ impl<'a> Conversion<'a> {
     fn convert_bibitem(&self, bi: usize) -> Vec<Node> {
         let tag = self.find_first(Some(bi), self.selector("biblio_tag"));
         let mut tag_text = None;
+        let mut leading_runs: Vec<InlineRun> = Vec::new();
         if let Some(tag_id) = tag {
-            let mut tag_runs = self.collect_inline_runs(tag_id, "bibitem", None, false);
+            let tag_runs = self.collect_inline_runs(tag_id, "bibitem", None, false);
             let replacement = self.tab_replacement(self.name(tag_id));
-            for run in &mut tag_runs {
-                if run.text == "\t" {
-                    *run = InlineRun::new(replacement.clone()).with_style_id(run.style_id.clone());
+            let mut marker_prefix = String::new();
+            for run in &tag_runs {
+                if let Some((before, _)) = run.text.split_once('\t') {
+                    marker_prefix.push_str(before);
+                    break;
                 }
+                marker_prefix.push_str(&run.text);
             }
-            let joined: String = tag_runs.iter().map(|run| run.text.as_str()).collect();
-            tag_text = Some(ruby_strip(&joined));
+            let trimmed_prefix = marker_prefix.trim();
+            let bracket_marker = tag_runs.iter().any(|run| run.text.contains('\t'))
+                && trimmed_prefix.starts_with('[')
+                && trimmed_prefix.ends_with(']');
+            if bracket_marker {
+                // Bracketed bibliographic tags follow the `[n]\tOIML ...`
+                // shape: the part before the tab is the marker label and the
+                // part after it is the beginning of the reference body.
+                // Splitting here keeps the marker column tight instead of
+                // wrapping the whole tag into the hanging indent.
+                let mut marker_runs = Vec::new();
+                let mut body_runs = Vec::new();
+                let mut after_tab = false;
+                for run in tag_runs {
+                    if after_tab {
+                        body_runs.push(run);
+                        continue;
+                    }
+                    if let Some(position) = run.text.find('\t') {
+                        after_tab = true;
+                        let (before, rest) = run.text.split_at(position);
+                        let rest = rest.strip_prefix('\t').unwrap_or(rest);
+                        if !before.is_empty() {
+                            marker_runs.push(
+                                InlineRun::new(before.to_string())
+                                    .with_style_id(run.style_id.clone()),
+                            );
+                        }
+                        if !rest.is_empty() {
+                            body_runs.push(
+                                InlineRun::new(rest.to_string())
+                                    .with_style_id(run.style_id.clone()),
+                            );
+                        }
+                    } else {
+                        marker_runs.push(run);
+                    }
+                }
+                let joined: String = marker_runs.iter().map(|run| run.text.as_str()).collect();
+                tag_text = Some(ruby_strip(&joined));
+                leading_runs = body_runs;
+            } else {
+                let mut tag_runs = tag_runs;
+                for run in &mut tag_runs {
+                    if run.text == "\t" {
+                        *run =
+                            InlineRun::new(replacement.clone()).with_style_id(run.style_id.clone());
+                    }
+                }
+                let joined: String = tag_runs.iter().map(|run| run.text.as_str()).collect();
+                tag_text = Some(ruby_strip(&joined));
+            }
         }
         let ref_paragraph = self
             .find_first(Some(bi), self.selector("biblio_formattedref"))
             .and_then(|formattedref| {
-                let runs = self.collect_inline_runs(formattedref, "inline", None, false);
+                let mut runs = leading_runs;
+                runs.extend(self.collect_inline_runs(formattedref, "inline", None, false));
                 if runs.is_empty() {
                     None
                 } else {
@@ -1812,6 +1902,7 @@ struct InlineWalker<'c, 'a> {
     fn_name: Option<String>,
     stem_formatted_name: Option<String>,
     math_name: Option<String>,
+    math_text_name: Option<String>,
     tab_name: Option<String>,
     br_name: Option<String>,
     xref_name: Option<String>,
@@ -1835,6 +1926,7 @@ impl<'c, 'a> InlineWalker<'c, 'a> {
             },
             stem_formatted_name: adapter.selector_str("stem_formatted").map(str::to_string),
             math_name: adapter.selector_str("math").map(str::to_string),
+            math_text_name: adapter.selector_str("math_text").map(str::to_string),
             tab_name: adapter.selector_str("tab_inline").map(str::to_string),
             br_name: adapter.selector_str("break_inline").map(str::to_string),
             xref_name: if adapter.selector_present("biblio_formattedref") {
@@ -1998,6 +2090,9 @@ impl<'c, 'a> InlineWalker<'c, 'a> {
     }
 
     fn walk_stem(&mut self, stem_elem: usize, style: &str) {
+        if self.emit_math_text(stem_elem, style) {
+            return;
+        }
         let formatted = self.stem_formatted_name.clone().unwrap_or_default();
         let math = self.math_name.clone().unwrap_or_default();
         let target = self
@@ -2009,7 +2104,48 @@ impl<'c, 'a> InlineWalker<'c, 'a> {
         }
     }
 
+    /// Emits the configured plain-text representation of a stem when the
+    /// flavor names a `math_text` selector (for example the `<asciimath>`
+    /// markup paired with the MathML). Returns `true` when text was emitted.
+    ///
+    /// Some presentation stems keep their visible text beside the math
+    /// markup (a `<semx>` wrapping `50 000<asciimath>50000</asciimath>`);
+    /// that visible text wins over the markup fallback.
+    fn emit_math_text(&mut self, elem: usize, style: &str) -> bool {
+        let Some(name) = self.math_text_name.clone() else {
+            return false;
+        };
+        let visible = self.conv.visible_text_excluding(
+            elem,
+            &[self.math_name.as_deref().unwrap_or(""), name.as_str()],
+        );
+        if !visible.is_empty() {
+            self.runs.push(InlineRun::new(visible).with_style_id(style));
+            return true;
+        }
+        let found = if self.conv.name(elem) == name {
+            Some(elem)
+        } else {
+            self.conv
+                .descendants(elem)
+                .into_iter()
+                .find(|&id| self.conv.name(id) == name)
+        };
+        let Some(target) = found else {
+            return false;
+        };
+        let text = self.conv.text_of(Some(target));
+        if text.is_empty() {
+            return false;
+        }
+        self.runs.push(InlineRun::new(text).with_style_id(style));
+        true
+    }
+
     fn walk_math(&mut self, elem: usize, style: &str) {
+        if self.emit_math_text(elem, style) {
+            return;
+        }
         let math_name = self.math_name.clone();
         let math_elem = if math_name.as_deref() == Some(self.conv.name(elem)) {
             Some(elem)
@@ -2185,19 +2321,34 @@ fn split_regex_whitespace(text: &str) -> Vec<&str> {
     parts
 }
 
-fn parse_segment(segment: &str) -> (Option<&str>, Option<(String, String)>) {
+fn parse_segment(segment: &str) -> (Option<&str>, Vec<(String, String)>) {
     let name = match segment.find('[') {
         Some(0) => None,
         Some(index) => Some(&segment[..index]),
         None => Some(segment),
     };
-    (name, parse_predicate(segment))
+    (name, parse_predicates(segment))
 }
 
-fn parse_predicate(segment: &str) -> Option<(String, String)> {
-    let start = segment.find("[@")?;
-    let end = segment[start..].find(']')? + start;
-    let inside = &segment[start + 2..end];
+/// Parses every `[@attr='value']` predicate group in `segment`; all groups
+/// must match (`title[@type='main'][@language='fr']`).
+fn parse_predicates(segment: &str) -> Vec<(String, String)> {
+    let mut predicates = Vec::new();
+    let mut rest = segment;
+    while let Some(start) = rest.find("[@") {
+        let after = &rest[start..];
+        let Some(end) = after.find(']') else {
+            break;
+        };
+        if let Some(predicate) = parse_predicate_group(&after[2..end]) {
+            predicates.push(predicate);
+        }
+        rest = &after[end + 1..];
+    }
+    predicates
+}
+
+fn parse_predicate_group(inside: &str) -> Option<(String, String)> {
     let (attr, value_part) = inside.split_once('=')?;
     if attr.is_empty() {
         return None;
@@ -2211,7 +2362,7 @@ fn parse_predicate(segment: &str) -> Option<(String, String)> {
     if value.is_empty() || value.contains('\'') || value.contains('"') {
         return None;
     }
-    Some((attr.to_string(), value.to_string()))
+    Some((attr.trim().to_string(), value.to_string()))
 }
 
 /// Ruby `normalize_text`: Unicode spaces become ASCII spaces; newline-bearing

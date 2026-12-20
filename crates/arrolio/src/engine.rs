@@ -326,7 +326,9 @@ pub fn layout_flowables_with_context_and_options(
             }
             Flowable::FootnoteMarker(marker) => {
                 if !state.current.footnotes.contains(&marker.footnote) {
+                    let height = marker.height(state.flow_body.width);
                     state.current.footnotes.push(marker.footnote.clone());
+                    state.reserve_bottom(height + 2.0 * crate::flowables::ZONE_GAP);
                 }
                 continue;
             }
@@ -933,6 +935,15 @@ impl PagedState {
     /// Shrinks the usable body width by `consumed_width` columns: for
     /// `tb_lr` the left edge moves right, for `tb_rl` the right edge
     /// moves left.
+    /// Reserves `height` points at the bottom of the current page's flow
+    /// body (a page-bottom footnote area, mirroring FOP's footnote
+    /// reservation). The next page restores the full body height.
+    fn reserve_bottom(&mut self, height: f64) {
+        let reserved = height.min(self.flow_body.height).max(0.0);
+        self.flow_body.y += reserved;
+        self.flow_body.height = (self.flow_body.height - reserved).max(0.0);
+    }
+
     fn shrink_flow_body(&mut self, writing_mode: WritingMode, consumed_width: f64) {
         let remaining = (self.flow_body.width - consumed_width).max(0.0);
         match writing_mode {

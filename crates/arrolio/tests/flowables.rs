@@ -1,5 +1,8 @@
 use arrolio::common::{Alignment, WritingMode};
-use arrolio::flowables::{margin_overlap, LineBreak, TextFlowable, TextStyle, MATH_LINE_FACTOR};
+use arrolio::flowables::{
+    margin_overlap, HeadingFlowable, LineBreak, ListFlowable, TextFlowable, TextStyle,
+    MATH_LINE_FACTOR,
+};
 use arrolio::textlayout::ParagraphRun;
 
 fn style() -> TextStyle {
@@ -92,4 +95,33 @@ fn math_lines_are_promoted_by_the_math_factor() {
     let (block, _) = flowable.emit(0.0, 50.0, 100.0);
     let block = block.unwrap();
     assert!((block.line_heights[0] - line_height * MATH_LINE_FACTOR).abs() < 1e-9);
+}
+
+#[test]
+fn heading_number_gap_splits_the_number_and_title_runs() {
+    let plain = HeadingFlowable::new("Scope", style()).with_number("1");
+    assert_eq!(plain.full_text(), "1 Scope");
+    assert_eq!(plain.text().runs.len(), 1);
+
+    let gapped = HeadingFlowable::new("Scope", style())
+        .with_number("1")
+        .with_number_gap(11.34);
+    assert_eq!(gapped.full_text(), "1 Scope");
+    let runs = &gapped.text().runs;
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[0].text, "1");
+    assert_eq!(runs[1].text, "\u{200b}\u{200b}");
+    assert!(runs[1].character_spacing > 0.0);
+    assert_eq!(runs[2].text, "Scope");
+}
+
+#[test]
+fn list_marker_scale_scales_the_marker_font_size() {
+    let list = ListFlowable::new(Vec::<arrolio::flowables::ListItem>::new())
+        .with_style(style())
+        .with_marker_scale(1.0);
+    assert_eq!(list.marker_style().font_size, 10.0);
+    let default_list =
+        ListFlowable::new(Vec::<arrolio::flowables::ListItem>::new()).with_style(style());
+    assert_eq!(default_list.marker_style().font_size, 6.0);
 }
