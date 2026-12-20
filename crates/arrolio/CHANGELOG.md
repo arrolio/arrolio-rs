@@ -2,6 +2,11 @@
 
 ### Added
 
+- Add CSS and XSL-FO emitters by @[object]
+
+
+### Added
+
 - Resolve global lexicon defaults with inline precedence by @[object]
 
 
