@@ -36,6 +36,7 @@ Cargo.lock
 
 # Engine build scratch (libleptris source/download + static build, wasm source tree)
 /tmp/
+/.leptris-engine/
 /.leptris-engine-wasm/
 .github/wasm-shim/*.o
 
