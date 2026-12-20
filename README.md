@@ -8,7 +8,11 @@ Presentation Stream (PPS)**, and renders it to PDF 2.0 (via claricle-pdf),
 SVG (via eikogram), HTML/EPUB, or IDML export.
 
 - Design set: https://github.com/arrolio/design (docs 00–14)
+- Specifications (RS 1000–1004): https://www.arrolio.org/docs/
 - Ruby reference implementation / oracle: https://github.com/arrolio/arrolio
+- Runtimes: Ruby gem (https://github.com/arrolio/arrolio), Python
+  (https://github.com/arrolio/arrolio-python), TypeScript
+  (https://github.com/arrolio/arrolio-ts)
 - Website: https://www.arrolio.org
 
 ## One crate, modules inside
@@ -162,6 +166,21 @@ ARROLIO_ORACLE_DIR=/path/to/spec/fixtures/golden \
 
 Without `ARROLIO_ORACLE_DIR` the oracle test returns early, so CI never
 needs the Ruby checkout.
+
+## Bindings and precompiled packages
+
+- `arrolio::ffi` is the shared JSON-level binding layer. The `ruby` cargo
+  feature adds magnus bindings consumed by `arrolio/arrolio`; the `wasm`
+  feature adds wasm-bindgen exports published as `@arrolio/wasm`.
+- `crates/arrolio-ffi` builds the `libarrolio` C ABI cdylib with
+  `include/arrolio.h` (one-shot functions and an opaque `ArrolioPipeline`
+  session handle); `arrolio/arrolio-python` wraps it through ctypes.
+- `release-binary.yml` attaches the CLI, cdylib and header per platform to
+  `arrolio-v*` releases; `wasm-publish.yml` publishes `@arrolio/wasm`;
+  `release-plz.toml` opens release PRs on `main`.
+- Native artifacts link libleptris statically via
+  `.github/scripts/build-libleptris-static.sh`, so no system libleptris is
+  needed at install or run time.
 
 ## Standing rules
 
