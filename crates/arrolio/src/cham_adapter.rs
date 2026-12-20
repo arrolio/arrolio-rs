@@ -127,20 +127,23 @@
 //! target, bad field types) returns a typed [`ModelError`]. Unresolved
 //! marker ranges are reported through `Content.diagnostics`.
 //!
-//! Precedence resolution (lexicon default reading → inline → subordinate)
-//! is not part of this adapter.
+//! Lexicon precedence resolution (global lexicon default reading → inline →
+//! subordinate) is available through [`convert_with_lexicon`] /
+//! [`resolve_lexicon`]: the first reading per `type` in a `lexicon.yaml` map
+//! becomes a `lexicon`-layer annotation, and explicit inline annotations of the
+//! same kind at an overlapping range take precedence.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::cham::parse_target;
+use crate::cham::{parse_annotations, parse_target};
 use crate::common::{Direction, HierarchyLevel, HierarchySchema, ImageRef};
 use crate::content::{
-    Annotation, AnnotationLayer, AnnotationNature, AnnotationRole, Block, Content, Contributor,
-    Genre, Headword, Inline, Meta, NodeRefTarget, Part, Payload, Resources, Section, Span, Stanza,
-    Target, TextBlock, TextInline, ValueOrInlines, VerseLine,
+    inlines_plain_text, Annotation, AnnotationLayer, AnnotationNature, AnnotationRole, Block,
+    Content, Contributor, Genre, Headword, Inline, Meta, NodeRefTarget, Part, Payload, Resources,
+    Section, Span, Stanza, Target, TextBlock, TextInline, ValueOrInlines, VerseLine,
 };
 use crate::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
@@ -172,6 +175,317 @@ pub fn from_str(json: &str) -> Result<Content> {
 pub fn from_slice(bytes: &[u8]) -> Result<Content> {
     let value: Value = serde_json::from_slice(bytes)?;
     convert(&value)
+}
+
+/// Converts a parsed CHAM document and resolves default readings from a
+/// global lexicon YAML (the CHAM `data/lexicon.yaml` registry).
+pub fn convert_with_lexicon(value: &Value, lexicon_yaml: &str) -> Result<Content> {
+    convert_with_registry_and_lexicon(value, AnnotationKindRegistry::builtin(), lexicon_yaml)
+}
+
+/// Converts a parsed CHAM document with a custom annotation kind registry and
+/// resolves default readings from a global lexicon YAML.
+pub fn convert_with_registry_and_lexicon(
+    value: &Value,
+    registry: &AnnotationKindRegistry,
+    lexicon_yaml: &str,
+) -> Result<Content> {
+    let mut content = convert_with_registry(value, registry)?;
+    resolve_lexicon_with_registry(&mut content, lexicon_yaml, registry)?;
+    Ok(content)
+}
+
+/// Adds lexicon-derived pronunciation annotations to an existing [`Content`]
+/// using the built-in annotation kind registry.
+pub fn resolve_lexicon(content: &mut Content, lexicon_yaml: &str) -> Result<()> {
+    resolve_lexicon_with_registry(content, lexicon_yaml, AnnotationKindRegistry::builtin())
+}
+
+/// Resolves global-lexicon defaults into [`Content`] annotations.
+///
+/// * The first reading for each `type` is the default reading for a lexicon
+///   key; additional readings of the same type are ignored.
+/// * Lexicon defaults are scanned over every text block in the body and carry
+///   the layer id `lexicon`, distinguishing them from explicit annotations.
+/// * Explicit annotations of the same kind at an overlapping target range take
+///   precedence (inline overrides lexicon); different kinds coexist.
+/// * Malformed lexicon entries produce typed `ARO-CONTENT-001` diagnostics.
+pub fn resolve_lexicon_with_registry(
+    content: &mut Content,
+    lexicon_yaml: &str,
+    registry: &AnnotationKindRegistry,
+) -> Result<()> {
+    let mut diagnostics = Vec::new();
+    let lexicon = parse_lexicon(lexicon_yaml, &mut diagnostics)?;
+    if lexicon.is_empty() {
+        append_content_diagnostics(content, diagnostics);
+        return Ok(());
+    }
+    let mut blocks = Vec::new();
+    collect_lexicon_blocks(&content.body, &mut blocks);
+    let existing = content.annotations.clone().unwrap_or_default();
+    let mut next_id = existing
+        .iter()
+        .filter_map(|annotation| annotation.id.strip_prefix("ann-")?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut next_order = existing
+        .iter()
+        .filter_map(|annotation| annotation.order)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut generated = Vec::new();
+    for (word, defaults) in &lexicon {
+        let key_chars: Vec<char> = word.chars().collect();
+        if key_chars.is_empty() {
+            continue;
+        }
+        for (block_id, text) in &blocks {
+            let text_chars: Vec<char> = text.chars().collect();
+            if text_chars.len() < key_chars.len() {
+                continue;
+            }
+            for start in 0..=(text_chars.len() - key_chars.len()) {
+                if text_chars[start..start + key_chars.len()] != key_chars[..] {
+                    continue;
+                }
+                let end = start + key_chars.len();
+                for default in defaults {
+                    let (start, end) = (start as u32, end as u32);
+                    if explicit_overlaps(&existing, &default.kind, block_id, start, end) {
+                        continue;
+                    }
+                    generated.push(Annotation {
+                        id: format!("ann-{next_id}"),
+                        target: Target::CharRange {
+                            node: block_id.clone(),
+                            start,
+                            end,
+                            marker_id: None,
+                        },
+                        kind: default.kind.clone(),
+                        params: default.params.clone(),
+                        headword: default.headword.clone(),
+                        payload: default.payload.clone(),
+                        value: default.value.clone(),
+                        layer: Some(LEXICON_LAYER_ID.to_string()),
+                        order: Some(next_order),
+                        display_order: Some(i64::from(registry.display_order(&default.kind))),
+                        contributor: None,
+                    });
+                    next_id += 1;
+                    next_order += 1;
+                }
+            }
+        }
+    }
+    if generated.is_empty() {
+        append_content_diagnostics(content, diagnostics);
+        return Ok(());
+    }
+    let mut annotations = existing;
+    annotations.extend(generated);
+    content.annotations = Some(annotations);
+    let mut layers = content.annotation_layers.take().unwrap_or_default();
+    if !layers.iter().any(|layer| layer.id == LEXICON_LAYER_ID) {
+        layers.push(AnnotationLayer {
+            id: LEXICON_LAYER_ID.to_string(),
+            title: "Global lexicon".to_string(),
+            contributor: None,
+            role: None,
+            dynasty: None,
+            era: None,
+            era_year: None,
+            iso: None,
+            nature: None,
+        });
+    }
+    content.annotation_layers = Some(layers);
+    append_content_diagnostics(content, diagnostics);
+    Ok(())
+}
+
+const LEXICON_LAYER_ID: &str = "lexicon";
+
+#[derive(Clone)]
+struct LexiconDefault {
+    kind: String,
+    params: Option<BTreeMap<String, String>>,
+    headword: Option<Headword>,
+    payload: Option<Payload>,
+    value: Option<ValueOrInlines>,
+}
+
+fn parse_lexicon(
+    lexicon_yaml: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<BTreeMap<String, Vec<LexiconDefault>>> {
+    let value = crate::style::parse_yaml(lexicon_yaml)?;
+    if value.is_null() {
+        return Ok(BTreeMap::new());
+    }
+    let Some(root) = value.as_object() else {
+        return Err(ModelError::Validation(
+            "lexicon YAML must be a mapping of words to annotation entries".to_string(),
+        ));
+    };
+    let mut lexicon = BTreeMap::new();
+    for (word, kinds) in root {
+        let Some(kinds) = kinds.as_object() else {
+            return Err(ModelError::Validation(format!(
+                "lexicon entry {word:?} must be a mapping of kinds"
+            )));
+        };
+        let mut defaults = Vec::new();
+        for (kind, entries) in kinds {
+            let entries = entries.as_array().ok_or_else(|| {
+                ModelError::Validation(format!("lexicon entry {word:?}.{kind:?} must be a list"))
+            })?;
+            let mut seen_types = BTreeSet::new();
+            for (index, entry) in entries.iter().enumerate() {
+                let Some(entry_text) = entry.as_str() else {
+                    push_lexicon_diagnostic(
+                        diagnostics,
+                        &format!("lexicon entry {word}.{kind}[{index}] must be a string"),
+                        Some(format!("lexicon.{word}.{kind}[{index}]")),
+                    );
+                    continue;
+                };
+                let line = format!("{{1}} {kind} {entry_text}");
+                let parsed = parse_annotations(&line);
+                if parsed.annotations.is_empty() {
+                    let message = parsed
+                        .diagnostics
+                        .first()
+                        .map(|d| d.message.clone())
+                        .unwrap_or_else(|| "could not parse lexicon entry".to_string());
+                    push_lexicon_diagnostic(
+                        diagnostics,
+                        &format!("lexicon entry {word}.{kind}[{index}]: {message}"),
+                        Some(format!("lexicon.{word}.{kind}[{index}]")),
+                    );
+                    continue;
+                }
+                let annotation = &parsed.annotations[0];
+                let reading_type = annotation
+                    .params
+                    .as_ref()
+                    .and_then(|params| params.get("type"))
+                    .cloned()
+                    .unwrap_or_else(|| kind.clone());
+                if !seen_types.insert(reading_type) {
+                    continue;
+                }
+                defaults.push(LexiconDefault {
+                    kind: annotation.kind.clone(),
+                    params: annotation.params.clone(),
+                    headword: annotation.headword.clone(),
+                    payload: annotation.payload.clone(),
+                    value: annotation.value.clone(),
+                });
+            }
+        }
+        if !defaults.is_empty() {
+            lexicon.insert(word.clone(), defaults);
+        }
+    }
+    Ok(lexicon)
+}
+
+fn push_lexicon_diagnostic(diagnostics: &mut Vec<Diagnostic>, message: &str, path: Option<String>) {
+    if let Ok(diagnostic) = Diagnostic::new("ARO-CONTENT-001", Severity::Warning, message) {
+        let source = DiagnosticSource::Structured(DiagnosticSourceObject {
+            stage: Some(DiagnosticStage::Content),
+            path,
+            ..DiagnosticSourceObject::default()
+        });
+        diagnostics.push(diagnostic.with_source(source));
+    }
+}
+
+fn append_content_diagnostics(content: &mut Content, diagnostics: Vec<Diagnostic>) {
+    if diagnostics.is_empty() {
+        return;
+    }
+    match &mut content.diagnostics {
+        Some(existing) => existing.extend(diagnostics),
+        None => content.diagnostics = Some(diagnostics),
+    }
+}
+
+fn explicit_overlaps(
+    annotations: &[Annotation],
+    kind: &str,
+    node: &str,
+    start: u32,
+    end: u32,
+) -> bool {
+    annotations.iter().any(|annotation| {
+        annotation.kind == kind
+            && match &annotation.target {
+                Target::CharRange {
+                    node: target_node,
+                    start: target_start,
+                    end: target_end,
+                    ..
+                } => target_node == node && *target_start < end && start < *target_end,
+                _ => false,
+            }
+    })
+}
+
+fn collect_lexicon_blocks(blocks: &[Block], out: &mut Vec<(String, String)>) {
+    for block in blocks {
+        match block {
+            Block::Section(section) => collect_lexicon_blocks(&section.blocks, out),
+            Block::Para(paragraph) => {
+                out.push((paragraph.id.clone(), inlines_plain_text(&paragraph.inlines)));
+            }
+            Block::List(list) => {
+                for item in &list.items {
+                    if let Some(blocks) = &item.blocks {
+                        collect_lexicon_blocks(blocks, out);
+                    }
+                    if let Some(inlines) = &item.inlines {
+                        out.push((item.id.clone(), inlines_plain_text(inlines)));
+                    }
+                }
+            }
+            Block::Table(table) => {
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        if let Some(blocks) = &cell.blocks {
+                            collect_lexicon_blocks(blocks, out);
+                        }
+                        if let Some(inlines) = &cell.inlines {
+                            out.push((cell.id.clone(), inlines_plain_text(inlines)));
+                        }
+                    }
+                }
+            }
+            Block::Note(note) => collect_lexicon_blocks(&note.blocks, out),
+            Block::Example(example) => collect_lexicon_blocks(&example.blocks, out),
+            Block::Definition(definition) => {
+                out.push((definition.id.clone(), inlines_plain_text(&definition.term)));
+                collect_lexicon_blocks(&definition.blocks, out);
+            }
+            Block::VerseLine(line) => {
+                out.push((line.id.clone(), inlines_plain_text(&line.inlines)));
+            }
+            Block::Stanza(stanza) => collect_lexicon_blocks(&stanza.blocks, out),
+            Block::TextBlock(text) => {
+                out.push((text.id.clone(), inlines_plain_text(&text.inlines)));
+            }
+            Block::Part(part) => {
+                if let Some(blocks) = &part.blocks {
+                    collect_lexicon_blocks(blocks, out);
+                }
+            }
+            Block::Figure(_) | Block::Formula(_) | Block::Construct(_) => {}
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
