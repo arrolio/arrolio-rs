@@ -4,6 +4,15 @@
 
 - Carry character grid and vertical metrics hooks by @[object]
 
+### Other
+
+- Release v0.1.3 by @[object]
+
+
+### Added
+
+- Carry character grid and vertical metrics hooks by @[object]
+
 
 ### Added
 
