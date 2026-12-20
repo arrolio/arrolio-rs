@@ -182,6 +182,45 @@ pub fn layout_flavor(
     layout_flavor_inner(xml, pipeline, metadata, None)
 }
 
+// ---------------------------------------------------------------------------
+// Publication issue layout (design 14 / design issue #31)
+// ---------------------------------------------------------------------------
+
+/// Lays out a publication issue (cover, masthead, TOC, section dividers and
+/// articles) into the Paged Stream Model through the publication flow
+/// pipeline, deriving the [`crate::publication_layout::PublicationLayout`]
+/// from `spec.publication` and resolving TOC page numbers through the
+/// multi-pass resolver.
+///
+/// # Errors
+///
+/// Returns [`ModelError::Validation`] when `spec` has no page masters or the
+/// issue has no sections, and propagates layout-pass errors.
+pub fn layout_publication(
+    publication: &crate::content::Publication,
+    issue: &crate::content::Issue,
+    spec: &LayoutSpec,
+) -> Result<LayoutDocument> {
+    let layout = crate::publication_layout::PublicationLayout::from_layoutspec(spec);
+    crate::publication_flow::layout_issue(publication, issue, &layout, spec)
+}
+
+/// Renders a publication issue as multi-page PDF bytes through the
+/// publication flow pipeline, deriving the
+/// [`crate::publication_layout::PublicationLayout`] from `spec.publication`.
+///
+/// # Errors
+///
+/// Same as [`layout_publication`], plus PDF rendering errors.
+pub fn render_publication_pdf(
+    publication: &crate::content::Publication,
+    issue: &crate::content::Issue,
+    spec: &LayoutSpec,
+) -> Result<Vec<u8>> {
+    let layout = crate::publication_layout::PublicationLayout::from_layoutspec(spec);
+    crate::publication_flow::render_issue_pdf(publication, issue, &layout, spec)
+}
+
 /// Like [`layout_flavor`], and additionally places `content`'s annotations
 /// into the PSM annotation lanes and renders their text as PSM text blocks
 /// before lowering to PPS.
