@@ -6,6 +6,7 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
 
 use arrolio::common::{Direction, Length, WritingMode};
 use arrolio::engine::layout_flowables;
@@ -28,6 +29,14 @@ fn temp_path(name: &str) -> PathBuf {
     std::env::temp_dir()
         .join(format!("arrolio-locl-{}-{name}", std::process::id()))
         .join("TestFont.ttf")
+}
+
+static REGISTRY_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_registry() -> MutexGuard<'static, ()> {
+    REGISTRY_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// GSUB with a named `ZHT ` LangSys `locl` feature (`2 -> 7`) and a
@@ -151,6 +160,7 @@ fn to_unicode_stream(bytes: &[u8]) -> String {
 
 #[test]
 fn bcp47_tags_map_to_opentype_language_system_tags() {
+    let _guard = lock_registry();
     assert_eq!(language_system_tag("zh-Hant"), Some("ZHT "));
     assert_eq!(language_system_tag("zh-Hant-TW"), Some("ZHT "));
     assert_eq!(language_system_tag("zh-TW"), Some("ZHT "));
@@ -171,6 +181,7 @@ fn bcp47_tags_map_to_opentype_language_system_tags() {
 
 #[test]
 fn gsub_locl_selects_named_language_system_over_default() {
+    let _guard = lock_registry();
     let gsub = locl_named_and_default_gsub();
     let zht = LocalizedSubstitutions::from_gsub_table(&gsub, Some("ZHT "));
     assert!(!zht.is_empty());
@@ -192,6 +203,7 @@ fn gsub_locl_selects_named_language_system_over_default() {
 
 #[test]
 fn gsub_locl_default_langsys_fallback_and_no_locl_is_empty() {
+    let _guard = lock_registry();
     // Default LangSys (no requested language) supplies the mapping.
     let gsub = locl_named_and_default_gsub();
     let default = LocalizedSubstitutions::from_gsub_table(&gsub, None);
@@ -248,6 +260,7 @@ fn gsub_locl_default_langsys_fallback_and_no_locl_is_empty() {
 
 #[test]
 fn gsub_locl_extension_and_chained_lookups_compose() {
+    let _guard = lock_registry();
     let gsub = build_gsub(
         &[GsubFeatureDef {
             tag: "locl",
@@ -274,6 +287,7 @@ fn gsub_locl_extension_and_chained_lookups_compose() {
 
 #[test]
 fn text_encoder_applies_locl_and_composes_with_vertical_substitution() {
+    let _guard = lock_registry();
     let gsub = locl_and_vertical_gsub();
     let path = temp_path("encoder");
     write_font(&path, &build_font(&locl_font_spec(&gsub)));
@@ -314,6 +328,7 @@ fn text_encoder_applies_locl_and_composes_with_vertical_substitution() {
 
 #[test]
 fn embedder_subset_includes_localized_glyphs_and_tounicode() {
+    let _guard = lock_registry();
     let gsub = locl_and_vertical_gsub();
     let path = temp_path("embed");
     write_font(&path, &build_font(&locl_font_spec(&gsub)));
@@ -409,6 +424,7 @@ impl ttf_parser::OutlineBuilder for Counter {
 
 #[test]
 fn glyph_measurer_exposes_localized_glyph_id_and_width() {
+    let _guard = lock_registry();
     let gsub = locl_and_vertical_gsub();
     let path = temp_path("metrics");
     write_font(&path, &build_font(&locl_font_spec(&gsub)));
@@ -469,6 +485,7 @@ fn body_glyph_font(document: &LayoutDocument) -> String {
 
 #[test]
 fn psm_document_lang_renders_localized_glyph_and_tounicode() {
+    let _guard = lock_registry();
     // Glyph 7 is '漢' (U+6F22); `ZHT ` `locl` maps 7 -> 8; default `vrt2`
     // maps 8 -> 9.
     let gsub = build_gsub(
@@ -574,6 +591,7 @@ fn psm_document_lang_renders_localized_glyph_and_tounicode() {
 
 #[test]
 fn no_language_or_horizontal_runs_keep_base_glyphs() {
+    let _guard = lock_registry();
     let gsub = locl_and_vertical_gsub();
     let path = temp_path("no-lang");
     write_font(&path, &build_font(&locl_font_spec(&gsub)));
