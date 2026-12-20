@@ -80,30 +80,68 @@ if [ -n "$AR_SEL" ]; then
   fi
 fi
 
-# The musl rb-sys-dock images ship CMake 3.16; libleptris needs >= 3.20.
-ensure_cmake() {
-  local c="$1"
-  local ver major minor
+# The rb-sys-dock musl images ship CMake 3.16; libleptris needs >= 3.20.
+cmake_ok() {
+  local c="$1" ver major minor
   ver="$("$c" --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1 || true)"
-  if [ -n "$ver" ]; then
-    major="${ver%%.*}"
-    minor="${ver#*.}"
-    minor="${minor%%.*}"
-    if [ "$major" -gt 3 ] 2>/dev/null ||
-      { [ "$major" -eq 3 ] && [ "$minor" -ge 20 ]; }; then
+  [ -n "$ver" ] || return 1
+  major="${ver%%.*}"
+  minor="${ver#*.}"
+  minor="${minor%%.*}"
+  [ "$major" -gt 3 ] 2>/dev/null || { [ "$major" -eq 3 ] && [ "$minor" -ge 20 ]; }
+}
+ensure_cmake() {
+  local c="$1" arch dir
+  if cmake_ok "$c"; then
+    return 0
+  fi
+  log "cmake is older than 3.20; installing a newer cmake"
+  if command -v apk >/dev/null 2>&1; then
+    apk add --no-cache cmake >&2 || true
+    if command -v cmake >/dev/null 2>&1 && cmake_ok cmake; then
+      CMAKE="$(command -v cmake)"
       return 0
     fi
   fi
-  log "cmake ${ver:-unknown} is older than 3.20; installing a newer cmake"
-  if command -v apk >/dev/null 2>&1; then
-    apk add --no-cache cmake >&2
-  elif command -v apt-get >/dev/null 2>&1; then
-    apt-get update >&2 && apt-get install -y cmake >&2
-  elif command -v pip3 >/dev/null 2>&1; then
-    pip3 install --quiet cmake >&2
+  if command -v apt-get >/dev/null 2>&1; then
+    mkdir -p /var/lib/apt/lists/partial
+    apt-get update -qq >&2 || true
+    apt-get install -y -qq cmake >&2 || true
+    if command -v cmake >/dev/null 2>&1 && cmake_ok cmake; then
+      CMAKE="$(command -v cmake)"
+      return 0
+    fi
   fi
-  CMAKE="$(command -v cmake || echo "$c")"
-  log "using cmake $(command -v "$CMAKE" || echo "$CMAKE")"
+  if command -v pip3 >/dev/null 2>&1; then
+    pip3 install --quiet cmake >&2 || true
+    if command -v cmake >/dev/null 2>&1 && cmake_ok cmake; then
+      CMAKE="$(command -v cmake)"
+      return 0
+    fi
+  fi
+  # Official prebuilt CMake binaries (glibc): the rb-sys musl dock images
+  # are Debian-based and their distro cmake is too old for libleptris.
+  case "$(uname -m)" in
+    x86_64 | amd64) arch=x86_64 ;;
+    aarch64 | arm64) arch=aarch64 ;;
+    *) arch="" ;;
+  esac
+  if [ -n "$arch" ]; then
+    dir="$PWD/tmp/cmake-tool-$arch"
+    if [ ! -x "$dir/bin/cmake" ]; then
+      mkdir -p "$dir"
+      log "downloading prebuilt cmake 3.28.6 ($arch)"
+      curl -sfL --retry 4 --retry-delay 2 \
+        "https://github.com/Kitware/CMake/releases/download/v3.28.6/cmake-3.28.6-linux-$arch.tar.gz" |
+        tar -xz -C "$dir" --strip-components=1 >&2
+    fi
+    if [ -x "$dir/bin/cmake" ]; then
+      CMAKE="$dir/bin/cmake"
+      return 0
+    fi
+  fi
+  log "could not install a CMake >= 3.20"
+  return 1
 }
 ensure_cmake "$CMAKE"
 
@@ -164,6 +202,8 @@ case "$TARGET" in
     if [ -n "$cross" ]; then
       FLAGS+=(-DCMAKE_SYSTEM_NAME=Windows)
     fi
+    # llvm-mingw's headers only declare strndup() under _GNU_SOURCE.
+    FLAGS+=(-DCMAKE_C_FLAGS="-D_GNU_SOURCE")
     ;;
 esac
 
@@ -191,11 +231,39 @@ if [ -z "$LIB" ]; then
   exit 1
 fi
 LIB="$(cd "$(dirname "$LIB")" && pwd)/$(basename "$LIB")"
-# MSVC names a static library `leptris.lib` (no lib prefix), while the
-# leptris crate links `libleptris` on Windows: provide that name too.
-if [ "$(basename "$LIB")" = "leptris.lib" ] && [ ! -f "$(dirname "$LIB")/libleptris.lib" ]; then
-  cp "$LIB" "$(dirname "$LIB")/libleptris.lib"
-  LIB="$(dirname "$LIB")/libleptris.lib"
+# The leptris crate links `libleptris` on Windows. MSVC names the static
+# library `leptris.lib`; MinGW names it `libleptris.a` while -llibleptris
+# searches for `liblibleptris.a`. Provide the linked name too.
+case "$TARGET" in
+  *-windows-*)
+    libdir="$(dirname "$LIB")"
+    if [ "$(basename "$LIB")" = "leptris.lib" ] && [ ! -f "$libdir/libleptris.lib" ]; then
+      cp "$LIB" "$libdir/libleptris.lib"
+      LIB="$libdir/libleptris.lib"
+    elif [ "$(basename "$LIB")" = "libleptris.a" ] && [ ! -f "$libdir/liblibleptris.a" ]; then
+      cp "$LIB" "$libdir/liblibleptris.a"
+      LIB="$libdir/liblibleptris.a"
+    fi
+    ;;
+esac
+# Apple clang lowers __builtin_cpu_supports (cpu.c on x86_64) to
+# __cpu_model/__cpu_indicator_init from libclang_rt.osx.a. rustc cdylib
+# links do not pull the clang runtime automatically; fold the x86_64
+# slice of libclang_rt.osx.a into the archive so -lleptris provides them.
+if [ "$TARGET" = "x86_64-apple-darwin" ] && [ -f "$LIB" ]; then
+  if command -v clang >/dev/null 2>&1 && command -v libtool >/dev/null 2>&1; then
+    rt="$(clang --print-resource-dir)/lib/darwin/libclang_rt.osx.a"
+    if [ -f "$rt" ]; then
+      rt_slice="$(dirname "$LIB")/libclang_rt_x86_64.osx.a"
+      if ! lipo -thin x86_64 "$rt" -output "$rt_slice" >&2 2>/dev/null; then
+        cp "$rt" "$rt_slice"
+      fi
+      libtool -static -o "$LIB.merged" "$LIB" "$rt_slice" >&2
+      mv "$LIB.merged" "$LIB"
+      rm "$rt_slice"
+      log "folded libclang_rt.osx.a (x86_64) into $LIB"
+    fi
+  fi
 fi
 if command -v cygpath >/dev/null 2>&1; then
   LIB="$(cygpath -m "$LIB")"
