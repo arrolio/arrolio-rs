@@ -873,7 +873,10 @@ fn heading_walk_skips_cross_reference_autonums() {
         .as_deref()
         .unwrap_or_default()
         .contains("5.7.1.55.7.1.1"));
-    assert_eq!(section.title.as_deref(), Some("Application in"));
+    assert_eq!(
+        section.title.as_deref(),
+        Some("Application in 5 . 7 . 1 . 1")
+    );
     assert_eq!(section.level, 4);
 }
 

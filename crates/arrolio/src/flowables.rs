@@ -450,18 +450,29 @@ fn build_flowable(runs: Vec<ParagraphRun>, source: &TextFlowable) -> Option<Text
 
 fn collect_runs(lines: &[Line]) -> Vec<ParagraphRun> {
     let mut runs: Vec<ParagraphRun> = Vec::new();
+    let mut previous_forced = false;
     for line in lines {
         let first = line.placed_runs.first().map(|placed| placed.run.clone());
-        if separator_needed(runs.last(), first.as_ref()) {
-            if let Some(first_run) = &first {
-                let mut separator = first_run.clone();
-                separator.text = " ".to_string();
-                runs.push(separator);
+        if !runs.is_empty() {
+            if previous_forced {
+                // A line ended by an explicit break must keep that break
+                // when the paragraph is re-flowed from collected runs.
+                if let Some(mut separator) = first.clone().or_else(|| runs.last().cloned()) {
+                    separator.text = "\n".to_string();
+                    runs.push(separator);
+                }
+            } else if separator_needed(runs.last(), first.as_ref()) {
+                if let Some(first_run) = &first {
+                    let mut separator = first_run.clone();
+                    separator.text = " ".to_string();
+                    runs.push(separator);
+                }
             }
         }
         for placed in &line.placed_runs {
             runs.push(placed.run.clone());
         }
+        previous_forced = line.ends_paragraph;
     }
     runs
 }
@@ -1410,6 +1421,8 @@ impl ListFlowable {
     pub fn marker_style(&self) -> TextStyle {
         TextStyle {
             font_size: self.style.font_size * self.marker_scale,
+            margin_top: 0.0,
+            margin_bottom: 0.0,
             ..self.style.clone()
         }
     }
@@ -1426,10 +1439,12 @@ impl ListFlowable {
         let body_h: f64 = self
             .items
             .iter()
-            .flat_map(|item| item.body.iter())
-            .map(|flowable| flowable.height(body_width))
+            .map(|item| item_height(item, body_width))
             .sum();
-        body_h + self.items.len().saturating_sub(1) as f64 * self.item_spacing
+        body_h
+            + self.items.len().saturating_sub(1) as f64 * self.item_spacing
+            + self.space_before()
+            + self.space_after()
     }
 
     /// What must stay with a preceding keep-with-next flowable: the first
@@ -1449,19 +1464,20 @@ impl ListFlowable {
 
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
         let mut boxes = Vec::new();
-        let mut consumed = 0.0;
-        let mut cursor = y;
+        let mut cursor = y - self.space_before();
         let marker_x = x + self.marker_indent;
         let body_x = x + self.marker_indent + self.marker_width + self.body_indent;
         let body_width = self.body_width(width);
+        let mut consumed = 0.0;
 
         for (idx, item) in self.items.iter().enumerate() {
+            let marker_y = cursor - list_marker_baseline_offset(self, item);
             match &item.marker {
                 ListMarker::Default => {
                     let marker = self.default_marker(idx);
                     if !marker.is_empty() {
                         let (marker_boxes, _) =
-                            self.marker_flowable(marker).emit(marker_x, cursor, width);
+                            self.marker_flowable(marker).emit(marker_x, marker_y, width);
                         if let Some(block) = marker_boxes {
                             boxes.push(PlacedBox::Text(block));
                         }
@@ -1471,32 +1487,27 @@ impl ListFlowable {
                     if !marker.is_empty() {
                         let (marker_boxes, _) = self
                             .marker_flowable(marker.clone())
-                            .emit(marker_x, cursor, width);
+                            .emit(marker_x, marker_y, width);
                         if let Some(block) = marker_boxes {
                             boxes.push(PlacedBox::Text(block));
                         }
                     }
                 }
                 ListMarker::Flowable(marker) => {
-                    let (marker_boxes, _) = marker.emit(marker_x, cursor, width);
+                    let (marker_boxes, _) = marker.emit(marker_x, marker_y, width);
                     boxes.extend(marker_boxes);
                 }
             }
 
-            let mut item_h = 0.0;
-            for flowable in &item.body {
-                let fh = flowable.height(body_width);
-                let (body_boxes, _) = flowable.emit(body_x, cursor, body_width);
-                boxes.extend(body_boxes);
-                cursor -= fh;
-                item_h += fh;
-            }
+            let item_h = emit_item_body(&mut boxes, &item.body, body_x, cursor, body_width);
+            cursor -= item_h;
             if idx + 1 < self.items.len() && self.item_spacing > 0.0 {
                 cursor -= self.item_spacing;
-                item_h += self.item_spacing;
             }
             consumed += item_h;
         }
+        consumed += self.items.len().saturating_sub(1) as f64 * self.item_spacing;
+        consumed += self.space_before() + self.space_after();
         (boxes, consumed)
     }
 
@@ -1523,14 +1534,10 @@ impl ListFlowable {
     ) -> (Option<ListFlowable>, Option<ListFlowable>) {
         let mut head_items = Vec::new();
         let mut tail_items = Vec::new();
-        let mut used = 0.0;
+        let mut used = self.space_before();
         let body_width = self.body_width(width);
         for item in &self.items {
-            let item_h: f64 = item
-                .body
-                .iter()
-                .map(|flowable| flowable.height(body_width))
-                .sum();
+            let item_h = item_height(item, body_width);
             if used + item_h <= remaining_height || head_items.is_empty() {
                 head_items.push(item.clone());
                 used += item_h;
@@ -1571,6 +1578,79 @@ impl ListFlowable {
     pub fn space_after(&self) -> f64 {
         self.style.margin_bottom
     }
+}
+
+/// Vertical offset (in PDF y-up points, subtracted from the item top)
+/// that aligns a scaled list marker's baseline with the first body
+/// line's baseline when the marker font size differs.
+pub(crate) fn list_marker_baseline_offset(list: &ListFlowable, item: &ListItem) -> f64 {
+    let body_style = item
+        .body
+        .first()
+        .and_then(|flowable| match flowable {
+            Flowable::Text(text) => Some(&text.style),
+            _ => None,
+        })
+        .unwrap_or(&list.style);
+    let body_ascender = body_style.measurer().ascender(body_style.font_size);
+    let marker_ascender = match &item.marker {
+        ListMarker::Flowable(flowable) => match flowable.as_ref() {
+            Flowable::Text(text) => text.style.measurer().ascender(text.style.font_size),
+            _ => return 0.0,
+        },
+        _ => {
+            let marker_style = list.marker_style();
+            marker_style.measurer().ascender(marker_style.font_size)
+        }
+    };
+    (body_ascender - marker_ascender).max(0.0)
+}
+
+/// Height of one list item's body flowables with adjoining margins
+/// collapsed like the paged engine does.
+fn item_height(item: &ListItem, width: f64) -> f64 {
+    let mut total = 0.0;
+    let mut previous_space_after = 0.0;
+    for (index, flowable) in item.body.iter().enumerate() {
+        let height = flowable.height(width);
+        let overlap = if index == 0 {
+            0.0
+        } else {
+            margin_overlap(previous_space_after, flowable.space_before())
+        };
+        total += height - overlap;
+        previous_space_after = flowable.space_after();
+    }
+    total
+}
+
+/// Emits one list item's body flowables at `y`, collapsing margins
+/// between consecutive body flowables (paragraph followed by nested list).
+fn emit_item_body(
+    boxes: &mut Vec<PlacedBox>,
+    body: &[Flowable],
+    x: f64,
+    y: f64,
+    width: f64,
+) -> f64 {
+    let mut cursor = y;
+    let mut consumed = 0.0;
+    let mut previous_space_after = 0.0;
+    for (index, flowable) in body.iter().enumerate() {
+        let overlap = if index == 0 {
+            0.0
+        } else {
+            margin_overlap(previous_space_after, flowable.space_before())
+        };
+        let height = flowable.height(width);
+        let (body_boxes, _) = flowable.emit(x, cursor + overlap, width);
+        boxes.extend(body_boxes);
+        let consumed_height = height - overlap;
+        cursor -= consumed_height;
+        consumed += consumed_height;
+        previous_space_after = flowable.space_after();
+    }
+    consumed
 }
 
 /// Label layout for a [`NoteFlowable`].
@@ -1708,10 +1788,15 @@ impl NoteFlowable {
                     marker: ListMarker::Flowable(Box::new(Flowable::Text(marker))),
                     body: self.body.clone(),
                 };
+                // The hanging list is the note's own line layout, not a
+                // separate block; block margins belong to the note.
+                let mut list_style = self.style.clone();
+                list_style.margin_top = 0.0;
+                list_style.margin_bottom = 0.0;
                 self.hanging_list = Some(ListFlowable {
                     items: vec![item],
                     kind: ListKind::Other,
-                    style: self.style.clone(),
+                    style: list_style,
                     marker_width: self.marker_width,
                     body_indent: self.body_indent,
                     marker_indent: 0.0,
@@ -1853,7 +1938,7 @@ fn split_parts(
     let mut used = 0.0;
     for part in parts {
         let part_h = part.height(width);
-        if used + part_h <= remaining_height || head.is_empty() {
+        if tail.is_empty() && used + part_h <= remaining_height {
             head.push(part.clone());
             used += part_h;
         } else {
@@ -1922,7 +2007,11 @@ impl GroupFlowable {
         remaining_height: f64,
     ) -> (Option<GroupFlowable>, Option<GroupFlowable>) {
         let (head, tail) = split_parts(&self.parts, width, remaining_height);
-        let head = Some(self.rebuild(head));
+        let head = if head.is_empty() {
+            None
+        } else {
+            Some(self.rebuild(head))
+        };
         let tail = if tail.is_empty() {
             None
         } else {
@@ -2013,7 +2102,11 @@ impl FigureFlowable {
         remaining_height: f64,
     ) -> (Option<FigureFlowable>, Option<FigureFlowable>) {
         let (head, tail) = split_parts(&self.parts, width, remaining_height);
-        let head = Some(self.rebuild(head));
+        let head = if head.is_empty() {
+            None
+        } else {
+            Some(self.rebuild(head))
+        };
         let tail = if tail.is_empty() {
             None
         } else {

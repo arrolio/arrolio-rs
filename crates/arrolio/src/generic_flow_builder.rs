@@ -231,6 +231,7 @@ struct ListGeometry {
 struct TableGeometry {
     min_row_height: f64,
     cell_padding: f64,
+    cell_padding_top: Option<f64>,
     footnote_font_size: Option<f64>,
 }
 
@@ -459,14 +460,34 @@ impl BuildContext<'_> {
             if needs_break {
                 out.push(Flowable::PageBreak(PageBreak::new()));
             }
-            self.build_section(section, out);
+            self.build_section_with_first(section, out, index == 0);
         }
     }
 
-    fn build_section(&self, section: &Section, out: &mut Vec<Flowable>) {
+    /// Builds a section; `first_clause` is true when the section is the
+    /// first clause among its parent's children (FO drops the sibling
+    /// clause space-before rule for that case).
+    fn build_section_with_first(
+        &self,
+        section: &Section,
+        out: &mut Vec<Flowable>,
+        first_clause: bool,
+    ) {
         if section.heading() {
             let title = section.title.clone().unwrap_or_default();
-            let style = self.resolve_text_style(&section.title_style_id);
+            let mut definition = self.resolve(&section.title_style_id);
+            if first_clause {
+                if let Some(overrides) = self.dig_object(&["heading", "first_clause_space_before"])
+                {
+                    if let Some(value) = overrides
+                        .get(&section.level.to_string())
+                        .filter(|entry| ruby_truthy(entry))
+                    {
+                        definition.margin_top = value_to_f(value);
+                    }
+                }
+            }
+            let style = TextStyle::from(&definition);
             let mut heading = HeadingFlowable::new(title, style).with_level(section.level);
             if let Some(number) = &section.number {
                 heading = heading.with_number(number.clone());
@@ -486,9 +507,15 @@ impl BuildContext<'_> {
         } else {
             section.children.clone()
         };
+        let mut seen_section = false;
         for (index, child) in children.iter().enumerate() {
             let followed_by_keep = children.get(index + 1).is_some_and(keeps_with_previous);
-            self.append_child(child, out, true, followed_by_keep, false);
+            if let Node::Section(nested) = child {
+                self.build_section_with_first(nested, out, !seen_section);
+                seen_section = true;
+            } else {
+                self.append_child(child, out, true, followed_by_keep, false);
+            }
         }
     }
 
@@ -566,7 +593,7 @@ impl BuildContext<'_> {
             Node::FigureGroup(group) => self.figure_group_flowable(group, out),
             Node::TermEntry(entry) => self.term_entry_flowable(entry, out),
             Node::BibliographyItem(item) => self.bibliography_item_flowable(item, out),
-            Node::Section(section) => self.build_section(section, out),
+            Node::Section(section) => self.build_section_with_first(section, out, false),
             Node::Table(table) => out.push(Flowable::Table(self.table_flowable(table))),
             Node::List(list) => out.push(Flowable::List(self.list_flowable(list, None))),
             Node::Image(image) => out.push(Flowable::Image(self.image_flowable(image))),
@@ -617,7 +644,10 @@ impl BuildContext<'_> {
             .collect();
         let mut definition = self.resolve(&paragraph.style_id);
         if standalone && paragraph.style_id == "body" {
-            definition.margin_bottom = 10.0;
+            definition.margin_bottom = self
+                .dig_truthy(&["paragraph", "standalone_margin_bottom"])
+                .map(value_to_f)
+                .unwrap_or(10.0);
         }
         let style = TextStyle::from(&definition);
         let mut flowable = TextFlowable::new(runs, style);
@@ -740,10 +770,13 @@ impl BuildContext<'_> {
     // ---- terms ----
 
     fn term_entry_flowable(&self, entry: &TermEntry, out: &mut Vec<Flowable>) {
+        let term = self.rules_object("term");
         if let Some(number) = &entry.number {
             let mut definition = self.resolve("term");
-            definition.margin_top = 12.0;
+            definition.margin_top = map_f64(term, "number_space_before", 12.0);
             definition.margin_bottom = 0.0;
+            definition.line_spacing =
+                map_f64(term, "preferred_line_spacing", definition.line_spacing);
             let style = TextStyle::from(&definition);
             let run = paragraph_run_with_definition(number, &definition);
             out.push(Flowable::Text(TextFlowable::new(vec![run], style)));
@@ -751,7 +784,9 @@ impl BuildContext<'_> {
         if let Some(preferred) = &entry.preferred {
             let mut definition = self.resolve("term");
             definition.margin_top = 0.0;
-            definition.margin_bottom = 6.0;
+            definition.margin_bottom = map_f64(term, "preferred_space_after", 6.0);
+            definition.line_spacing =
+                map_f64(term, "preferred_line_spacing", definition.line_spacing);
             let style = TextStyle::from(&definition);
             let runs: Vec<ParagraphRun> = term_node_inline_runs(preferred)
                 .iter()
@@ -759,7 +794,6 @@ impl BuildContext<'_> {
                 .collect();
             out.push(Flowable::Text(TextFlowable::new(runs, style)));
         }
-        let term = self.rules_object("term");
         for (index, item) in entry.definition.iter().enumerate() {
             self.append_child(item, out, false, false, true);
             if index == 0 {
@@ -772,7 +806,7 @@ impl BuildContext<'_> {
             let source_style_id = node_style_id(source, "term");
             let mut definition = self.resolve(source_style_id);
             definition.margin_top = map_f64(term, "source_space_before", 2.0);
-            definition.margin_bottom = 2.0;
+            definition.margin_bottom = map_f64(term, "source_space_after", 2.0);
             let style = TextStyle::from(&definition);
             let runs: Vec<ParagraphRun> = term_node_inline_runs(source)
                 .iter()
@@ -997,6 +1031,27 @@ impl BuildContext<'_> {
     // ---- lists ----
 
     fn list_flowable(&self, list: &ContentList, container: Option<&str>) -> ListFlowable {
+        // FO spacing for top-level bullet/ordered lists: list-block
+        // margin-top 8pt + space-after 6pt, with li paragraphs carrying a
+        // 6pt bottom margin when another item follows and the 8pt base
+        // paragraph margin on the last item.
+        let apply_spacing =
+            container.is_none() && matches!(list.kind.as_str(), "bullet" | "ordered");
+        let margin_between = if apply_spacing {
+            self.dig_truthy(&["list", "item_paragraph_margin_between"])
+                .map(value_to_f)
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let margin_last = if apply_spacing {
+            self.dig_truthy(&["list", "item_paragraph_margin_last"])
+                .map(value_to_f)
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let item_count = list.items.len();
         let items: Vec<ListItem> = list
             .items
             .iter()
@@ -1006,10 +1061,15 @@ impl BuildContext<'_> {
                     .marker
                     .clone()
                     .unwrap_or_else(|| self.default_marker(list, index, container));
+                let paragraph_margin = if index + 1 == item_count {
+                    margin_last
+                } else {
+                    margin_between
+                };
                 let body: Vec<Flowable> = item
                     .content
                     .iter()
-                    .flat_map(|node| self.flowable_for_list_content(node))
+                    .flat_map(|node| self.flowable_for_list_content(node, paragraph_margin))
                     .collect();
                 ListItem::new(ListMarker::Text(marker), body)
             })
@@ -1020,9 +1080,23 @@ impl BuildContext<'_> {
             _ => ListKind::Other,
         };
         let geometry = self.list_geometry(&list.kind, container);
+        let mut style = self.resolve_text_style(&list.style_id);
+        if apply_spacing {
+            style.margin_top = self
+                .dig_truthy(&["list", "space_before"])
+                .map(value_to_f)
+                .unwrap_or(0.0);
+            style.margin_bottom = self
+                .dig_truthy(&["list", "space_after"])
+                .map(value_to_f)
+                .unwrap_or(0.0);
+        } else {
+            style.margin_top = 0.0;
+            style.margin_bottom = 0.0;
+        }
         ListFlowable::new(items)
             .with_kind(kind)
-            .with_style(self.resolve_text_style(&list.style_id))
+            .with_style(style)
             .with_marker_indent(geometry.marker_indent)
             .with_marker_width(geometry.marker_width)
             .with_body_indent(geometry.body_indent)
@@ -1030,10 +1104,16 @@ impl BuildContext<'_> {
             .with_marker_scale(geometry.marker_scale)
     }
 
-    fn flowable_for_list_content(&self, content: &Node) -> Vec<Flowable> {
+    fn flowable_for_list_content(
+        &self,
+        content: &Node,
+        paragraph_margin_bottom: f64,
+    ) -> Vec<Flowable> {
         match content {
             Node::Paragraph(paragraph) => {
-                vec![Flowable::Text(self.paragraph_flowable(paragraph, false))]
+                let mut flowable = self.paragraph_flowable(paragraph, false);
+                flowable.style.margin_bottom = paragraph_margin_bottom;
+                vec![Flowable::Text(flowable)]
             }
             Node::List(list) => vec![Flowable::List(self.list_flowable(list, None))],
             _ => Vec::new(),
@@ -1139,13 +1219,15 @@ impl BuildContext<'_> {
         if let Some(runs) = self.caption_runs_for(table) {
             flowable = flowable.with_caption_runs(runs);
         }
-        let mut caption_definition = self.resolve("figure_caption");
-        caption_definition.align = "left".to_string();
+        let caption_definition = self.resolve("figure_caption");
         flowable = flowable.with_caption_style(TextStyle::from(&caption_definition));
         let geometry = self.table_geometry();
         flowable = flowable
             .with_min_row_height(geometry.min_row_height)
             .with_cell_padding(geometry.cell_padding);
+        if let Some(cell_padding_top) = geometry.cell_padding_top {
+            flowable = flowable.with_cell_padding_top(cell_padding_top);
+        }
         if let Some(footnote_font_size) = geometry.footnote_font_size {
             flowable = flowable.with_footnote_font_size(footnote_font_size);
         }
@@ -1166,6 +1248,10 @@ impl BuildContext<'_> {
         TableGeometry {
             min_row_height: map_f64(config, "min_row_height", 0.0),
             cell_padding: map_f64(config, "cell_padding", 2.0),
+            cell_padding_top: config
+                .and_then(|rules| rules.get("cell_padding_top"))
+                .filter(|value| !value.is_null())
+                .map(value_to_f),
             footnote_font_size,
         }
     }

@@ -532,6 +532,10 @@ pub struct TableFlowable {
     pub caption_style: Option<TextStyle>,
     pub min_row_height: f64,
     pub cell_padding: f64,
+    /// Vertical cell padding (top plus bottom) used for row heights and
+    /// vertical alignment. `None` keeps the legacy `2 * cell_padding`
+    /// behaviour.
+    pub cell_padding_top: Option<f64>,
     pub footnote_font_size: f64,
     pub grid: Grid,
     cached_widths: RefCell<Option<Vec<f64>>>,
@@ -552,6 +556,7 @@ impl TableFlowable {
             caption_style: None,
             min_row_height: 0.0,
             cell_padding: 2.0,
+            cell_padding_top: None,
             footnote_font_size,
             grid,
             cached_widths: RefCell::new(None),
@@ -603,6 +608,23 @@ impl TableFlowable {
     pub fn with_cell_padding(mut self, cell_padding: f64) -> Self {
         self.cell_padding = cell_padding;
         self
+    }
+
+    /// Sets the vertical cell padding (top plus bottom) independently of
+    /// the horizontal `cell_padding`.
+    pub fn with_cell_padding_top(mut self, cell_padding_top: f64) -> Self {
+        self.cell_padding_top = Some(cell_padding_top);
+        self
+    }
+
+    /// Vertical padding total used for row heights and cell alignment.
+    pub fn vertical_padding(&self) -> f64 {
+        self.cell_padding_top.unwrap_or(self.cell_padding * 2.0)
+    }
+
+    /// Padding above cell content inside its row.
+    pub fn top_padding(&self) -> f64 {
+        self.cell_padding_top.unwrap_or(self.cell_padding)
     }
 
     pub fn with_footnote_font_size(mut self, footnote_font_size: f64) -> Self {
@@ -784,6 +806,7 @@ impl TableFlowable {
         flowable.caption_style = self.caption_style.clone();
         flowable.min_row_height = self.min_row_height;
         flowable.cell_padding = self.cell_padding;
+        flowable.cell_padding_top = self.cell_padding_top;
         flowable.footnote_font_size = self.footnote_font_size;
         flowable.footnote_font_size_override = true;
         flowable
@@ -862,7 +885,7 @@ impl TableFlowable {
         for (row_index, height) in heights.iter_mut().enumerate() {
             let row_min_height = rows.get(row_index).map_or(0.0, |row| row.min_height);
             let floor = self.min_row_height.max(row_min_height);
-            *height = (*height + self.cell_padding * 2.0).max(floor);
+            *height = (*height + self.vertical_padding()).max(floor);
         }
         for placement in &self.grid.placements {
             if !placement.spans_multiple_rows() {
@@ -879,7 +902,7 @@ impl TableFlowable {
                 &placement.cell,
                 self.inner_width(cols, placement),
                 self.header_row(start),
-            ) + self.cell_padding * 2.0;
+            ) + self.vertical_padding();
             let deficit = content - spanned_sum;
             if deficit > 0.0 {
                 let share = deficit / placement.rowspan as f64;
@@ -962,13 +985,13 @@ impl TableFlowable {
     }
 
     pub fn text_top_for(&self, cell: &TableCell, cell_y: f64, cell_h: f64, content_h: f64) -> f64 {
-        let slack = (cell_h - content_h - (self.cell_padding * 2.0)).max(0.0);
+        let slack = (cell_h - content_h - self.vertical_padding()).max(0.0);
         let lift = match cell.valign {
             Some(VerticalAlign::Middle) => slack / 2.0,
             Some(VerticalAlign::Bottom) => slack,
             _ => 0.0,
         };
-        cell_y + cell_h - self.cell_padding - lift
+        cell_y + cell_h - self.top_padding() - lift
     }
 
     pub fn footnote_block_height(&self, width: f64) -> f64 {

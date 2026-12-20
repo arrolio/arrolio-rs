@@ -17,8 +17,8 @@
 //! * `ARROLIO_OIML_OUTPUT_DIR` — where the Rust layout JSON and PDF are
 //!   written (defaults to `target/tmp/oiml_parity`);
 //! * `ARROLIO_OIML_MIN_SIMILARITY` — gate threshold as a fraction
-//!   (default `0.80`, raised from the initial `0.5` target after the
-//!   parity round 2 fixes; override to compare against a different bar);
+//!   (default `0.82`, raised from the initial `0.5` target after the
+//!   parity round 3 fixes; override to compare against a different bar);
 //! * `ARROLIO_OIML_SKIP_PIXEL_DIFF` — set to skip the raster comparison.
 //!
 //! When the local fixture or reference PDF is absent (for example on CI) the
@@ -87,8 +87,8 @@ fn output_dir() -> PathBuf {
 
 fn min_similarity() -> f64 {
     match std::env::var("ARROLIO_OIML_MIN_SIMILARITY") {
-        Ok(raw) => raw.trim().parse::<f64>().unwrap_or(0.8),
-        Err(_) => 0.8,
+        Ok(raw) => raw.trim().parse::<f64>().unwrap_or(0.82),
+        Err(_) => 0.82,
     }
 }
 
@@ -176,6 +176,11 @@ fn print_pdf_diff(result: &arrolio::harness::pdf_diff::PdfDiffResult) {
             }
         }
     }
+    println!("  reference drift notes:");
+    println!(
+        "    page 28: the reference PDF bibliography lists only [1]-[5] plus a truncated [6], \
+         while the source presentation XML has 12 bibliography entries; Rust follows the XML."
+    );
 }
 
 fn print_pixel_diff(ours: &Path, reference: &Path) {

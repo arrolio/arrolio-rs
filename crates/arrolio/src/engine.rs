@@ -1428,38 +1428,54 @@ fn emit_list(
     width: f64,
     context: EmitContext<'_>,
 ) -> f64 {
-    let mut consumed = 0.0;
-    let mut cursor = y;
+    let mut cursor = y - list.space_before();
+    let mut consumed = list.space_before();
     let marker_x = x + list.marker_indent;
     let body_x = x + list.marker_indent + list.marker_width + list.body_indent;
     let body_width = list.body_width(width);
 
     for (idx, item) in list.items.iter().enumerate() {
+        let marker_y = cursor - crate::flowables::list_marker_baseline_offset(list, item);
         match &item.marker {
             ListMarker::Default => {
                 let marker = list.default_marker(idx);
                 if !marker.is_empty() {
                     let marker_flowable = list.marker_flowable(marker);
-                    emit_text(page, &marker_flowable, marker_x, cursor, width, context);
+                    emit_text(page, &marker_flowable, marker_x, marker_y, width, context);
                 }
             }
             ListMarker::Text(marker) => {
                 if !marker.is_empty() {
                     let marker_flowable = list.marker_flowable(marker.clone());
-                    emit_text(page, &marker_flowable, marker_x, cursor, width, context);
+                    emit_text(page, &marker_flowable, marker_x, marker_y, width, context);
                 }
             }
             ListMarker::Flowable(marker) => {
-                emit_at(page, marker, marker_x, cursor, width, context);
+                emit_at(page, marker, marker_x, marker_y, width, context);
             }
         }
 
         let mut item_h = 0.0;
-        for flowable in &item.body {
+        let mut previous_space_after = 0.0;
+        for (index, flowable) in item.body.iter().enumerate() {
+            let overlap = if index == 0 {
+                0.0
+            } else {
+                margin_overlap(previous_space_after, flowable.space_before())
+            };
             let fh = flowable.height(body_width);
-            emit_at(page, flowable, body_x, cursor, body_width, context);
-            cursor -= fh;
-            item_h += fh;
+            emit_at(
+                page,
+                flowable,
+                body_x,
+                cursor + overlap,
+                body_width,
+                context,
+            );
+            let consumed_height = fh - overlap;
+            cursor -= consumed_height;
+            item_h += consumed_height;
+            previous_space_after = flowable.space_after();
         }
         if idx + 1 < list.items.len() && list.item_spacing > 0.0 {
             cursor -= list.item_spacing;
@@ -1467,7 +1483,7 @@ fn emit_list(
         }
         consumed += item_h;
     }
-    consumed
+    consumed + list.space_after()
 }
 
 fn emit_note(

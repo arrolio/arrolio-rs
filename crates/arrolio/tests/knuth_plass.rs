@@ -89,6 +89,25 @@ fn forced_newline_splits_paragraph() {
 }
 
 #[test]
+fn forced_newline_run_followed_by_space_prefixed_run() {
+    let runs = vec![
+        ParagraphRun::plain("Bureau International de Métrologie Légale", 10.0),
+        ParagraphRun::plain("\n", 10.0),
+        ParagraphRun::plain(" 11, rue Turgot — 75009 Paris — France", 10.0),
+    ];
+    let lines = knuth_plass_layout(&runs, &times(), 300.0, Alignment::Left);
+    assert_eq!(lines.len(), 2, "lines: {lines:?}");
+    assert_eq!(
+        lines[0].placed_runs[0].run.text,
+        "Bureau International de Métrologie Légale"
+    );
+    assert!(lines[1]
+        .placed_runs
+        .iter()
+        .any(|placed| placed.run.text.contains("11, rue Turgot")));
+}
+
+#[test]
 fn empty_input_lays_out_one_empty_line() {
     let lines = knuth_plass_layout(&[], &times(), 100.0, Alignment::Left);
     assert_eq!(lines.len(), 1);
@@ -111,4 +130,27 @@ fn text_flowable_dispatches_to_knuth_plass_when_selected() {
     assert_eq!(greedy_lines[0].placed_runs[0].run.text, "aaa bbb ");
     assert_ne!(lines, greedy_lines);
     assert_eq!(TextStyle::default().line_break, LineBreak::Greedy);
+}
+
+#[test]
+fn forced_newline_address_runs() {
+    let texts = [
+        "Bureau International de Métrologie Légale",
+        "\n",
+        " 11, rue Turgot — 75009 Paris — France",
+        "\n",
+        " Telephone: 33 (0)1 48 78 12 82",
+        "\n",
+        " Fax: 33 (0)1 42 82 17 27",
+        "\n",
+        " E-mail:  ",
+        "\n",
+        " Internet: www.oiml.org",
+    ];
+    let runs: Vec<ParagraphRun> = texts
+        .iter()
+        .map(|t| ParagraphRun::plain(*t, 10.0))
+        .collect();
+    let lines = knuth_plass_layout(&runs, &times(), 400.0, Alignment::Justify);
+    assert_eq!(lines.len(), 6, "expected six forced lines");
 }

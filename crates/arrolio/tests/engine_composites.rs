@@ -149,7 +149,9 @@ fn list_emits_markers_body_flowables_and_anchor() {
     let first_marker = text_block(&items[0]);
     assert_eq!(text_content(first_marker), "\u{25A0}");
     assert!((first_marker.rect.x - marker_x).abs() < 1e-9);
-    assert!((first_marker.rect.y - body_top()).abs() < 1e-9);
+    let measurer = GlyphMeasurer::new("Times-Roman");
+    let marker_offset = measurer.ascender(10.0) - measurer.ascender(6.0);
+    assert!((first_marker.rect.y - (body_top() + marker_offset)).abs() < 1e-9);
     match &first_marker.lines[0].items[0] {
         Run::TextRun(run) => {
             assert!((run.size - 6.0).abs() < 1e-9);
@@ -166,7 +168,7 @@ fn list_emits_markers_body_flowables_and_anchor() {
     let second_marker = text_block(&items[2]);
     assert_eq!(text_content(second_marker), "2.");
     assert!((second_marker.rect.x - marker_x).abs() < 1e-9);
-    assert!((second_marker.rect.y - (body_top() + line_height())).abs() < 1e-9);
+    assert!((second_marker.rect.y - (body_top() + line_height() + marker_offset)).abs() < 1e-9);
 
     let second_body = text_block(&items[3]);
     assert_eq!(text_content(second_body), "Second");
@@ -373,10 +375,11 @@ fn group_splits_at_child_boundaries() {
     assert_eq!(head.expect("head").parts.len(), 1);
     assert_eq!(tail.expect("tail").parts.len(), 2);
 
-    // The first part always stays in the head, even when it overflows.
+    // With no child fitting the remainder, the whole group moves to a
+    // fresh page rather than overflowing.
     let (head, tail) = group.do_split(300.0, 1.0);
-    assert_eq!(head.expect("head").parts.len(), 1);
-    assert_eq!(tail.expect("tail").parts.len(), 2);
+    assert!(head.is_none());
+    assert_eq!(tail.expect("tail").parts.len(), 3);
 
     // A group taller than a full page splits at child boundaries.
     let large_style = TextStyle {
