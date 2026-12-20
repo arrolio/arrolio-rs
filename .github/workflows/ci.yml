@@ -239,10 +239,38 @@ jobs:
             crates/arrolio/tests/fixtures/flavors/sample \
             crates/arrolio/tests/fixtures/sample.xml
 
+  verapdf:
+    name: veraPDF Conformance Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Bootstrap libleptris
+        run: .github/scripts/bootstrap-leptris.sh
+
+      - name: Install veraPDF
+        run: |
+          if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          fi
+          brew install verapdf
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+
+      - name: Run veraPDF gates
+        run: cargo test --test verapdf_gate -- --nocapture
+
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [typos, security, lint, machete, publish-check, test, docs, c-abi]
+    needs: [typos, security, lint, machete, publish-check, test, docs, c-abi, verapdf]
     if: always() && !contains(needs.*.result, 'failure')
     steps:
       - name: Report success
