@@ -232,21 +232,25 @@ cover_content:
 - type: text
   source: "{{docidentifier}}"
   style: cover_docidentifier
+  align: right
 - type: spacer
-  size: 20
-- type: text
-  source: RECOMMENDATION
-  style: cover_title_other
+  size: 90
 - type: text
   source: INTERNATIONAL
   style: cover_title_other
+  align: left
+- type: text
+  source: RECOMMENDATION
+  style: cover_title_other
+  align: left
 - type: spacer
-  size: 10
+  size: 40
 - type: text
   source: "Edition (E)"
   style: cover_title_other
+  align: right
 - type: spacer
-  size: 20
+  size: 40
 - type: text
   source: "{{title_intro}}"
   style: cover_title_other
@@ -254,27 +258,54 @@ cover_content:
 - type: text
   source: "{{title_main}}"
   style: cover_title
+  align: left
 - type: text
   source: "{{title_part_prefix}}: {{title_part}}"
   style: cover_title_part
+  align: left
   when: title_part_present
+- type: spacer
+  size: 80
+- type: text
+  source: "{{title_main_fr}}"
+  style: cover_title_fr
+  when: title_main_fr_present
+- type: spacer
+  size: 40
+- type: text
+  source: "{{title_part_fr}}"
+  style: cover_title_part_fr
+  when: title_part_fr_present
 - type: text
   source: "{{title_complementary}}"
   style: cover_title_other
   when: title_complementary_present
 - type: spacer
-  size: 30
+  size: 40
 - type: text
-  source: Organisation Internationale de Métrologie Légale
+  source: ORGANISATION INTERNATIONALE
   style: cover_org
 - type: text
-  source: International Organization of Legal Metrology
+  source: DE MÉTROLOGIE LÉGALE
+  style: cover_org
+- type: text
+  source: INTERNATIONAL ORGANIZATION
+  style: cover_org
+- type: text
+  source: OF LEGAL METROLOGY
   style: cover_org
 - type: spacer
-  size: 20
+  size: 60
 - type: text
-  source: "{{docidentifier}} {{edition_label}}"
+  source: "{{docidentifier}} Edition (E)"
   style: cover_label
+# Reference heading number -> title gap (FO padding-right 4mm at level 1,
+# 3mm at level 2, 4mm at level 3+).
+heading:
+  number_gap:
+    "1": 11.34
+    "2": 8.5
+    default: 11.34
 section:
   heading_style: "{{title_style_id}}"
   body_style: "{{style_id}}"
@@ -304,6 +335,12 @@ toc:
   # Rust fixture adaptation: place the ToC lines on the preface page
   # without reflowing it, mirroring Ruby ConfigDrivenPipeline#populate_toc.
   mode: overlay
+  # The reference PDF ToC is depth 2 (the document's presentation
+  # metadata `pdf-toc-heading-levels`) and omits the ToC clause's own
+  # heading.
+  max_depth: 2
+  exclude_titles:
+  - Contents
   styles:
     entry: toc_entry
     sub: toc_entry_sub
@@ -329,6 +366,9 @@ page_bottom_footnotes: true
 # ~5.6pt extra between items (last item line -> next first line 19pt
 # vs the 13.4pt body pitch).
 list:
+  # mn2pdf renders list markers at the list font size (the Ruby
+  # pipeline uses 0.6x).
+  marker_scale: 1.0
   defaults:
     bullet_marker: "■ "
   geometry:
@@ -355,6 +395,10 @@ list:
 # the definition's second+ paragraphs ("(For notes...)") and the
 # SOURCE line each carry ~7.6pt space-before (reference pitch gaps
 # 21pt vs our 14pt; ~10pt deficit per entry over ~63 entries).
+bibliography:
+  # FOP bibliography list-block tab stop: 12mm (34pt) from the margin.
+  marker_width: 28
+
 term:
   definition_paragraph_space_before: 7.6
   source_space_before: 7.5

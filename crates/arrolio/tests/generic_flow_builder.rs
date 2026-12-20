@@ -635,6 +635,7 @@ fn list_flowable_uses_rule_default_markers_and_geometry() {
 fn list_rules_override_markers_geometry_and_note_nesting() {
     let mut rules = flow_rules_value();
     rules["list"] = json!({
+        "marker_scale": 1.0,
         "defaults": { "ordered_marker": "%d)", "bullet_marker": "*" },
         "geometry": {
             "marker_width": 20,
@@ -683,6 +684,7 @@ fn list_rules_override_markers_geometry_and_note_nesting() {
     assert_eq!(lists[0].marker_width, 20.0);
     assert_eq!(lists[0].body_indent, 8.0);
     assert_eq!(lists[0].item_spacing, 3.0);
+    assert_eq!(lists[0].marker_scale, 1.0);
 
     let notes = note_flowables(&flowables);
     match &notes[0].body()[0] {
@@ -695,6 +697,31 @@ fn list_rules_override_markers_geometry_and_note_nesting() {
         }
         other => panic!("expected list in note body, got {other:?}"),
     }
+}
+
+#[test]
+fn heading_number_gap_rule_expands_the_number_title_gap() {
+    let mut rules = flow_rules_value();
+    rules["heading"] = json!({ "number_gap": { "1": 11.34, "default": 8.5 } });
+    let document = make_document(
+        metadata(&[("docidentifier", "X")]),
+        vec![section(
+            Some("Scope"),
+            Some("1"),
+            1,
+            vec![Node::Paragraph(paragraph("Body"))],
+        )],
+    );
+    let flowables = builder_with(rules).build(&document);
+    let headings = heading_flowables(&flowables);
+    assert_eq!(headings.len(), 1);
+    assert_eq!(headings[0].number_gap, 11.34);
+    let runs = &headings[0].text().runs;
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[0].text, "1");
+    assert_eq!(runs[1].text, "\u{200b}\u{200b}");
+    assert!(runs[1].character_spacing > 0.0);
+    assert_eq!(runs[2].text, "Scope");
 }
 
 #[test]

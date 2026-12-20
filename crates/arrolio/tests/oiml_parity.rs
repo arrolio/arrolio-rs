@@ -17,7 +17,8 @@
 //! * `ARROLIO_OIML_OUTPUT_DIR` — where the Rust layout JSON and PDF are
 //!   written (defaults to `target/tmp/oiml_parity`);
 //! * `ARROLIO_OIML_MIN_SIMILARITY` — gate threshold as a fraction
-//!   (default `0.5`, the Ruby script's "> 50% overall similarity" target);
+//!   (default `0.80`, raised from the initial `0.5` target after the
+//!   parity round 2 fixes; override to compare against a different bar);
 //! * `ARROLIO_OIML_SKIP_PIXEL_DIFF` — set to skip the raster comparison.
 //!
 //! When the local fixture or reference PDF is absent (for example on CI) the
@@ -86,8 +87,8 @@ fn output_dir() -> PathBuf {
 
 fn min_similarity() -> f64 {
     match std::env::var("ARROLIO_OIML_MIN_SIMILARITY") {
-        Ok(raw) => raw.trim().parse::<f64>().unwrap_or(0.5),
-        Err(_) => 0.5,
+        Ok(raw) => raw.trim().parse::<f64>().unwrap_or(0.8),
+        Err(_) => 0.8,
     }
 }
 
@@ -118,8 +119,15 @@ fn summarize_diagnostics(label: &str, diagnostics: &[Diagnostic]) {
             .or_insert(0) += 1;
     }
     println!("{label}: {} total", diagnostics.len());
-    for ((code, severity), count) in counts {
+    for ((code, severity), count) in &counts {
         println!("  {code} ({severity}) x{count}");
+    }
+    for diagnostic in diagnostics.iter().take(20) {
+        println!(
+            "  sample {code}: {}",
+            truncate(&diagnostic.message, 140),
+            code = diagnostic.code
+        );
     }
 }
 

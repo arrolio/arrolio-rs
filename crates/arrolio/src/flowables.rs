@@ -729,6 +729,9 @@ pub struct HeadingFlowable {
     pub number: Option<String>,
     pub title: String,
     pub id: Option<String>,
+    /// Gap in points between the heading number and its title (0 keeps a
+    /// single plain space).
+    pub number_gap: f64,
     style: TextStyle,
     text: TextFlowable,
 }
@@ -740,6 +743,7 @@ impl HeadingFlowable {
             number: None,
             title: title.into(),
             id: None,
+            number_gap: 0.0,
             text: TextFlowable::new(Vec::new(), style.clone()),
             style,
         };
@@ -764,9 +768,32 @@ impl HeadingFlowable {
         self
     }
 
+    /// Sets the gap in points between the heading number and title. The
+    /// separating space's advance is expanded to reach `gap`.
+    pub fn with_number_gap(mut self, gap: f64) -> Self {
+        self.number_gap = gap;
+        self.rebuild();
+        self
+    }
+
     fn rebuild(&mut self) {
-        let mut text =
-            TextFlowable::new(vec![self.style.run(self.full_text())], self.style.clone());
+        let runs = match (&self.number, self.number_gap > 0.0) {
+            (Some(number), true) => {
+                let base = self
+                    .style
+                    .measurer()
+                    .width_of_string("\u{200b}\u{200b}", self.style.font_size);
+                let mut gap = self.style.run("\u{200b}\u{200b}");
+                gap.character_spacing = (self.number_gap - base).max(0.0);
+                vec![
+                    self.style.run(number.clone()),
+                    gap,
+                    self.style.run(self.title.clone()),
+                ]
+            }
+            _ => vec![self.style.run(self.full_text())],
+        };
+        let mut text = TextFlowable::new(runs, self.style.clone());
         if let Some(id) = &self.id {
             text = text.with_anchor_id(id.clone());
         }
@@ -1307,6 +1334,9 @@ pub struct ListFlowable {
     pub body_indent: f64,
     pub marker_indent: f64,
     pub item_spacing: f64,
+    /// Scale applied to the list style's font size for string markers
+    /// (Ruby multiplies by `0.6`).
+    pub marker_scale: f64,
 }
 
 impl ListFlowable {
@@ -1319,6 +1349,7 @@ impl ListFlowable {
             body_indent: 6.0,
             marker_indent: 0.0,
             item_spacing: 0.0,
+            marker_scale: 0.6,
         }
     }
 
@@ -1356,6 +1387,12 @@ impl ListFlowable {
         self
     }
 
+    /// Sets the font-size scale applied to string markers (default `0.6`).
+    pub fn with_marker_scale(mut self, marker_scale: f64) -> Self {
+        self.marker_scale = marker_scale;
+        self
+    }
+
     pub fn body_width(&self, width: f64) -> f64 {
         width - self.marker_indent - self.marker_width - self.body_indent
     }
@@ -1368,10 +1405,11 @@ impl ListFlowable {
         }
     }
 
-    /// The style of a string marker: the list style at 0.6× font size.
+    /// The style of a string marker: the list style at `marker_scale`
+    /// times font size (0.6× by default, matching Ruby).
     pub fn marker_style(&self) -> TextStyle {
         TextStyle {
-            font_size: self.style.font_size * 0.6,
+            font_size: self.style.font_size * self.marker_scale,
             ..self.style.clone()
         }
     }
@@ -1522,6 +1560,7 @@ impl ListFlowable {
             body_indent: self.body_indent,
             marker_indent: self.marker_indent,
             item_spacing: self.item_spacing,
+            marker_scale: self.marker_scale,
         }
     }
 
@@ -1677,6 +1716,7 @@ impl NoteFlowable {
                     body_indent: self.body_indent,
                     marker_indent: 0.0,
                     item_spacing: 0.0,
+                    marker_scale: 0.6,
                 });
             }
             NoteLabelMode::Block => {

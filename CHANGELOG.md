@@ -4,6 +4,23 @@ All notable changes to `arrolio` will be documented in this file.
 
 ## [Unreleased]
 
+### Added — 2026-12-20 (OIML r060/1 parity round 2, design #45/#47)
+
+- Parity: overall text similarity 72.52% → 84.43% (pages 28/28,
+  pixel diff 96.61%, renderer diagnostics 15 → 0).
+- Adapter: `math_text` selector (AsciiMath fallback; visible text
+  preferred), multi-predicate XPath metadata selectors (e.g. language-
+  specific titles). Flow rules: `toc.max_depth`, `toc.exclude_titles`,
+  `heading.number_gap`, `list.marker_scale`, `bibliography.marker_width`,
+  `when: <key>_present` conditions, cover entry `align`.
+- Flowables/engine: `HeadingFlowable.number_gap`/`with_number_gap`,
+  `ListFlowable.marker_scale`/`with_marker_scale`, bibliography bracketed
+  tag splitting, footnote bottom-area reservation, heading title
+  whitespace normalization, zero-width-space heading gap, Knuth–Plass
+  whitespace run metrics preservation.
+- Parity gate default threshold raised to 0.8; 8 new tests; full suite
+  at 850 passed, 1 ignored.
+
 ### Added — 2026-12-20 (OIML r060/1 parity gate + engine parity fixes, design #45/#47)
 
 - `tests/oiml_parity.rs`: parity gate over the local OIML r060/1

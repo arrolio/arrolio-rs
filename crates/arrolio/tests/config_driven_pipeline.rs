@@ -193,6 +193,19 @@ fn layout_psm_populates_toc_lines_on_the_first_preface_page() {
 }
 
 #[test]
+fn toc_rules_exclude_titles_from_the_table_of_contents() {
+    let mut pipeline = ConfigDrivenPipeline::new(flavor_dir()).expect("pipeline loads");
+    pipeline.flow_rules["toc"]["exclude_titles"] = json!(["Introduction"]);
+    let psm = pipeline
+        .layout_psm(xml_with_preface(), &Metadata::new())
+        .expect("layouts PSM");
+
+    let texts = page_region_texts(&psm, 2);
+    assert!(texts.iter().any(|text| text == "Foreword"));
+    assert!(!texts.iter().any(|text| text == "1 Introduction"));
+}
+
+#[test]
 fn resolved_font_paths_are_existence_checked() {
     let font_path =
         std::env::temp_dir().join(format!("arrolio-pipeline-font-{}.ttf", std::process::id()));

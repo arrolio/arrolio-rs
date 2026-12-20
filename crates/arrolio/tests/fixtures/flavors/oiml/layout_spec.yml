@@ -97,10 +97,12 @@ styles:
   preface_heading:
     parent: heading_1
     align: center
-    margin_bottom: 16pt
+    margin_top: 0pt
+    margin_bottom: 18pt
   bibliography_heading:
     parent: heading_1
     align: center
+    margin_top: 0pt
     margin_bottom: 30pt
   heading_2:
     margin_bottom: 20pt
@@ -117,6 +119,7 @@ styles:
     keep_together: true
     keep_with_next: true
   heading_4:
+    margin_bottom: 4pt
     font_size: 11.0
     parent: body
     font_name: Times New Roman Bold
@@ -189,7 +192,7 @@ styles:
   bibitem:
     parent: body
     margin_top: 4
-    margin_bottom: 4
+    margin_bottom: 8
   footnote:
     parent: body
     font_size: 9
@@ -243,7 +246,14 @@ styles:
     align: center
   cover_title_part:
     parent: cover_title
-    font_size: 14
+    font_size: 16
+  cover_title_fr:
+    parent: body
+    font_name: Jost Light
+    font_size: 11
+    align: left
+  cover_title_part_fr:
+    parent: cover_title_fr
   cover_title_other:
     parent: body
     font_name: Jost Light

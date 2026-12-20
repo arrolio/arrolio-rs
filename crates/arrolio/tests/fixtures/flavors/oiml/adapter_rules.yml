@@ -19,6 +19,9 @@ metadata:
     title_part: title[@type='title-part']
     title_complementary: title[@type='title-complementary']
     title_part_prefix: title[@type='title-part-prefix']
+    # French title fields used on the bilingual OIML cover.
+    title_main_fr: title[@type='title-main'][@language='fr']
+    title_part_fr: title[@type='title-part'][@language='fr']
     doctype: doctype
     language: language
 cover:
@@ -27,8 +30,10 @@ cover:
   - edition
   - title_intro
   - title_main
+  - title_main_fr
   - title_complementary
   - title_part
+  - title_part_fr
 sections:
   container: sections
 element_mapping:
@@ -171,6 +176,9 @@ selectors:
   stem: stem
   stem_formatted: fmt-stem
   math: math
+  # Plain-text representation of stems, matching the mn2pdf text
+  # layer (fox:alt-text): the AsciiMath markup carried by each stem.
+  math_text: asciimath
   footnote_container: fmt-footnote-container
   footnote_body: fmt-fn-body
   footnote_marker: fn

@@ -1183,6 +1183,59 @@ fn fmt_stem_emits_math_runs_directly() {
 }
 
 #[test]
+fn math_text_selector_emits_the_asciimath_fallback_text() {
+    let mut rules = simple_rules();
+    rules["selectors"] = json!({ "math_text": "asciimath" });
+    let adapter = GenericAdapter::from_value(rules).expect("adapter");
+    let xml = "<root><bibdata/><sections><clause>\
+               <p>Value <fmt-stem><math><msub><mi>E</mi><mtext>max</mtext></msub></math>\
+               <asciimath>E_{&quot;max&quot;}</asciimath></fmt-stem> ok</p>\
+               </clause></sections></root>";
+    let document = adapter.convert(xml).expect("converts");
+    let paragraph = find_paragraph(&document.sections[0]);
+    assert_eq!(paragraph.text(), "Value E_{\"max\"} ok");
+}
+
+#[test]
+fn math_text_prefers_visible_text_over_the_asciimath_fallback() {
+    let mut rules = simple_rules();
+    rules["selectors"] = json!({ "math_text": "asciimath" });
+    let adapter = GenericAdapter::from_value(rules).expect("adapter");
+    let xml = "<root><bibdata/><sections><clause>\
+               <p><fmt-stem>50 000<math><mi>x</mi></math>\
+               <asciimath>50000</asciimath></fmt-stem></p>\
+               </clause></sections></root>";
+    let document = adapter.convert(xml).expect("converts");
+    let paragraph = find_paragraph(&document.sections[0]);
+    assert_eq!(paragraph.text(), "50 000");
+}
+
+#[test]
+fn multi_predicate_xpath_selects_the_matching_metadata_element() {
+    let mut rules = base_rules();
+    rules["metadata"] = json!({
+        "root": "bibdata",
+        "fields": {
+            "docidentifier": "docidentifier",
+            "title_main_fr": "title[@type='title-main'][@language='fr']"
+        }
+    });
+    let adapter = GenericAdapter::from_value(rules).expect("adapter");
+    let xml = r#"
+        <root>
+          <bibdata>
+            <docidentifier>SYN-1</docidentifier>
+            <title type="title-main" language="en">English Title</title>
+            <title type="title-main" language="fr">Titre français</title>
+          </bibdata>
+          <sections><clause><p>body</p></clause></sections>
+        </root>
+    "#;
+    let document = adapter.convert(xml).expect("converts");
+    assert_eq!(meta_str(&document, "title_main_fr"), Some("Titre français"));
+}
+
+#[test]
 fn term_entry_extracts_number_preferred_definition_and_source() {
     let adapter =
         GenericAdapter::from_path(fixture_path("sample", "adapter_rules.yml")).expect("adapter");
@@ -1357,6 +1410,38 @@ fn bibliography_item_tag_uses_tab_replacements_and_formattedref() {
         "Formatted ref."
     );
     assert_eq!(item.id.as_deref(), Some("b1"));
+}
+
+#[test]
+fn bibliography_item_bracketed_tag_splits_marker_from_body_text() {
+    let adapter =
+        GenericAdapter::from_path(fixture_path("sample", "adapter_rules.yml")).expect("adapter");
+    let xml = r#"<root>
+        <bibdata/>
+        <sections/>
+        <bibliography>
+          <references>
+            <bibitem id="b1">
+              <biblio-tag>[1]<tab/>ISO 1:2020, </biblio-tag>
+              <formattedref>Formatted ref.</formattedref>
+            </bibitem>
+          </references>
+        </bibliography>
+      </root>"#;
+    let document = adapter.convert(xml).expect("converts");
+    let item = document.bibliography[0]
+        .children
+        .iter()
+        .find_map(|node| match node {
+            Node::BibliographyItem(item) => Some(item),
+            _ => None,
+        })
+        .expect("bibitem");
+    assert_eq!(item.tag.as_deref(), Some("[1]"));
+    assert_eq!(
+        item.formattedref.as_ref().expect("ref").text().trim(),
+        "ISO 1:2020, Formatted ref."
+    );
 }
 
 #[test]

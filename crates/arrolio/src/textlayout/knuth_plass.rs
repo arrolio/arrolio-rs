@@ -56,6 +56,13 @@ enum Item {
         /// line-start-prohibited character or after a
         /// line-end-prohibited one).
         breakable: bool,
+        /// Source run of the whitespace piece (`usize::MAX` for the
+        /// synthetic parfillskip glue).
+        run_index: usize,
+        /// Character offset/length of the whitespace piece in its run, so a
+        /// glue run with distinct spacing metrics keeps its own text.
+        char_offset: usize,
+        char_length: usize,
     },
     /// A potential break point; `width` is any hyphen width.
     Penalty {
@@ -300,6 +307,9 @@ fn build_items(
         stretch: f64::INFINITY,
         shrink: 0.0,
         breakable: true,
+        run_index: usize::MAX,
+        char_offset: 0,
+        char_length: 0,
     });
     items.push(Item::Penalty {
         width: 0.0,
@@ -411,6 +421,9 @@ fn build_word_items(
                 stretch,
                 shrink,
                 breakable,
+                run_index,
+                char_offset: piece.offset,
+                char_length: piece.text.chars().count(),
             });
         } else if piece.text.contains('-') {
             let local_end = piece
@@ -1081,8 +1094,42 @@ impl<'a> Breaker<'a> {
                     current.text.push_str(&slice);
                     open_width += *width;
                 }
-                Item::Glue { width, .. } => {
+                Item::Glue {
+                    width,
+                    run_index,
+                    char_offset,
+                    char_length,
+                    ..
+                } => {
                     if last_box.is_some_and(|last| index < last) {
+                        let glue_run = self
+                            .runs
+                            .get(*run_index)
+                            .filter(|_| *run_index != usize::MAX);
+                        let glue_signature = glue_run.map(Signature::of);
+                        let distinct = group.as_ref().is_some_and(|current| {
+                            glue_signature
+                                .as_ref()
+                                .is_some_and(|signature| &current.signature != signature)
+                        });
+                        if distinct {
+                            if let Some(existing) = group.take() {
+                                flush_placed_group(&mut placed, existing);
+                            }
+                            if let (Some(run), Some(signature)) = (glue_run, glue_signature) {
+                                let text = char_slice(&run.text, *char_offset, *char_length)
+                                    .unwrap_or_default();
+                                group = Some(RunGroup {
+                                    signature,
+                                    text,
+                                    x_offset: self.item_offset(first_box, index),
+                                    chunk_widths: Vec::new(),
+                                });
+                                open_width = *width;
+                                close_pending = true;
+                            }
+                            continue;
+                        }
                         if let Some(current) = group.as_mut() {
                             current.text.push(' ');
                             open_width += *width;
