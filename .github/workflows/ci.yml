@@ -267,10 +267,51 @@ jobs:
       - name: Run veraPDF gates
         run: cargo test --test verapdf_gate -- --nocapture
 
+  differential:
+    name: Ruby-Rust Differential
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout Ruby reference
+        uses: actions/checkout@v4
+        with:
+          repository: arrolio/arrolio
+          path: ruby-reference
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+
+      - name: Install Ruby reference dependencies
+        working-directory: ruby-reference
+        run: bundle install --jobs 4
+
+      - name: Generate Ruby golden artifacts
+        working-directory: ruby-reference
+        run: bundle exec ruby scripts/layout_golden.rb
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Bootstrap libleptris
+        run: .github/scripts/bootstrap-leptris.sh
+
+      - name: Run differential harness against Ruby oracle
+        env:
+          ARROLIO_ORACLE_DIR: ${{ github.workspace }}/ruby-reference/spec/fixtures/golden
+        run: cargo test --test differential_harness -- --ignored --nocapture
+
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [typos, security, lint, machete, publish-check, test, docs, c-abi, verapdf]
+    needs: [typos, security, lint, machete, publish-check, test, docs, c-abi, verapdf, differential]
     if: always() && !contains(needs.*.result, 'failure')
     steps:
       - name: Report success
