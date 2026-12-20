@@ -7,7 +7,10 @@ use arrolio::pps::{
     Resources,
 };
 use arrolio::psm::{Orientation, TextDirection};
-use arrolio::render_pdf::{render_document, DocumentMetadata, PdfPage};
+use arrolio::render_pdf::{
+    render_document, render_document_with_options_and_report, DocumentMetadata, PdfPage,
+    RenderOptions,
+};
 use claricle_pdf::model::{Document, Value};
 
 fn times_fonts() -> BTreeMap<String, FontResource> {
@@ -949,6 +952,61 @@ fn goto_link_annotations_target_a_destination_page() {
     assert_eq!(destination.len(), 2);
     assert_eq!(destination[0], kids[1]);
     assert_eq!(destination[1], Value::name(b"Fit"));
+}
+
+#[test]
+fn goto_link_with_out_of_range_page_emits_diagnostic() {
+    let target = AnnotationTarget::Structured(
+        serde_json::json!({ "goto": 9 })
+            .as_object()
+            .expect("object target")
+            .clone(),
+    );
+    let page = presentation(
+        1,
+        vec![
+            Op::BeginAnnotation {
+                kind: AnnotationOpKind::Link,
+                id: Some("link-bad-goto".to_string()),
+                rect: Some(Rect {
+                    x: 10.0,
+                    y: 20.0,
+                    width: 30.0,
+                    height: 12.0,
+                }),
+                struct_parent: None,
+                target: Some(target),
+            },
+            Op::EndAnnotation {
+                id: Some("link-bad-goto".to_string()),
+            },
+        ],
+    );
+    let pages = [PdfPage {
+        presentation: &page,
+        width: 612.0,
+        height: 792.0,
+    }];
+    let report =
+        render_document_with_options_and_report(&pages, None, &[], &RenderOptions::default())
+            .expect("renders document");
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "ARO-RENDERER-006"
+                && diagnostic.message.contains("out of range")),
+        "missing out-of-range diagnostic: {:?}",
+        report.diagnostics
+    );
+    let document = parse_document(&report.bytes);
+    let catalog = catalog(&document);
+    let pages_dict = resolve(&document, catalog.get(b"Pages").expect("catalog Pages"));
+    let Some(Value::Array(kids)) = pages_dict.get(b"Kids") else {
+        panic!("/Pages has no Kids");
+    };
+    let first_page = resolve(&document, &kids[0]);
+    assert!(first_page.get(b"Annots").is_none());
 }
 
 #[test]
