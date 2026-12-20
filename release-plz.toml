@@ -17,6 +17,9 @@ release_always = true
 # Keep the 0.x line on patch releases: feature commits bump the patch
 # component (0.1.0 -> 0.1.1) instead of the minor component.
 features_always_increment_minor = false
+# Patch-only release policy: do not let cargo-semver-checks turn additive
+# API extensions (new optional serialized fields) into 0.x minor bumps.
+semver_check = false
 # Update dependencies with `cargo update`
 dependencies_update = true
 # The arrolio-ffi C-ABI crate is publish = false; release-plz skips it
