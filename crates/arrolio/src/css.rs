@@ -3892,3 +3892,439 @@ impl Compiler {
 }
 
 // === END ===
+
+/// Result of projecting a [`LayoutSpec`] back to CSS Paged Media text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssEmit {
+    pub css: String,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Emits CSS Paged Media for the subset of LayoutSpec that CSS expresses,
+/// reporting constructs with no CSS representation as typed diagnostics.
+pub fn emit(spec: &LayoutSpec) -> CssEmit {
+    let mut emitter = Emitter::default();
+    emitter.emit_spec(spec);
+    CssEmit {
+        css: emitter.css,
+        diagnostics: emitter.diagnostics,
+    }
+}
+
+#[derive(Default)]
+struct Emitter {
+    css: String,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Emitter {
+    fn warn(&mut self, message: impl Into<String>) {
+        if let Ok(diagnostic) = Diagnostic::new("ARO-CSS-002", Severity::Warning, message) {
+            self.diagnostics.push(diagnostic);
+        }
+    }
+
+    fn emit_spec(&mut self, spec: &LayoutSpec) {
+        for (name, master) in &spec.page_masters {
+            self.emit_page_master(name, master);
+        }
+        if let Some(styles) = &spec.styles {
+            for (selector, style) in styles {
+                self.emit_style_rule(selector, style);
+            }
+        }
+        if spec.styles.is_none() {
+            if let Some(rules) = &spec.rules {
+                for rule in rules {
+                    if let Some(selector) = role_css_selector(&rule.selector) {
+                        self.emit_style_rule(&selector, &rule.style);
+                    } else {
+                        self.warn(format!(
+                            "CSS emitter cannot express selector {}",
+                            rule.selector
+                        ));
+                    }
+                }
+            }
+        }
+        if spec.streams.is_some() {
+            self.warn("CSS emitter cannot express explicit stream specs");
+        }
+        if spec.generated.is_some() {
+            self.warn("CSS emitter cannot express generated content specs");
+        }
+        if spec.annotation_lanes.is_some() {
+            self.warn("CSS emitter cannot express annotation lanes");
+        }
+        if spec.layers.is_some() || spec.hierarchy.is_some() || spec.publication.is_some() {
+            self.warn("CSS emitter cannot express layers, hierarchy or publication specs");
+        }
+    }
+
+    fn emit_page_master(&mut self, name: &str, master: &PageMaster) {
+        let selector = page_selector(name);
+        let mut declarations = Vec::new();
+        if let Some(size) = page_size_css(&master.size) {
+            declarations.push(format!("size: {size}"));
+        } else {
+            self.warn(format!("CSS @page size cannot express {name} page size"));
+        }
+        match &master.margins {
+            Margins::Single(length) => {
+                declarations.push(format!("margin: {}", length_css(length)));
+            }
+            Margins::Edges(edges) => {
+                if let Some(top) = &edges.top {
+                    declarations.push(format!("margin-top: {}", length_css(top)));
+                }
+                if let Some(right) = &edges.right {
+                    declarations.push(format!("margin-right: {}", length_css(right)));
+                }
+                if let Some(bottom) = &edges.bottom {
+                    declarations.push(format!("margin-bottom: {}", length_css(bottom)));
+                }
+                if let Some(left) = &edges.left {
+                    declarations.push(format!("margin-left: {}", length_css(left)));
+                }
+                if let Some(start) = &edges.start {
+                    declarations.push(format!("margin-inline-start: {}", length_css(start)));
+                }
+                if let Some(end) = &edges.end {
+                    declarations.push(format!("margin-inline-end: {}", length_css(end)));
+                }
+            }
+        }
+        if let Some(bleed) = &master.bleed {
+            match bleed {
+                Margins::Single(length) => {
+                    declarations.push(format!("bleed: {}", length_css(length)))
+                }
+                Margins::Edges(_) => self.warn("CSS bleed supports only a single length"),
+            }
+        }
+        if let Some(columns) = &master.columns {
+            declarations.push(format!("column-count: {}", columns.count));
+            if let Some(gap) = &columns.gap {
+                declarations.push(format!("column-gap: {}", length_css(gap)));
+            }
+            if let Some(width) = &columns.width {
+                declarations.push(format!("column-width: {}", length_css(width)));
+            }
+            if let Some(rule) = &columns.rule {
+                if let Some(width) = &rule.width {
+                    declarations.push(format!("column-rule-width: {}", length_css(width)));
+                }
+                if let Some(color) = &rule.color {
+                    declarations.push(format!("column-rule-color: {color}"));
+                }
+                if let Some(style) = &rule.style {
+                    declarations.push(format!("column-rule-style: {style}"));
+                }
+            }
+        }
+        for (region_name, region) in &master.regions {
+            let default_body = region_name == "body"
+                && matches!(region.side, None | Some(RegionSide::Body))
+                && region.extent.is_none()
+                && region.margin.is_none()
+                && region.alignment.is_none();
+            if !default_body {
+                self.warn(format!(
+                    "CSS emitter cannot express page region {name}.{region_name}"
+                ));
+            }
+        }
+        if master.character_grid.is_some() || master.furniture.is_some() {
+            self.warn(format!(
+                "CSS emitter cannot express character grid or furniture on {name}"
+            ));
+        }
+        if declarations.is_empty() {
+            self.css.push_str(&format!("{selector} {{}}\n"));
+        } else {
+            self.css.push_str(&format!("{selector} {{\n"));
+            for declaration in declarations {
+                self.css.push_str(&format!("  {declaration};\n"));
+            }
+            self.css.push_str("}\n");
+        }
+    }
+
+    fn emit_style_rule(&mut self, selector: &str, style: &Style) {
+        let mut declarations = Vec::new();
+        if let Some(font) = &style.font {
+            let mut families = vec![quote_font_family(font)];
+            if let Some(fallbacks) = &style.font_fallbacks {
+                families.extend(fallbacks.iter().map(|family| quote_font_family(family)));
+            }
+            declarations.push(format!("font-family: {}", families.join(", ")));
+        }
+        if let Some(size) = &style.size {
+            declarations.push(format!("font-size: {}", length_css(size)));
+        }
+        if let Some(leading) = &style.leading {
+            declarations.push(format!("line-height: {}", length_css(leading)));
+        }
+        if let Some(color) = &style.color {
+            declarations.push(format!("color: {color}"));
+        }
+        if let Some(color) = &style.background_color {
+            declarations.push(format!("background-color: {color}"));
+        }
+        if let Some(weight) = &style.font_weight {
+            match weight {
+                FontWeight::Number(number) => declarations.push(format!("font-weight: {number}")),
+                FontWeight::Name(name) => declarations.push(format!("font-weight: {name}")),
+            }
+        }
+        if let Some(font_style) = style.font_style {
+            let value = match font_style {
+                FontStyle::Normal => "normal",
+                FontStyle::Italic => "italic",
+                FontStyle::Oblique => "oblique",
+            };
+            declarations.push(format!("font-style: {value}"));
+        }
+        if let Some(align) = style.align {
+            if let Some(value) = alignment_css(align) {
+                declarations.push(format!("text-align: {value}"));
+            } else {
+                self.warn("CSS emitter cannot express vertical alignment as text-align");
+            }
+        }
+        if let Some(decoration) = style.decoration {
+            match decoration {
+                DecorationKind::Underline => {
+                    declarations.push("text-decoration: underline".to_string())
+                }
+                DecorationKind::Overline => {
+                    declarations.push("text-decoration: overline".to_string())
+                }
+                _ => self.warn("CSS emitter cannot express this decoration kind"),
+            }
+        }
+        if let Some(mode) = style.writing_mode {
+            match writing_mode_css(mode) {
+                Some(value) => declarations.push(format!("writing-mode: {value}")),
+                None => self.warn("CSS emitter cannot express rl_tb writing mode"),
+            }
+        }
+        if let Some(orientation) = style.text_orientation {
+            declarations.push(format!("text-orientation: {}", orientation.as_str()));
+        }
+        if let Some(combine) = style.text_combine_upright {
+            let value = match combine {
+                TextCombineUpright::All => "all".to_string(),
+                TextCombineUpright::Digits(count) => format!("digits {count}"),
+            };
+            declarations.push(format!("text-combine-upright: {value}"));
+        }
+        if let Some(autospace) = style.text_autospace {
+            declarations.push(format!(
+                "text-autospace: {}",
+                if autospace { "ideograph-alpha" } else { "none" }
+            ));
+        }
+        if let Some(kerning) = style.font_kerning {
+            declarations.push(format!(
+                "font-kerning: {}",
+                if kerning { "normal" } else { "none" }
+            ));
+        }
+        if let Some(hyphenate) = style.hyphenate {
+            declarations.push(format!(
+                "hyphens: {}",
+                if hyphenate { "auto" } else { "manual" }
+            ));
+        }
+        if style.hyphenation_lang.is_some() {
+            self.warn("CSS emitter cannot express hyphenation_lang");
+        }
+        if let Some(indent) = &style.indent {
+            match indent {
+                Indent::Length(length) => {
+                    declarations.push(format!("text-indent: {}", length_css(length)));
+                }
+                Indent::Structured(_) => self.warn("CSS emitter cannot express structured indent"),
+            }
+        }
+        if let Some(space) = &style.space {
+            if let Some(before) = &space.before {
+                declarations.push(format!("margin-top: {}", length_css(before)));
+            }
+            if let Some(after) = &space.after {
+                declarations.push(format!("margin-bottom: {}", length_css(after)));
+            }
+        }
+        if let Some(breaks) = &style.breaks {
+            if let Some(before) = breaks.before {
+                declarations.push(format!("break-before: {}", break_css(before)));
+            }
+            if let Some(after) = breaks.after {
+                declarations.push(format!("break-after: {}", break_css(after)));
+            }
+            if let Some(inside) = breaks.inside {
+                declarations.push(format!("break-inside: {}", break_css(inside)));
+            }
+        }
+        if let Some(keep) = &style.keep {
+            if let Some(with_next) = keep.with_next {
+                declarations.push(format!("keep-with-next: {with_next}"));
+            }
+            if let Some(together) = keep.together {
+                declarations.push(format!("keep-together: {together}"));
+            }
+            if let Some(first) = keep.first {
+                declarations.push(format!("widows: {first}"));
+            }
+            if let Some(last) = keep.last {
+                declarations.push(format!("orphans: {last}"));
+            }
+        }
+        for (key, value) in &style.extra {
+            let property = key.replace('_', "-");
+            match value {
+                Value::String(text) => declarations.push(format!("{property}: {text}")),
+                Value::Number(number) => declarations.push(format!("{property}: {number}")),
+                Value::Bool(flag) => declarations.push(format!("{property}: {flag}")),
+                _ => self.warn(format!("CSS emitter cannot express property {key}")),
+            }
+        }
+        if declarations.is_empty() {
+            self.css.push_str(&format!("{selector} {{}}\n"));
+        } else {
+            self.css.push_str(&format!("{selector} {{\n"));
+            for declaration in declarations {
+                self.css.push_str(&format!("  {declaration};\n"));
+            }
+            self.css.push_str("}\n");
+        }
+    }
+}
+
+fn page_selector(name: &str) -> String {
+    if name == "body" {
+        "@page".to_string()
+    } else if let Some(rest) = name.strip_prefix("body:") {
+        format!("@page{rest}")
+    } else {
+        format!("@page {name}")
+    }
+}
+
+fn page_size_css(size: &PageSize) -> Option<String> {
+    match size {
+        PageSize::Named(name) => Some(
+            match name {
+                PageSizeName::A3 => "a3",
+                PageSizeName::A4 => "a4",
+                PageSizeName::A5 => "a5",
+                PageSizeName::A6 => "a6",
+                PageSizeName::Letter => "letter",
+                PageSizeName::Legal => "legal",
+                PageSizeName::Tabloid => "tabloid",
+            }
+            .to_string(),
+        ),
+        PageSize::Custom(size) => Some(format!(
+            "{}pt {}pt",
+            trim_float(size.width),
+            trim_float(size.height)
+        )),
+    }
+}
+
+fn length_css(length: &Length) -> String {
+    match length {
+        Length::Integer(value) => format!("{value}pt"),
+        Length::Float(value) => format!("{}pt", trim_float(*value)),
+        Length::WithUnit { value, unit } => {
+            let suffix = match unit {
+                crate::common::LengthUnit::Pt => "pt",
+                crate::common::LengthUnit::Mm => "mm",
+                crate::common::LengthUnit::Cm => "cm",
+                crate::common::LengthUnit::In => "in",
+                crate::common::LengthUnit::Pc => "pc",
+                crate::common::LengthUnit::Em => "em",
+                crate::common::LengthUnit::Rem => "rem",
+                crate::common::LengthUnit::Percent => "%",
+            };
+            format!("{}{suffix}", trim_float(*value))
+        }
+    }
+}
+
+fn trim_float(value: f64) -> String {
+    let text = format!("{value}");
+    if text.contains('.') && !text.contains('e') && !text.contains('E') {
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        text
+    }
+}
+
+fn quote_font_family(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\\\""))
+}
+
+fn alignment_css(align: Alignment) -> Option<&'static str> {
+    match align {
+        Alignment::Left => Some("left"),
+        Alignment::Right => Some("right"),
+        Alignment::Center => Some("center"),
+        Alignment::Justify => Some("justify"),
+        Alignment::Start => Some("start"),
+        Alignment::End => Some("end"),
+        Alignment::Top | Alignment::Bottom => None,
+    }
+}
+
+fn writing_mode_css(mode: WritingMode) -> Option<&'static str> {
+    match mode {
+        WritingMode::LrTb => Some("horizontal-tb"),
+        WritingMode::TbRl => Some("vertical-rl"),
+        WritingMode::TbLr => Some("vertical-lr"),
+        WritingMode::RlTb => None,
+    }
+}
+
+fn break_css(value: BreakValue) -> &'static str {
+    match value {
+        BreakValue::Auto => "auto",
+        BreakValue::Page => "page",
+        BreakValue::Column => "column",
+        BreakValue::Region => "region",
+        BreakValue::Avoid => "avoid",
+    }
+}
+
+fn role_css_selector(selector: &Selector) -> Option<String> {
+    [selector].into_iter().find_map(|selector| {
+        let [item] = selector.items.as_slice() else {
+            return None;
+        };
+        if !item.pseudos.is_empty() {
+            return None;
+        }
+        match item.name.as_str() {
+            "paragraph" => Some("p".to_string()),
+            "quote" => Some("blockquote".to_string()),
+            "caption" => Some("caption".to_string()),
+            "figure" => Some("figure".to_string()),
+            "note" => Some("aside".to_string()),
+            "code" => Some("pre".to_string()),
+            "list" => Some("ul".to_string()),
+            "link" => Some("a".to_string()),
+            "emphasis" => Some("em".to_string()),
+            "strong" => Some("strong".to_string()),
+            "inline" => Some("span".to_string()),
+            "term" => Some("dt".to_string()),
+            "definition" => Some("dd".to_string()),
+            "table-row" => Some("tr".to_string()),
+            "table-cell" => Some("td".to_string()),
+            "body" => Some("body".to_string()),
+            name if name.starts_with('h') && name.len() == 2 => Some(name.to_string()),
+            _ => None,
+        }
+    })
+}
