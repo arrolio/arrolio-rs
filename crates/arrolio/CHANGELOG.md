@@ -4,6 +4,15 @@
 
 - Split notes, table weights, SVG text layer and term keeps (OIML 92.62%) by @[object]
 
+### Other
+
+- Release v0.1.13 by @[object]
+
+
+### Fixed
+
+- Split notes, table weights, SVG text layer and term keeps (OIML 92.62%) by @[object]
+
 
 ### Other
 
