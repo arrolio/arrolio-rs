@@ -2,6 +2,11 @@
 
 ### Fixed
 
+- Emit the extracted title block as the part-title flowable by @[object]
+
+
+### Fixed
+
 - Include note/example block margins in flow height and emission by @[object]
 
 
