@@ -4,6 +4,15 @@
 
 - Emit the extracted title block as the part-title flowable by @[object]
 
+### Other
+
+- Release v0.1.11 by @[object]
+
+
+### Fixed
+
+- Emit the extracted title block as the part-title flowable by @[object]
+
 
 ### Fixed
 
