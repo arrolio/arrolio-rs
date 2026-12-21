@@ -4,6 +4,15 @@
 
 - Complete XSL-FO front end to OIML r060/1 parity by @[object]
 
+### Other
+
+- Release v0.1.8 by @[object]
+
+
+### Added
+
+- Complete XSL-FO front end to OIML r060/1 parity by @[object]
+
 
 ### Added
 
