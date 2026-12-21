@@ -1517,14 +1517,16 @@ fn emit_note(
     width: f64,
     context: EmitContext<'_>,
 ) -> f64 {
-    match note.label_mode {
+    let margins = note.style.margin_top + note.style.margin_bottom;
+    let top = y - note.style.margin_top;
+    let content = match note.label_mode {
         NoteLabelMode::Hanging => match note.hanging_list() {
-            Some(list) => emit_list(page, list, x, y, width, context),
+            Some(list) => emit_list(page, list, x, top, width, context),
             None => 0.0,
         },
         NoteLabelMode::Block => {
             let mut consumed = 0.0;
-            let mut cursor = y;
+            let mut cursor = top;
             if let Some(label) = note.block_label() {
                 let label_h = emit_text(page, label, x, cursor, width, context);
                 cursor -= label_h + BLOCK_LABEL_GAP;
@@ -1538,7 +1540,8 @@ fn emit_note(
             }
             consumed
         }
-    }
+    };
+    content + margins
 }
 
 fn emit_group(
