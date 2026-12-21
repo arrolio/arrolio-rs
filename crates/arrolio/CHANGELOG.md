@@ -2,6 +2,11 @@
 
 ### Fixed
 
+- Compact AsciiMath text layer without changing tokens by @[object]
+
+
+### Fixed
+
 - Separate ToC labels into a configurable column by @[object]
 
 
