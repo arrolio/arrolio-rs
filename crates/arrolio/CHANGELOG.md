@@ -2,6 +2,11 @@
 
 ### Fixed
 
+- Separate ToC labels into a configurable column by @[object]
+
+
+### Fixed
+
 - Split notes, table weights, SVG text layer and term keeps (OIML 92.62%) by @[object]
 
 
