@@ -146,6 +146,9 @@ heading:
 title_styles:
   preface_1: preface_heading
   bibliography_1: bibliography_heading
+# Compact the AsciiMath text layer without changing its token content: drop
+# quotes, compress quoted scripts and spaces adjacent to operators.
+math_text_compact: true
 selectors:
   heading: fmt-title
   heading_depth_attribute: depth

@@ -1214,6 +1214,21 @@ fn math_text_prefers_visible_text_over_the_asciimath_fallback() {
 }
 
 #[test]
+fn math_text_compact_option_preserves_tokens_while_compacting() {
+    let mut rules = simple_rules();
+    rules["selectors"] = json!({ "math_text": "asciimath" });
+    rules["math_text_compact"] = json!(true);
+    let adapter = GenericAdapter::from_value(rules).expect("adapter");
+    let xml = "<root><bibdata/><sections><clause>\
+               <p>Range <fmt-stem><math><msub><mi>p</mi><mtext>LC</mtext></msub></math>\
+               <asciimath>0.3 &lt;= p_(&quot;LC&quot;) &lt;= 0.8</asciimath></fmt-stem>.</p>\
+               </clause></sections></root>";
+    let document = adapter.convert(xml).expect("converts");
+    let paragraph = find_paragraph(&document.sections[0]);
+    assert_eq!(paragraph.text(), "Range 0.3≤p_LC≤0.8.");
+}
+
+#[test]
 fn multi_predicate_xpath_selects_the_matching_metadata_element() {
     let mut rules = base_rules();
     rules["metadata"] = json!({

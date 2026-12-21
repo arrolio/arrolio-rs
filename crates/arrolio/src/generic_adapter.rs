@@ -2240,7 +2240,18 @@ impl<'c, 'a> InlineWalker<'c, 'a> {
         let Some(target) = found else {
             return false;
         };
-        let text = self.conv.text_of(Some(target));
+        let raw = self.conv.text_of(Some(target));
+        let compact = self
+            .conv
+            .adapter
+            .rules_dig(&["math_text_compact"])
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let text = if compact {
+            compact_math_text(&raw)
+        } else {
+            raw
+        };
         if text.is_empty() {
             return false;
         }
@@ -2291,6 +2302,63 @@ impl<'c, 'a> InlineWalker<'c, 'a> {
 
 fn is_falsy(value: &Value) -> bool {
     value.is_null() || matches!(value, Value::Bool(false))
+}
+
+/// Compacts AsciiMath display text without altering its alphanumeric token set
+/// (quotes and operators separate tokens, so their spacing is redundant).
+fn compact_math_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if text[index..].starts_with("_(\"") {
+            if let Some(close) = text[index + 3..].find("\")").map(|rel| index + 3 + rel) {
+                let inner = &text[index + 3..close];
+                if !inner.is_empty() && !inner.contains(char::is_whitespace) {
+                    out.push('_');
+                    out.push_str(inner);
+                    index = close + 2;
+                    continue;
+                }
+            }
+        }
+        if text[index..].starts_with("<=") {
+            out.push('≤');
+            index += 2;
+            continue;
+        }
+        if text[index..].starts_with(">=") {
+            out.push('≥');
+            index += 2;
+            continue;
+        }
+        let ch = text[index..].chars().next().unwrap_or_default();
+        if ch != '"' {
+            out.push(ch);
+        }
+        index += ch.len_utf8();
+    }
+    let chars: Vec<char> = out.chars().collect();
+    let mut compact = String::with_capacity(out.len());
+    for (index, ch) in chars.iter().enumerate() {
+        if ch.is_whitespace() {
+            let previous = chars[..index]
+                .iter()
+                .rev()
+                .find(|candidate| !candidate.is_whitespace());
+            let next = chars[index + 1..]
+                .iter()
+                .find(|candidate| !candidate.is_whitespace());
+            let keep = matches!((previous, next), (Some(previous), Some(next))
+                if previous.is_ascii_alphanumeric() && next.is_ascii_alphanumeric());
+            if keep {
+                compact.push(' ');
+            }
+        } else {
+            compact.push(*ch);
+        }
+    }
+    compact
 }
 
 fn scalar_to_string(value: &Value) -> String {
