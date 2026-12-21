@@ -2,6 +2,11 @@
 
 ### Added
 
+- Complete XSL-FO front end to OIML r060/1 parity by @[object]
+
+
+### Added
+
 - Add CSS and XSL-FO emitters by @[object]
 
 
