@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.12 by @[object]
+- Executable competitive parity matrix for design 11 by @[object]
+
+
+### Other
+
 - Executable competitive parity matrix for design 11 by @[object]
 
 
