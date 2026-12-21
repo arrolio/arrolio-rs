@@ -176,16 +176,17 @@ fn resolver_converges_when_toc_page_numbers_shift_pagination() {
     );
 
     // The ToC line displayed for the heading carries its final page number.
-    let label = format!(
-        "{} {}",
-        target.number.as_deref().unwrap_or(""),
-        target.title
-    );
     let texts = preface_texts(&outcome.document, &outcome.context);
     let index = texts
         .iter()
-        .position(|text| text == &label)
-        .unwrap_or_else(|| panic!("ToC line {label:?} not found in {texts:?}"));
+        .position(|text| text == &target.title)
+        .unwrap_or_else(|| panic!("ToC title {:?} not found in {texts:?}", target.title));
+    let number = target.number.as_deref().unwrap_or("");
+    assert_eq!(
+        texts.get(index.wrapping_sub(1)).map(String::as_str),
+        Some(number),
+        "ToC label precedes the heading title"
+    );
     assert_eq!(
         texts.get(index + 1).map(String::as_str),
         Some(target.page_number.to_string().as_str()),

@@ -347,6 +347,7 @@ toc:
   # metadata `pdf-toc-heading-levels`) and omits the ToC clause's own
   # heading.
   max_depth: 2
+  label_column: 34.0157
   exclude_titles:
   - Contents
   styles:

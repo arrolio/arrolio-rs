@@ -453,6 +453,7 @@ pub fn overlay_toc_lines(
     {
         let region = &mut document.pages[page_index].regions[region_index];
         for line in lines {
+            cursor -= line.space_before();
             let (boxes, consumed) = line.emit(rect.x, cursor, rect.width);
             for box_ in boxes {
                 if let PlacedBox::Text(block) = box_ {

@@ -22,10 +22,11 @@ pub fn style_id_for(level: u32, styles: &BTreeMap<String, String>) -> String {
 
 /// Builds one [`TocLineFlowable`] per heading entry, in entry order.
 ///
-/// The line label is `"{number} {title}"` when the entry is numbered,
-/// otherwise the bare title. `styles` maps the `entry`/`sub` rules keys
-/// to style ids; `resolve_style` turns the resulting style id (e.g.
-/// `toc_entry`, `toc_entry_sub`) into a [`TextStyle`].
+/// Numbered entries carry the heading number as the line's `label` and the
+/// bare title as `title`; unnumbered entries use the bare title and no label.
+/// `styles` maps the `entry`/`sub` rules keys to style ids; `resolve_style`
+/// turns the resulting style id (e.g. `toc_entry`, `toc_entry_sub`) into a
+/// [`TextStyle`].
 pub fn build_flowables<F>(
     entries: &[HeadingEntry],
     styles: &BTreeMap<String, String>,
@@ -37,13 +38,17 @@ where
     entries
         .iter()
         .map(|entry| {
-            let label = match &entry.number {
-                Some(number) => format!("{number} {}", entry.title),
-                None => entry.title.clone(),
-            };
             let style_id = style_id_for(entry.level, styles);
-            TocLineFlowable::new(label, entry.page_number, resolve_style(&style_id))
-                .with_level(entry.level)
+            let line = TocLineFlowable::new(
+                entry.title.clone(),
+                entry.page_number,
+                resolve_style(&style_id),
+            )
+            .with_level(entry.level);
+            match &entry.number {
+                Some(number) => line.with_label(number.clone()),
+                None => line,
+            }
         })
         .collect()
 }

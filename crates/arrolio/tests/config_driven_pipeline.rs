@@ -168,7 +168,8 @@ fn layout_psm_populates_toc_lines_on_the_first_preface_page() {
     assert!(texts.iter().any(|text| text == "Foreword"));
     assert!(texts.iter().any(|text| text == "Preface body."));
     // ToC lines placed by populate_toc on the preface page.
-    assert!(texts.iter().any(|text| text == "1 Introduction"));
+    assert!(texts.iter().any(|text| text == "1"));
+    assert!(texts.iter().any(|text| text == "Introduction"));
     assert!(texts.iter().any(|text| text == "3"));
     assert!(texts.iter().any(|text| text == "2"));
 
