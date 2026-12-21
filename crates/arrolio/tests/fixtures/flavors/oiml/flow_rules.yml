@@ -362,6 +362,15 @@ toc:
 table:
   min_row_height: 25.45
   cell_padding: 3.3
+  # Proportional column widths from the OIML stylesheet's table layout
+  # (metanorma proportional-column-width values).
+  column_weights_by_id:
+    table-1: [533, 463, 383, 383, 383]
+    table-2: [966, 2464]
+    table-3: [966, 2333]
+    table-4: [495, 1022, 1022, 1053, 773]
+    table-5: [1747, 1500, 195, 1065]
+    table-6: [586, 292]
   # FO table-cell-style padding-top 0.5mm (no padding-bottom); row heights
   # add this vertical padding instead of two full horizontal insets.
   cell_padding_top: 1.42
@@ -423,7 +432,7 @@ term:
   # FO term-preferred-block-style line-height 1.1 for the number and
   # preferred term lines; the definition keeps the body 1.2 pitch.
   preferred_line_spacing: 1.1
-  preferred_space_after: 6.0
+  preferred_space_after: 6.8
   # Reference term-entry gaps (glyph tops): number->name 12.5,
   # name->definition 18.5, definition->SOURCE 21.5, SOURCE->next
   # number 24.3.
@@ -442,6 +451,7 @@ term:
 figure:
   caption_gap: 28.0
   block_gap: 24.0
+  image_align: center
 
 # The reference gives each preface clause its own page: ToC on p3,
 # Foreword on a fresh p4.

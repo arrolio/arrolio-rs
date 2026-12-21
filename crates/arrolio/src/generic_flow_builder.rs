@@ -563,7 +563,13 @@ impl BuildContext<'_> {
                 self.emit_footnote_markers_for(paragraph, out);
             }
             Node::Note(note) => {
-                let note_flowable = self.note_flowable(note);
+                let mut note_flowable = self.note_flowable(note);
+                if in_term {
+                    // The term note_spacing spacers below encode the note's
+                    // block spacing; do not also add the note style margins.
+                    note_flowable.style.margin_top = 0.0;
+                    note_flowable.style.margin_bottom = 0.0;
+                }
                 let term = self.rules_object("term");
                 let before = if in_term {
                     map_f64(term, "note_spacing", 0.0)
@@ -777,6 +783,16 @@ impl BuildContext<'_> {
 
     fn term_entry_flowable(&self, entry: &TermEntry, out: &mut Vec<Flowable>) {
         let term = self.rules_object("term");
+        // The FO definition container holds the definition paragraphs/lists;
+        // termnotes are siblings after it. FO keeps the term number and
+        // title with the definition container's first child block (incl. its
+        // margins); the container may then split before a later child.
+        let container_items = entry
+            .definition
+            .iter()
+            .take_while(|node| !matches!(node, Node::Note(_)))
+            .count();
+        let mut head: Vec<Flowable> = Vec::new();
         if let Some(number) = &entry.number {
             let mut definition = self.resolve("term");
             definition.margin_top = map_f64(term, "number_space_before", 12.0);
@@ -785,7 +801,7 @@ impl BuildContext<'_> {
                 map_f64(term, "preferred_line_spacing", definition.line_spacing);
             let style = TextStyle::from(&definition);
             let run = paragraph_run_with_definition(number, &definition);
-            out.push(Flowable::Text(TextFlowable::new(vec![run], style)));
+            head.push(Flowable::Text(TextFlowable::new(vec![run], style)));
         }
         if let Some(preferred) = &entry.preferred {
             let mut definition = self.resolve("term");
@@ -798,9 +814,25 @@ impl BuildContext<'_> {
                 .iter()
                 .map(|run| self.layout_run(run))
                 .collect();
-            out.push(Flowable::Text(TextFlowable::new(runs, style)));
+            head.push(Flowable::Text(TextFlowable::new(runs, style)));
         }
-        for (index, item) in entry.definition.iter().enumerate() {
+        if container_items > 0 {
+            self.append_child(&entry.definition[0], &mut head, false, false, true);
+            self.widen_first_definition_widows(&mut head);
+        }
+        if !head.is_empty() {
+            let last_after = head.last().map(Flowable::space_after).unwrap_or(0.0);
+            let style = TextStyle {
+                margin_bottom: last_after,
+                ..TextStyle::default()
+            };
+            let group = GroupFlowable::new(head)
+                .with_style(style)
+                .with_keep_together(true);
+            out.push(Flowable::Group(group));
+        }
+        let first_remaining = if container_items > 0 { 1 } else { 0 };
+        for (index, item) in entry.definition.iter().enumerate().skip(first_remaining) {
             self.append_child(item, out, false, false, true);
             if index == 0 {
                 self.widen_first_definition_widows(out);
@@ -1023,7 +1055,14 @@ impl BuildContext<'_> {
             flowable = flowable.with_alt(alt.clone());
         }
         let definition = self.resolve(&image.style_id);
-        flowable.with_style(TextStyle::from(&definition))
+        let mut style = TextStyle::from(&definition);
+        if let Some(align) = self
+            .dig_truthy(&["figure", "image_align"])
+            .and_then(|value| Alignment::from_name(&ruby_to_s(value)))
+        {
+            style.align = align;
+        }
+        flowable.with_style(style)
     }
 
     fn resolve_image_source(&self, image: &ContentImage) -> String {
@@ -1219,7 +1258,10 @@ impl BuildContext<'_> {
     // ---- tables ----
 
     fn table_flowable(&self, table: &ContentTable) -> TableFlowable {
-        let layout_table = content_table_to_layout(table);
+        let mut layout_table = content_table_to_layout(table);
+        if let Some(weights) = self.table_column_weights(table) {
+            layout_table = layout_table.with_column_weights(weights);
+        }
         let mut flowable =
             TableFlowable::new(layout_table).with_style(self.resolve_text_style(&table.style_id));
         if let Some(runs) = self.caption_runs_for(table) {
@@ -1238,6 +1280,19 @@ impl BuildContext<'_> {
             flowable = flowable.with_footnote_font_size(footnote_font_size);
         }
         flowable
+    }
+
+    fn table_column_weights(&self, table: &ContentTable) -> Option<Vec<f64>> {
+        let id = table.id.as_deref()?;
+        let weights = self
+            .dig_truthy(&["table", "column_weights_by_id", id])?
+            .as_array()?;
+        let parsed: Vec<f64> = weights.iter().map(value_to_f).collect();
+        if parsed.is_empty() {
+            None
+        } else {
+            Some(parsed)
+        }
     }
 
     fn caption_runs_for(&self, table: &ContentTable) -> Option<Vec<ParagraphRun>> {

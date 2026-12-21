@@ -224,7 +224,7 @@ fn list_splits_across_pages_by_whole_items() {
 fn note_hanging_uses_label_marker_and_moves_whole_to_next_page() {
     let note = NoteFlowable::new("Note", vec![text_flowable("Body")], style());
     assert_eq!(note.label_mode, NoteLabelMode::Hanging);
-    assert!(!note.splittable());
+    assert!(note.splittable());
     let body = *master().geometry("body").body().expect("body region");
     let note_h = note.height(body.width);
     assert!((note_h - line_height()).abs() < 1e-9);
@@ -274,6 +274,87 @@ fn note_hanging_uses_label_marker_and_moves_whole_to_next_page() {
         text_content(text_block(&document.pages[1].regions[0].items[1])),
         "Body"
     );
+}
+
+#[test]
+fn note_splits_across_pages_at_body_boundary() {
+    let note = NoteFlowable::new(
+        "Note",
+        vec![text_flowable("First body"), text_flowable("Second body")],
+        style(),
+    );
+    let body = *master().geometry("body").body().expect("body region");
+    let line_h = line_height();
+    let spacer = Spacer::new(body.height - line_h - 0.5);
+    let document = layout_flowables(
+        &master(),
+        "body",
+        &[Flowable::Spacer(spacer), Flowable::Note(note)],
+        document_info(),
+        None,
+    );
+    assert_eq!(document.pages.len(), 2);
+    let first_page = &document.pages[0].regions[0].items;
+    assert!(first_page
+        .iter()
+        .any(|item| matches!(item, BoxItem::TextBlock(block)
+            if text_content(block).contains("First body"))));
+    assert!(!first_page
+        .iter()
+        .any(|item| matches!(item, BoxItem::TextBlock(block)
+            if text_content(block).contains("Second body"))));
+    let second_page = &document.pages[1].regions[0].items;
+    assert!(second_page
+        .iter()
+        .any(|item| matches!(item, BoxItem::TextBlock(block)
+            if text_content(block).contains("Second body"))));
+}
+
+#[test]
+fn text_split_returns_no_head_when_no_line_fits() {
+    let flowable = text_flowable("Body");
+    let body = *master().geometry("body").body().expect("body region");
+    let (head, tail) = flowable.do_split(body.width, line_height() - 0.5);
+    assert!(head.is_none());
+    assert!(tail.is_some());
+}
+
+#[test]
+fn list_split_keeps_item_spacing_between_head_and_tail() {
+    let list = ListFlowable::new(vec![
+        ListItem::default_marker(vec![text_flowable("first")]),
+        ListItem::default_marker(vec![text_flowable("second")]),
+    ])
+    .with_style(style())
+    .with_marker_width(0.0)
+    .with_body_indent(0.0)
+    .with_item_spacing(4.0);
+    let body = *master().geometry("body").body().expect("body region");
+    let (head, tail) = list.split(body.width, line_height() + 1.0);
+    let head = head.expect("head list");
+    let tail = tail.expect("tail list");
+    assert_eq!(head.items.len(), 1);
+    assert_eq!(tail.items.len(), 1);
+    assert!((head.space_after() - 4.0).abs() < 1e-9);
+    assert_eq!(tail.space_before(), 0.0);
+}
+
+#[test]
+fn centered_image_flowable_offsets_within_available_width() {
+    let mut centered = style();
+    centered.align = Alignment::Center;
+    let image = ImageFlowable::new("figure.png", 100.0, 50.0)
+        .with_display_width(100.0)
+        .with_style(centered);
+    let body = *master().geometry("body").body().expect("body region");
+    let (boxes, consumed) = image.emit(body.x, 700.0, body.width);
+    assert!((consumed - 50.0).abs() < 1e-9);
+    match &boxes[0] {
+        PlacedBox::Image(placed) => {
+            assert!((placed.x - (body.x + (body.width - 100.0) / 2.0)).abs() < 1e-9);
+        }
+        other => panic!("expected image box, got {other:?}"),
+    }
 }
 
 #[test]
