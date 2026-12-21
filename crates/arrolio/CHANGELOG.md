@@ -4,6 +4,15 @@
 
 - Separate ToC labels into a configurable column by @[object]
 
+### Other
+
+- Release v0.1.14 by @[object]
+
+
+### Fixed
+
+- Separate ToC labels into a configurable column by @[object]
+
 
 ### Fixed
 
