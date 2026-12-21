@@ -1830,14 +1830,15 @@ impl NoteFlowable {
     }
 
     pub fn height(&self, width: f64) -> f64 {
-        match self.label_mode {
+        let content = match self.label_mode {
             NoteLabelMode::Hanging => self
                 .hanging_list
                 .as_ref()
                 .map(|list| list.height(width))
                 .unwrap_or(0.0),
             NoteLabelMode::Block => self.block_height(width),
-        }
+        };
+        content + self.style.margin_top + self.style.margin_bottom
     }
 
     fn block_height(&self, width: f64) -> f64 {
@@ -1855,13 +1856,21 @@ impl NoteFlowable {
     }
 
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        let margins = self.style.margin_top + self.style.margin_bottom;
+        let top = y - self.style.margin_top;
         match self.label_mode {
             NoteLabelMode::Hanging => self
                 .hanging_list
                 .as_ref()
-                .map(|list| list.emit(x, y, width))
-                .unwrap_or((Vec::new(), 0.0)),
-            NoteLabelMode::Block => self.block_emit(x, y, width),
+                .map(|list| {
+                    let (boxes, consumed) = list.emit(x, top, width);
+                    (boxes, consumed + margins)
+                })
+                .unwrap_or((Vec::new(), margins)),
+            NoteLabelMode::Block => {
+                let (boxes, consumed) = self.block_emit(x, top, width);
+                (boxes, consumed + margins)
+            }
         }
     }
 

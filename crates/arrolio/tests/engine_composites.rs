@@ -277,6 +277,37 @@ fn note_hanging_uses_label_marker_and_moves_whole_to_next_page() {
 }
 
 #[test]
+fn note_flowable_margins_are_part_of_flow_height() {
+    let mut spaced = style();
+    spaced.margin_bottom = 8.0;
+    let note = NoteFlowable::new("Note", vec![text_flowable("Body")], spaced);
+    let body = *master().geometry("body").body().expect("body region");
+    let inner_h = text_flowable("Body").height(body.width - 22.0 - 6.0);
+    assert!((note.height(body.width) - (inner_h + 8.0)).abs() < 1e-9);
+    let (_, consumed) = note.emit(body.x, 700.0, body.width);
+    assert!((consumed - (inner_h + 8.0)).abs() < 1e-9);
+
+    let document = layout_flowables(
+        &master(),
+        "body",
+        &[Flowable::Note(note), text("After")],
+        document_info(),
+        None,
+    );
+    let items = &document.pages[0].regions[0].items;
+    assert_eq!(items.len(), 3);
+    let body_block = text_block(&items[1]);
+    let after = text_block(&items[2]);
+    assert!(
+        (after.rect.y - (body_block.rect.y + body_block.rect.height + 8.0)).abs() < 1e-9,
+        "note margin_bottom must leave an 8pt gap before the next flowable: after y {} body y {} h {}",
+        after.rect.y,
+        body_block.rect.y,
+        body_block.rect.height
+    );
+}
+
+#[test]
 fn note_block_emits_label_line_then_indented_body() {
     let note = NoteFlowable::new("Example", vec![text_flowable("Body")], style())
         .with_label_mode(NoteLabelMode::Block)
