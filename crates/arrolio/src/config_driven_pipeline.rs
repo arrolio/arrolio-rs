@@ -535,10 +535,18 @@ impl ConfigDrivenPipeline {
             return Vec::new();
         }
         let styles = self.toc_styles();
+        let label_column = toc_rules
+            .and_then(|toc| toc.get("label_column"))
+            .filter(|value| !matches!(value, Value::Null | Value::Bool(false)))
+            .map(value_to_f)
+            .unwrap_or(0.0);
         let layout_spec = &self.layout_spec;
         toc_builder::build_flowables(&entries, &styles, |id| {
             TextStyle::from(&layout_spec.resolve_style(id))
         })
+        .into_iter()
+        .map(|line| line.with_label_column(label_column))
+        .collect()
     }
 
     fn toc_styles(&self) -> BTreeMap<String, String> {

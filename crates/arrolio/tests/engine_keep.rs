@@ -529,6 +529,43 @@ fn toc_line_emits_title_page_number_and_dot_leader() {
 }
 
 #[test]
+fn toc_line_emits_label_in_its_own_column() {
+    let toc_style = TextStyle {
+        font_name: "Times-Roman".to_string(),
+        font_size: 11.0,
+        ..style()
+    };
+    let measurer = GlyphMeasurer::new("Times-Roman");
+    let line = TocLineFlowable::new("Introduction", 5, toc_style.clone())
+        .with_label("1")
+        .with_label_column(34.0);
+    let (boxes, _) = line.emit(0.0, 700.0, 451.0);
+    assert_eq!(boxes.len(), 4);
+    let PlacedBox::Text(label_box) = &boxes[0] else {
+        panic!("expected a label text box");
+    };
+    assert_eq!(placed_text(label_box), "1");
+    assert!((label_box.x - 0.0).abs() < 1e-9);
+    let PlacedBox::Text(title_box) = &boxes[1] else {
+        panic!("expected a title text box");
+    };
+    assert_eq!(placed_text(title_box), "Introduction");
+    assert!((title_box.x - 34.0).abs() < 1e-9);
+
+    let fallback = TocLineFlowable::new("Introduction", 5, toc_style).with_label("1");
+    let (boxes, _) = fallback.emit(0.0, 700.0, 451.0);
+    let PlacedBox::Text(label_box) = &boxes[0] else {
+        panic!("expected a label text box");
+    };
+    let PlacedBox::Text(title_box) = &boxes[1] else {
+        panic!("expected a title text box");
+    };
+    let expected = label_box.width + TocLineFlowable::LEADER_GAP;
+    assert!((title_box.x - expected).abs() < 1e-9);
+    assert!(measurer.width_of_string("Introduction", 11.0) > 0.0);
+}
+
+#[test]
 fn engine_emits_toc_line_as_text_blocks() {
     let toc_style = TextStyle {
         font_name: "Times-Roman".to_string(),
@@ -604,13 +641,16 @@ fn toc_builder_selects_entry_and_sub_styles() {
         resolved.get(style_id).cloned().unwrap_or_default()
     });
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[0].title, "3 Terminology");
+    assert_eq!(lines[0].title, "Terminology");
+    assert_eq!(lines[0].label.as_deref(), Some("3"));
     assert_eq!(lines[0].page_number, 7);
     assert_eq!(lines[0].level, 1);
     assert_eq!(lines[0].style.font_size, 11.0);
     assert_eq!(lines[1].title, "Foreword");
+    assert_eq!(lines[1].label, None);
     assert_eq!(lines[1].page_number, 4);
-    assert_eq!(lines[2].title, "5.1 Nested");
+    assert_eq!(lines[2].title, "Nested");
+    assert_eq!(lines[2].label.as_deref(), Some("5.1"));
     assert_eq!(lines[2].page_number, 9);
     assert_eq!(lines[2].level, 2);
     assert_eq!(lines[2].style.font_size, 9.0);

@@ -886,6 +886,8 @@ impl HeadingFlowable {
 #[derive(Debug, Clone)]
 pub struct TocLineFlowable {
     pub title: String,
+    pub label: Option<String>,
+    pub label_column: f64,
     pub page_number: u32,
     pub level: u32,
     pub style: TextStyle,
@@ -899,10 +901,22 @@ impl TocLineFlowable {
     pub fn new(title: impl Into<String>, page_number: u32, style: TextStyle) -> Self {
         Self {
             title: title.into(),
+            label: None,
+            label_column: 0.0,
             page_number,
             level: 1,
             style,
         }
+    }
+
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    pub fn with_label_column(mut self, label_column: f64) -> Self {
+        self.label_column = label_column;
+        self
     }
 
     pub fn with_level(mut self, level: u32) -> Self {
@@ -944,16 +958,36 @@ impl TocLineFlowable {
         let measurer = self.style.measurer();
         let line_h = self.line_height();
         let indent = self.style.margin_left;
-        let x = x + indent;
+        let line_x = x + indent;
         let width = width - indent;
         let page_str = self.page_number.to_string();
+        let label_w = self
+            .label
+            .as_ref()
+            .map(|label| measurer.width_of_string(label, self.style.font_size));
+        let title_x = match (&self.label, label_w) {
+            (Some(_), Some(width)) => {
+                if self.label_column > 0.0 {
+                    line_x + self.label_column
+                } else {
+                    line_x + width + Self::LEADER_GAP
+                }
+            }
+            _ => line_x,
+        };
         let title_w = measurer.width_of_string(&self.title, self.style.font_size);
         let page_w = measurer.width_of_string(&page_str, self.style.font_size);
-        let page_x = x + width - page_w;
-        let leader_w = page_x - (x + title_w + Self::LEADER_GAP);
+        let page_x = line_x + width - page_w;
+        let leader_w = page_x - (title_x + title_w + Self::LEADER_GAP);
 
         let mut boxes = Vec::new();
-        if let Some(block) = self.text_box(&self.title, x, y, title_w) {
+        if let Some(label) = &self.label {
+            let label_w = label_w.unwrap_or(0.0);
+            if let Some(block) = self.text_box(label, line_x, y, label_w) {
+                boxes.push(PlacedBox::Text(block));
+            }
+        }
+        if let Some(block) = self.text_box(&self.title, title_x, y, title_w) {
             boxes.push(PlacedBox::Text(block));
         }
         if let Some(block) = self.text_box(&page_str, page_x, y, page_w) {
@@ -966,9 +1000,12 @@ impl TocLineFlowable {
                 let count = (leader_w / dot_w).floor() as usize;
                 if count > 0 {
                     let leader_text = Self::LEADER_CHAR.to_string().repeat(count);
-                    if let Some(block) =
-                        self.text_box(&leader_text, x + title_w + Self::LEADER_GAP, y, leader_w)
-                    {
+                    if let Some(block) = self.text_box(
+                        &leader_text,
+                        title_x + title_w + Self::LEADER_GAP,
+                        y,
+                        leader_w,
+                    ) {
                         boxes.push(PlacedBox::Text(block));
                     }
                 }
