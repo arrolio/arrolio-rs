@@ -4,6 +4,15 @@
 
 - Add PDF read-back and round-trip support by @[object]
 
+### Other
+
+- Release v0.1.16 by @[object]
+
+
+### Added
+
+- Add PDF read-back and round-trip support by @[object]
+
 
 ### Fixed
 
