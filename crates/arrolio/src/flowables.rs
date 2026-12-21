@@ -430,8 +430,13 @@ impl TextFlowable {
         let available = remaining_height - self.space_before();
         let mut head_count = (available / line_h).floor() as isize;
         head_count = head_count.min(lines.len() as isize);
-        if head_count < 1 && !lines.is_empty() {
-            head_count = 1;
+        if head_count < 1 {
+            // Not even one line fits the remainder: the whole flowable
+            // moves to the next page rather than overflowing the region.
+            if !lines.is_empty() {
+                return (None, Some(self.clone()));
+            }
+            head_count = 0;
         }
         let head_count = head_count.max(0) as usize;
         let head_lines = &lines[..head_count];
@@ -842,6 +847,15 @@ impl HeadingFlowable {
         self.text.refresh_measurer();
     }
 
+    /// Returns a copy with the top margin suppressed (space-before is
+    /// discarded at the top of a naturally broken page).
+    pub fn without_space_before(&self) -> Self {
+        let mut heading = self.clone();
+        heading.style.margin_top = 0.0;
+        heading.rebuild();
+        heading
+    }
+
     pub fn style(&self) -> &TextStyle {
         &self.style
     }
@@ -1036,8 +1050,13 @@ impl ImageFlowable {
         }
         let actual_w = self.actual_width(width);
         let actual_h = actual_w * (self.natural_height / self.natural_width);
+        let offset = match self.style.align {
+            Alignment::Center => (width - actual_w).max(0.0) / 2.0,
+            Alignment::Right => (width - actual_w).max(0.0),
+            _ => 0.0,
+        };
         let placed = PlacedImage {
-            x,
+            x: x + offset,
             y: y - actual_h,
             width: actual_w,
             height: actual_h,
@@ -1557,23 +1576,39 @@ impl ListFlowable {
         let body_width = self.body_width(width);
         for item in &self.items {
             let item_h = item_height(item, body_width);
-            if used + item_h <= remaining_height || head_items.is_empty() {
+            let spacing = if head_items.is_empty() {
+                0.0
+            } else {
+                self.item_spacing
+            };
+            if used + spacing + item_h <= remaining_height + 1e-9 || head_items.is_empty() {
                 head_items.push(item.clone());
-                used += item_h;
+                used += spacing + item_h;
             } else {
                 tail_items.push(item.clone());
             }
         }
-        let head = if head_items.is_empty() {
+        let mut head = if head_items.is_empty() {
             None
         } else {
             Some(self.rebuild(head_items))
         };
-        let tail = if tail_items.is_empty() {
+        let mut tail = if tail_items.is_empty() {
             None
         } else {
             Some(self.rebuild(tail_items))
         };
+        if let Some(head_list) = head.as_mut() {
+            // Page-break margins: the head ends the page, the tail starts
+            // the next one; neither re-applies the list's block margins.
+            // The spacing between the last head item and the first tail
+            // item stays with the head so a tail retried on the same page
+            // keeps the original item pitch.
+            head_list.style.margin_bottom = self.item_spacing;
+        }
+        if let Some(tail_list) = tail.as_mut() {
+            tail_list.style.margin_top = 0.0;
+        }
         (head, tail)
     }
 
@@ -1787,6 +1822,11 @@ impl NoteFlowable {
 
     fn marker_flowable(&self) -> TextFlowable {
         let style = self.effective_label_style();
+        if self.label_text.is_empty() {
+            // Split continuation: no marker, body stays at the note's
+            // established body column.
+            return TextFlowable::new(Vec::new(), style);
+        }
         let run = style.run(format!("{} ", self.label_text));
         TextFlowable::new(vec![run], style)
     }
@@ -1824,7 +1864,9 @@ impl NoteFlowable {
                 });
             }
             NoteLabelMode::Block => {
-                self.block_label = Some(self.block_label_flowable());
+                if !self.label_text.is_empty() {
+                    self.block_label = Some(self.block_label_flowable());
+                }
             }
         }
     }
@@ -1842,17 +1884,16 @@ impl NoteFlowable {
     }
 
     fn block_height(&self, width: f64) -> f64 {
-        let label_h = self
-            .block_label
-            .as_ref()
-            .map(|label| label.height(width))
-            .unwrap_or(0.0);
+        let (label_h, gap) = match &self.block_label {
+            Some(label) => (label.height(width), BLOCK_LABEL_GAP),
+            None => (0.0, 0.0),
+        };
         let body_h: f64 = self
             .body
             .iter()
             .map(|flowable| flowable.height(width - self.body_indent))
             .sum();
-        label_h + BLOCK_LABEL_GAP + body_h
+        label_h + gap + body_h
     }
 
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
@@ -1896,10 +1937,12 @@ impl NoteFlowable {
         (boxes, consumed)
     }
 
-    /// Notes stay intact across page breaks: if the whole note does not fit,
-    /// it moves to the next page.
+    /// Notes split across page breaks at body-flowable boundaries (and
+    /// inside a body flowable when it is itself splittable), matching
+    /// XSL-FO reference pagination: a note's remaining bullets/paragraphs
+    /// continue on the next page without repeating the label.
     pub fn splittable(&self) -> bool {
-        false
+        true
     }
 
     pub fn split(
@@ -1916,10 +1959,83 @@ impl NoteFlowable {
         remaining_height: f64,
     ) -> (Option<NoteFlowable>, Option<NoteFlowable>) {
         if self.height(width) <= remaining_height {
-            (Some(self.clone()), None)
-        } else {
-            (None, Some(self.clone()))
+            return (Some(self.clone()), None);
         }
+        if remaining_height <= 1e-9 {
+            return (None, Some(self.clone()));
+        }
+        match self.label_mode {
+            NoteLabelMode::Hanging => self.split_hanging(width, remaining_height),
+            NoteLabelMode::Block => self.split_block(width, remaining_height),
+        }
+    }
+
+    fn split_hanging(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<NoteFlowable>, Option<NoteFlowable>) {
+        let Some(list) = self.hanging_list.as_ref() else {
+            return (None, Some(self.clone()));
+        };
+        let Some(item) = list.items.first() else {
+            return (None, Some(self.clone()));
+        };
+        let body_width = list.body_width(width);
+        let available = remaining_height - self.style.margin_top;
+        let (head_body, tail_body) = split_body_parts(&item.body, body_width, available);
+        if head_body.is_empty() {
+            return (None, Some(self.clone()));
+        }
+        let mut head = self.clone();
+        head.body = head_body;
+        head.rebuild();
+        let Some(mut tail) = self.continuation(tail_body) else {
+            return (Some(head), None);
+        };
+        tail.marker_width = 0.0;
+        tail.body_indent = self.marker_width + self.body_indent;
+        tail.rebuild();
+        head.style.margin_bottom = 0.0;
+        (Some(head), Some(tail))
+    }
+
+    fn split_block(
+        &self,
+        width: f64,
+        remaining_height: f64,
+    ) -> (Option<NoteFlowable>, Option<NoteFlowable>) {
+        let (label_h, gap) = match &self.block_label {
+            Some(label) => (label.height(width), BLOCK_LABEL_GAP),
+            None => (0.0, 0.0),
+        };
+        let available = remaining_height - self.style.margin_top - label_h - gap;
+        let (head_body, tail_body) =
+            split_body_parts(&self.body, width - self.body_indent, available);
+        if head_body.is_empty() {
+            return (None, Some(self.clone()));
+        }
+        let mut head = self.clone();
+        head.body = head_body;
+        head.rebuild();
+        let Some(mut tail) = self.continuation(tail_body) else {
+            return (Some(head), None);
+        };
+        head.style.margin_bottom = 0.0;
+        tail.style.margin_top = 0.0;
+        (Some(head), Some(tail))
+    }
+
+    fn continuation(&self, tail_body: Vec<Flowable>) -> Option<NoteFlowable> {
+        if tail_body.is_empty() {
+            return None;
+        }
+        let mut tail = self.clone();
+        tail.body = tail_body;
+        tail.label_text.clear();
+        tail.style.margin_top = 0.0;
+        tail.rebuild();
+        Some(tail)
     }
 
     pub fn min_keep_height(&self, width: f64) -> f64 {
@@ -1956,24 +2072,61 @@ fn emit_parts(parts: &[Flowable], x: f64, y: f64, width: f64) -> (Vec<PlacedBox>
     (boxes, consumed)
 }
 
-fn split_parts(
+/// Splits a flowable list at `remaining_height`: whole parts stay in the
+/// head while they fit; the first overflowing part is split recursively
+/// when it is splittable and not keep-together, with the rest following
+/// it into the tail.
+fn split_body_parts(
     parts: &[Flowable],
     width: f64,
     remaining_height: f64,
 ) -> (Vec<Flowable>, Vec<Flowable>) {
     let mut head = Vec::new();
     let mut tail = Vec::new();
+    if remaining_height <= 1e-9 {
+        return (head, parts.to_vec());
+    }
     let mut used = 0.0;
-    for part in parts {
+    for (index, part) in parts.iter().enumerate() {
+        if !tail.is_empty() {
+            tail.push(part.clone());
+            continue;
+        }
         let part_h = part.height(width);
-        if tail.is_empty() && used + part_h <= remaining_height {
+        if used + part_h <= remaining_height + 1e-9 {
             head.push(part.clone());
             used += part_h;
-        } else {
-            tail.push(part.clone());
+            continue;
         }
+        let remaining = remaining_height - used;
+        if remaining > 1e-9
+            && part.splittable()
+            && !part.keep_together()
+            && !matches!(part, Flowable::Spacer(_))
+        {
+            let (part_head, part_tail) = part.split(width, remaining);
+            if let Some(part_head) = part_head {
+                if part_head.height(width) <= remaining + 1e-9 {
+                    head.push(part_head);
+                    if let Some(part_tail) = part_tail {
+                        tail.push(part_tail);
+                    }
+                    tail.extend(parts[index + 1..].iter().cloned());
+                    return (head, tail);
+                }
+            }
+        }
+        tail.push(part.clone());
     }
     (head, tail)
+}
+
+fn split_parts(
+    parts: &[Flowable],
+    width: f64,
+    remaining_height: f64,
+) -> (Vec<Flowable>, Vec<Flowable>) {
+    split_body_parts(parts, width, remaining_height)
 }
 
 /// A keep-together composite: the whole group moves to the next page when
@@ -2006,11 +2159,40 @@ impl GroupFlowable {
     }
 
     pub fn height(&self, width: f64) -> f64 {
-        self.parts.iter().map(|part| part.height(width)).sum()
+        let mut total = 0.0;
+        let mut previous_space_after = 0.0;
+        for (index, part) in self.parts.iter().enumerate() {
+            let overlap = if index == 0 {
+                0.0
+            } else {
+                margin_overlap(previous_space_after, part.space_before())
+            };
+            total += part.height(width) - overlap;
+            previous_space_after = part.space_after();
+        }
+        total
     }
 
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
-        emit_parts(&self.parts, x, y, width)
+        let mut boxes = Vec::new();
+        let mut consumed = 0.0;
+        let mut cursor = y;
+        let mut previous_space_after = 0.0;
+        for (index, part) in self.parts.iter().enumerate() {
+            let overlap = if index == 0 {
+                0.0
+            } else {
+                margin_overlap(previous_space_after, part.space_before())
+            };
+            let part_h = part.height(width);
+            let (part_boxes, _) = part.emit(x, cursor + overlap, width);
+            boxes.extend(part_boxes);
+            let step = part_h - overlap;
+            cursor -= step;
+            consumed += step;
+            previous_space_after = part.space_after();
+        }
+        (boxes, consumed)
     }
 
     pub fn splittable(&self) -> bool {
@@ -2507,6 +2689,57 @@ impl Flowable {
             Flowable::Image(image) => image.style.page_break_before,
             Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
             Flowable::PageSequence(_) => false,
+        }
+    }
+
+    /// Clone with the flowable's leading margin (`space_before`) cleared.
+    pub fn without_space_before(&self) -> Flowable {
+        match self {
+            Flowable::Text(flowable) => {
+                let mut flowable = flowable.clone();
+                flowable.style.margin_top = 0.0;
+                Flowable::Text(flowable)
+            }
+            Flowable::Heading(heading) => Flowable::Heading(heading.without_space_before()),
+            Flowable::List(list) => {
+                let mut list = list.clone();
+                list.style.margin_top = 0.0;
+                Flowable::List(list)
+            }
+            Flowable::Note(note) => {
+                let mut note = note.clone();
+                note.style.margin_top = 0.0;
+                Flowable::Note(note)
+            }
+            Flowable::Table(table) => {
+                let mut table = table.clone();
+                table.style.margin_top = 0.0;
+                Flowable::Table(table)
+            }
+            Flowable::Image(image) => {
+                let mut image = image.clone();
+                image.style.margin_top = 0.0;
+                Flowable::Image(image)
+            }
+            Flowable::Figure(figure) => {
+                let mut figure = figure.clone();
+                figure.style.margin_top = 0.0;
+                Flowable::Figure(figure)
+            }
+            Flowable::TocLine(line) => {
+                let mut line = line.clone();
+                line.style.margin_top = 0.0;
+                Flowable::TocLine(line)
+            }
+            Flowable::Group(group) => {
+                let mut group = group.clone();
+                group.style.margin_top = 0.0;
+                if let Some(first) = group.parts.first_mut() {
+                    *first = first.without_space_before();
+                }
+                Flowable::Group(group)
+            }
+            other => other.clone(),
         }
     }
 

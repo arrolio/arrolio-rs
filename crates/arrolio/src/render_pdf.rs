@@ -826,6 +826,333 @@ fn parse_jpeg_info(bytes: &[u8]) -> Option<JpegInfo> {
     None
 }
 
+/// One text line extracted from an SVG `<text>`/`<tspan>` element.
+struct SvgTextItem {
+    text: String,
+    x: f64,
+    y: f64,
+    font_size: f64,
+    bold: bool,
+    italic: bool,
+}
+
+struct SvgTextLayer {
+    view_box: (f64, f64, f64, f64),
+    items: Vec<SvgTextItem>,
+}
+
+#[derive(Debug, Clone)]
+struct SvgNode {
+    name: String,
+    attributes: Vec<(String, String)>,
+    children: Vec<SvgChild>,
+}
+
+#[derive(Debug, Clone)]
+enum SvgChild {
+    Element(SvgNode),
+    Text(String),
+}
+
+impl SvgNode {
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// Parses the text positions and styles of an SVG document into a text
+/// layer. Uses the same lightweight SAX parser as the FO front end.
+fn svg_text_layer(svg: &str) -> SvgTextLayer {
+    let Some(root) = parse_svg_tree(svg) else {
+        return SvgTextLayer {
+            view_box: (0.0, 0.0, 1.0, 1.0),
+            items: Vec::new(),
+        };
+    };
+    let view_box = root
+        .attr("viewBox")
+        .map(parse_svg_numbers)
+        .filter(|numbers| numbers.len() >= 4)
+        .map(|numbers| (numbers[0], numbers[1], numbers[2], numbers[3]))
+        .unwrap_or((0.0, 0.0, 1.0, 1.0));
+    let mut css = String::new();
+    collect_svg_style_text(&root, &mut css);
+    let styles = parse_svg_class_styles(&css);
+    let mut items = Vec::new();
+    collect_svg_text_items(&root, &styles, &mut items);
+    SvgTextLayer { view_box, items }
+}
+
+fn parse_svg_tree(svg: &str) -> Option<SvgNode> {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[derive(Default)]
+    struct Builder {
+        stack: Vec<SvgNode>,
+        root: Option<SvgNode>,
+    }
+
+    let builder = Rc::new(RefCell::new(Builder::default()));
+    let mut handler = leptris::sax::Handler::default();
+    {
+        let builder = Rc::clone(&builder);
+        handler.start_element = Some(Box::new(move |qname, attributes| {
+            let name = qname.rsplit(':').next().unwrap_or(qname).to_string();
+            builder.borrow_mut().stack.push(SvgNode {
+                name,
+                attributes: attributes.to_vec(),
+                children: Vec::new(),
+            });
+        }));
+    }
+    {
+        let builder = Rc::clone(&builder);
+        handler.end_element = Some(Box::new(move |_| {
+            let mut builder = builder.borrow_mut();
+            if let Some(node) = builder.stack.pop() {
+                if let Some(parent) = builder.stack.last_mut() {
+                    parent.children.push(SvgChild::Element(node));
+                } else {
+                    builder.root = Some(node);
+                }
+            }
+        }));
+    }
+    {
+        let builder = Rc::clone(&builder);
+        handler.characters = Some(Box::new(move |text| {
+            let mut builder = builder.borrow_mut();
+            if let Some(parent) = builder.stack.last_mut() {
+                if let Some(SvgChild::Text(existing)) = parent.children.last_mut() {
+                    existing.push_str(text);
+                } else {
+                    parent.children.push(SvgChild::Text(text.to_string()));
+                }
+            }
+        }));
+    }
+    {
+        let builder = Rc::clone(&builder);
+        handler.cdata = Some(Box::new(move |text| {
+            let mut builder = builder.borrow_mut();
+            if let Some(parent) = builder.stack.last_mut() {
+                if let Some(SvgChild::Text(existing)) = parent.children.last_mut() {
+                    existing.push_str(text);
+                } else {
+                    parent.children.push(SvgChild::Text(text.to_string()));
+                }
+            }
+        }));
+    }
+    leptris::sax::parse(svg.as_bytes(), &mut handler).ok()?;
+    let root = builder.borrow_mut().root.take();
+    root
+}
+
+fn collect_svg_style_text(node: &SvgNode, out: &mut String) {
+    if node.name == "style" {
+        collect_svg_node_text(node, out);
+        return;
+    }
+    for child in &node.children {
+        if let SvgChild::Element(element) = child {
+            collect_svg_style_text(element, out);
+        }
+    }
+}
+
+fn collect_svg_node_text(node: &SvgNode, out: &mut String) {
+    for child in &node.children {
+        match child {
+            SvgChild::Text(text) => out.push_str(text),
+            SvgChild::Element(element) => collect_svg_node_text(element, out),
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct SvgClassStyle {
+    font_size: Option<f64>,
+    bold: bool,
+    italic: bool,
+}
+
+fn parse_svg_class_styles(css: &str) -> BTreeMap<String, SvgClassStyle> {
+    let mut styles: BTreeMap<String, SvgClassStyle> = BTreeMap::new();
+    for rule in css.split('}') {
+        let Some((selectors, declarations)) = rule.split_once('{') else {
+            continue;
+        };
+        let mut style = SvgClassStyle::default();
+        for declaration in declarations.split(';') {
+            let Some((property, value)) = declaration.split_once(':') else {
+                continue;
+            };
+            let property = property.trim();
+            let value = value.trim();
+            match property {
+                "font-size" => {
+                    let number: String = value
+                        .chars()
+                        .take_while(|character| {
+                            character.is_ascii_digit() || *character == '.' || *character == '-'
+                        })
+                        .collect();
+                    if let Ok(parsed) = number.parse::<f64>() {
+                        if parsed.is_finite() && parsed > 0.0 {
+                            style.font_size = Some(parsed);
+                        }
+                    }
+                }
+                "font-style" => style.italic = value == "italic" || value == "oblique",
+                "font-weight" => {
+                    style.bold = value == "bold" || value == "bolder" || {
+                        value.parse::<u32>().is_ok_and(|weight| weight >= 600)
+                    };
+                }
+                _ => {}
+            }
+        }
+        for selector in selectors.split(',') {
+            let selector = selector.trim();
+            if let Some(class) = selector.strip_prefix('.') {
+                styles.insert(class.to_string(), style);
+            }
+        }
+    }
+    styles
+}
+
+fn collect_svg_text_items(
+    node: &SvgNode,
+    styles: &BTreeMap<String, SvgClassStyle>,
+    out: &mut Vec<SvgTextItem>,
+) {
+    if node.name == "text" {
+        emit_svg_text_element(node, styles, out);
+        return;
+    }
+    if matches!(node.name.as_str(), "style" | "defs" | "title" | "desc") {
+        return;
+    }
+    for child in &node.children {
+        if let SvgChild::Element(element) = child {
+            collect_svg_text_items(element, styles, out);
+        }
+    }
+}
+
+fn emit_svg_text_element(
+    node: &SvgNode,
+    styles: &BTreeMap<String, SvgClassStyle>,
+    out: &mut Vec<SvgTextItem>,
+) {
+    let style = node
+        .attr("class")
+        .and_then(|class| styles.get(class))
+        .copied()
+        .unwrap_or_default();
+    let font_size = style.font_size.unwrap_or(10.0);
+    let (base_x, base_y) = node
+        .attr("transform")
+        .map(parse_svg_translate)
+        .unwrap_or((0.0, 0.0));
+    let mut emitted_tspan = false;
+    for child in &node.children {
+        let SvgChild::Element(span) = child else {
+            continue;
+        };
+        if span.name != "tspan" {
+            continue;
+        }
+        emitted_tspan = true;
+        let x = span
+            .attr("x")
+            .and_then(parse_svg_first_number)
+            .unwrap_or(0.0);
+        let y = span
+            .attr("y")
+            .and_then(parse_svg_first_number)
+            .unwrap_or(0.0);
+        let mut text = String::new();
+        collect_svg_node_text(span, &mut text);
+        let normalized = normalize_svg_text(&text);
+        if !normalized.is_empty() {
+            out.push(SvgTextItem {
+                text: normalized,
+                x: base_x + x,
+                y: base_y + y,
+                font_size,
+                bold: style.bold,
+                italic: style.italic,
+            });
+        }
+    }
+    if emitted_tspan {
+        return;
+    }
+    let x = node
+        .attr("x")
+        .and_then(parse_svg_first_number)
+        .unwrap_or(0.0);
+    let y = node
+        .attr("y")
+        .and_then(parse_svg_first_number)
+        .unwrap_or(0.0);
+    let mut text = String::new();
+    for child in &node.children {
+        if let SvgChild::Text(value) = child {
+            text.push_str(value);
+        }
+    }
+    let normalized = normalize_svg_text(&text);
+    if !normalized.is_empty() {
+        out.push(SvgTextItem {
+            text: normalized,
+            x: base_x + x,
+            y: base_y + y,
+            font_size,
+            bold: style.bold,
+            italic: style.italic,
+        });
+    }
+}
+
+fn normalize_svg_text(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn parse_svg_numbers(text: &str) -> Vec<f64> {
+    text.split(|character: char| {
+        !(character.is_ascii_digit() || character == '.' || character == '-' || character == '+')
+    })
+    .filter(|part| !part.is_empty())
+    .filter_map(|part| part.parse::<f64>().ok())
+    .filter(|value| value.is_finite())
+    .collect()
+}
+
+fn parse_svg_first_number(text: &str) -> Option<f64> {
+    parse_svg_numbers(text).into_iter().next()
+}
+
+fn parse_svg_translate(transform: &str) -> (f64, f64) {
+    let start = transform.find("translate(");
+    if let Some(start) = start {
+        let rest = &transform[start + "translate(".len()..];
+        let end = rest.find(')').unwrap_or(rest.len());
+        let numbers = parse_svg_numbers(&rest[..end]);
+        if let Some(x) = numbers.first() {
+            return (*x, numbers.get(1).copied().unwrap_or(0.0));
+        }
+    }
+    (0.0, 0.0)
+}
+
 /// Rasterizes an SVG to a cached PNG in the temp directory via
 /// `rsvg-convert`, mirroring Ruby `Renderer::Pdf::Assets`.
 fn rasterize_svg(svg_path: &str) -> Option<String> {
@@ -1247,6 +1574,49 @@ impl<'a> Renderer<'a> {
             )
             .as_bytes(),
         );
+        if resource.format == ImageFormat::Svg {
+            self.draw_svg_text_layer(resource, rect);
+        }
+    }
+
+    /// Emits the SVG's `<text>` elements as an invisible (render mode 3)
+    /// text layer over the rasterized figure so figure labels remain
+    /// searchable and extractable, positioned from the SVG coordinates
+    /// mapped into the image rectangle.
+    fn draw_svg_text_layer(&mut self, resource: &ImageResource, rect: crate::common::Rect) {
+        let Ok(svg) = std::fs::read_to_string(&resource.image_ref) else {
+            return;
+        };
+        let layer = svg_text_layer(&svg);
+        if layer.items.is_empty() {
+            return;
+        }
+        let width = layer.view_box.2.max(1e-6);
+        let height = layer.view_box.3.max(1e-6);
+        let scale_x = rect.width / width;
+        let scale_y = rect.height / height;
+        for item in &layer.items {
+            let base = match (item.bold, item.italic) {
+                (true, true) => "Helvetica-BoldOblique",
+                (true, false) => "Helvetica-Bold",
+                (false, true) => "Helvetica-Oblique",
+                (false, false) => "Helvetica",
+            };
+            let font = self.fonts.register(base);
+            let page_x = rect.x + (item.x - layer.view_box.0) * scale_x;
+            let page_y = rect.y + (item.y - layer.view_box.1) * scale_y;
+            let pdf_x = page_x;
+            let pdf_y = self.height - page_y;
+            let size = (item.font_size * scale_y).max(0.5);
+            self.content.extend_from_slice(b"q\nBT\n3 Tr\n");
+            self.content
+                .extend(format!("/{font} {} Tf\n", fmt_number(size)).as_bytes());
+            self.content.extend(
+                format!("1 0 0 1 {} {} Tm\n", fmt_number(pdf_x), fmt_number(pdf_y)).as_bytes(),
+            );
+            push_text(&mut self.content, &item.text);
+            self.content.extend_from_slice(b" Tj\nET\nQ\n");
+        }
     }
 
     fn draw_shape(&mut self, shape: &ShapeDraw) {
@@ -2508,5 +2878,36 @@ fn fmt_number(value: f64) -> String {
         "0".to_string()
     } else {
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn svg_text_layer_reads_positions_and_class_styles() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
+            <defs><style>.st0 { font-size: 12px; font-weight: 700; } .st1 { font-style: italic; }</style></defs>
+            <text class="st0" transform="translate(10 20)"><tspan x="0" y="0">First line</tspan><tspan x="0" y="12">Second line</tspan></text>
+            <text class="st1" transform="translate(30 50)">Italic label</text>
+        </svg>"#;
+        let layer = svg_text_layer(svg);
+        assert_eq!(layer.view_box, (0.0, 0.0, 200.0, 100.0));
+        assert_eq!(layer.items.len(), 3);
+        assert_eq!(layer.items[0].text, "First line");
+        assert_pairs(&layer.items[0], 10.0, 20.0, 12.0);
+        assert!(layer.items[0].bold);
+        assert_eq!(layer.items[1].text, "Second line");
+        assert_pairs(&layer.items[1], 10.0, 32.0, 12.0);
+        assert_eq!(layer.items[2].text, "Italic label");
+        assert_pairs(&layer.items[2], 30.0, 50.0, 10.0);
+        assert!(layer.items[2].italic);
+    }
+
+    fn assert_pairs(item: &SvgTextItem, x: f64, y: f64, size: f64) {
+        assert!((item.x - x).abs() < 1e-9, "x {} vs {x}", item.x);
+        assert!((item.y - y).abs() < 1e-9, "y {} vs {y}", item.y);
+        assert!((item.font_size - size).abs() < 1e-9);
     }
 }

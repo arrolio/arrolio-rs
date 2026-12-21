@@ -71,14 +71,24 @@ fn make_document(metadata: BTreeMap<String, Value>, sections: Vec<Section>) -> D
     Document::new(metadata, sections)
 }
 
+fn collect_text_flowables<'a>(flowable: &'a Flowable, out: &mut Vec<&'a TextFlowable>) {
+    match flowable {
+        Flowable::Text(text) => out.push(text),
+        Flowable::Group(group) => {
+            for part in &group.parts {
+                collect_text_flowables(part, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn text_flowables(flowables: &[Flowable]) -> Vec<&TextFlowable> {
-    flowables
-        .iter()
-        .filter_map(|flowable| match flowable {
-            Flowable::Text(text) => Some(text),
-            _ => None,
-        })
-        .collect()
+    let mut texts = Vec::new();
+    for flowable in flowables {
+        collect_text_flowables(flowable, &mut texts);
+    }
+    texts
 }
 
 fn heading_flowables(flowables: &[Flowable]) -> Vec<&arrolio::flowables::HeadingFlowable> {
@@ -273,7 +283,9 @@ fn term_definition_spacing_widows_and_note_spacing_follow_rules() {
     let grouped = flowables
         .iter()
         .find_map(|flowable| match flowable {
-            Flowable::Group(group) => Some(group),
+            Flowable::Group(group) if matches!(group.parts.first(), Some(Flowable::Spacer(_))) => {
+                Some(group)
+            }
             _ => None,
         })
         .expect("term note wrapped in a group with spacers");

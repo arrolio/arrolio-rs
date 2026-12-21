@@ -57,6 +57,9 @@ struct PageBuilder {
     diagnostics: Vec<Diagnostic>,
     cursor: f64,
     fresh: bool,
+    /// Discard the first flowable's space-before on this page (natural
+    /// page breaks: space-before is not applied at the top of a page).
+    discard_leading_space: bool,
     previous_space_after: f64,
     role: String,
     header_template: Option<String>,
@@ -79,6 +82,7 @@ impl PageBuilder {
             diagnostics: Vec::new(),
             cursor: top,
             fresh: true,
+            discard_leading_space: false,
             previous_space_after: 0.0,
             role: "body".to_string(),
             header_template: None,
@@ -340,11 +344,25 @@ pub fn layout_flowables_with_context_and_options(
         if flowable.page_break_before() && !state.current.fresh {
             state.open_page();
         }
+        let adjusted;
+        let flowable = if state.current.fresh && state.current.discard_leading_space {
+            adjusted = flowable.without_space_before();
+            &adjusted
+        } else {
+            flowable
+        };
         state.whole_move_page(flowable);
         state.keep_with_next_page(flowable, &flowables[index + 1..]);
+        let adjusted_after;
+        let placed = if state.current.fresh && state.current.discard_leading_space {
+            adjusted_after = flowable.without_space_before();
+            &adjusted_after
+        } else {
+            flowable
+        };
         context.page_number = state.page_number;
 
-        if let Flowable::Heading(heading) = flowable {
+        if let Flowable::Heading(heading) = placed {
             context.record_heading(HeadingEntry {
                 number: heading.number.clone(),
                 title: heading.title.clone(),
@@ -354,7 +372,7 @@ pub fn layout_flowables_with_context_and_options(
             });
         }
 
-        state.place(flowable, false);
+        state.place(placed, false);
         context.page_number = state.page_number;
     }
 
@@ -602,6 +620,7 @@ impl PagedState {
         self.page_number += 1;
         let mut next = PageBuilder::new(self.page_number, self.page_top);
         next.character_grid = self.character_grid;
+        next.discard_leading_space = true;
         self.sequence.apply(&mut next);
         let previous = std::mem::replace(&mut self.current, next);
         self.pages.push(previous);
@@ -646,6 +665,7 @@ impl PagedState {
         }
         let state = self.sequence.clone();
         state.apply(&mut self.current);
+        self.current.discard_leading_space = false;
         self.current.previous_space_after = 0.0;
     }
 
@@ -792,7 +812,14 @@ impl PagedState {
                 return;
             }
             self.open_page();
-            self.place(flowable, moved_page);
+            let adjusted;
+            let next = if self.current.discard_leading_space {
+                adjusted = flowable.without_space_before();
+                &adjusted
+            } else {
+                flowable
+            };
+            self.place(next, moved_page);
             return;
         }
         let (head, tail) = flowable.split(width, remaining);
@@ -838,7 +865,14 @@ impl PagedState {
         // The flowable's first chunk does not fit the remainder; retry
         // on a fresh page where it can split properly.
         self.open_page();
-        self.place(flowable, true);
+        let adjusted;
+        let next = if self.current.discard_leading_space {
+            adjusted = flowable.without_space_before();
+            &adjusted
+        } else {
+            flowable
+        };
+        self.place(next, true);
     }
 
     /// Places a vertical-writing text flowable. Its columns occupy the
@@ -1554,11 +1588,19 @@ fn emit_group(
 ) -> f64 {
     let mut consumed = 0.0;
     let mut cursor = y;
-    for part in parts {
+    let mut previous_space_after = 0.0;
+    for (index, part) in parts.iter().enumerate() {
+        let overlap = if index == 0 {
+            0.0
+        } else {
+            margin_overlap(previous_space_after, part.space_before())
+        };
         let part_h = part.height(width);
-        emit_at(page, part, x, cursor, width, context);
-        cursor -= part_h;
-        consumed += part_h;
+        emit_at(page, part, x, cursor + overlap, width, context);
+        let step = part_h - overlap;
+        cursor -= step;
+        consumed += step;
+        previous_space_after = part.space_after();
     }
     consumed
 }
