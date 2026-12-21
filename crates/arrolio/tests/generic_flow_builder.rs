@@ -1022,7 +1022,7 @@ fn preface_clause_breaks_apply_between_preface_sections() {
 }
 
 #[test]
-fn body_sequence_title_template_and_spacer_follow_title_rules() {
+fn body_sequence_title_template_and_title_block_follow_title_rules() {
     let rules = json!({
         "page_sequences": [{ "role": "body" }],
         "title": { "block_space": 14 }
@@ -1046,8 +1046,11 @@ fn body_sequence_title_template_and_spacer_follow_title_rules() {
         Some("Part 3 - Document Title")
     );
     match &flowables[1] {
-        Flowable::Spacer(spacer) => assert_eq!(spacer.amount, 14.0),
-        other => panic!("expected title spacer, got {other:?}"),
+        Flowable::Text(text) => {
+            let title: String = text.runs.iter().map(|run| run.text.as_str()).collect();
+            assert_eq!(title, "Document Title");
+        }
+        other => panic!("expected title block flowable, got {other:?}"),
     }
 }
 
