@@ -4,6 +4,15 @@
 
 - Compact AsciiMath text layer without changing tokens by @[object]
 
+### Other
+
+- Release v0.1.15 by @[object]
+
+
+### Fixed
+
+- Compact AsciiMath text layer without changing tokens by @[object]
+
 
 ### Fixed
 
