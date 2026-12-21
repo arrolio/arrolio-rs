@@ -252,9 +252,15 @@ impl BuildContext<'_> {
             let start = self.sequence_start(sequence);
             let has_title_template = start.title_template.is_some();
             flowables.push(Flowable::PageSequence(start));
-            // The part-title overlay consumes layout space in the reference.
+            // The part-title overlay is the document title block when the
+            // adapter extracted one; otherwise it still consumes space.
             if has_title_template {
-                flowables.push(Flowable::Spacer(Spacer::new(self.title_block_space())));
+                match &self.document.title_block {
+                    Some(title_block) => {
+                        flowables.push(Flowable::Text(self.paragraph_flowable(title_block, false)));
+                    }
+                    None => flowables.push(Flowable::Spacer(Spacer::new(self.title_block_space()))),
+                }
             }
             self.build_sequence_content(source, sequence, &mut flowables);
             if sequence.get("page_break_after").is_some_and(ruby_truthy) {

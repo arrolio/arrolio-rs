@@ -790,12 +790,20 @@ impl<'a> Conversion<'a> {
         if locality.is_empty() {
             locality = "Part".to_string();
         }
+        let prefix = metadata
+            .get("title_part_prefix")
+            .map(value_string)
+            .unwrap_or_default();
         let text = if part.is_empty() && title_part.is_empty() {
             String::new()
-        } else if part.is_empty() {
-            title_part
-        } else {
+        } else if !part.is_empty() {
             ruby_strip(&format!("{locality} {part} - {title_part}"))
+        } else if !prefix.is_empty() && !title_part.is_empty() {
+            ruby_strip(&format!("{prefix} - {title_part}"))
+        } else if !prefix.is_empty() {
+            ruby_strip(&prefix)
+        } else {
+            title_part
         };
         vec![InlineRun::new(text).with_style_id("doc_title")]
     }
