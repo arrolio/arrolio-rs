@@ -327,6 +327,12 @@ impl TextFlowable {
         self.style.line_height(&self.measurer)
     }
 
+    /// Rebuilds the cached glyph measurer from the current style, after a
+    /// later font registration makes richer metrics available.
+    pub fn refresh_measurer(&mut self) {
+        self.measurer = self.style.measurer();
+    }
+
     pub fn laid_out(&self, width: f64) -> Vec<Line> {
         let effective_width = width - self.hanging_indent;
         let measure = crate::textlayout::HorizontalMeasure::new(self.style.text_autospace);
@@ -662,6 +668,8 @@ pub struct PageSequenceStart {
     pub footer_align: Alignment,
     pub initial_page_number: Option<u32>,
     pub title_template: Option<String>,
+    /// XSL-FO `force-page-count` (`end-on-even`, `end-on-odd`, …).
+    pub force_page_count: Option<String>,
 }
 
 impl PageSequenceStart {
@@ -674,7 +682,13 @@ impl PageSequenceStart {
             footer_align: Alignment::Center,
             initial_page_number: None,
             title_template: None,
+            force_page_count: None,
         }
+    }
+
+    pub fn with_force_page_count(mut self, force_page_count: impl Into<String>) -> Self {
+        self.force_page_count = Some(force_page_count.into());
+        self
     }
 
     pub fn with_header_template(mut self, template: impl Into<String>) -> Self {
@@ -821,6 +835,11 @@ impl HeadingFlowable {
 
     pub fn text(&self) -> &TextFlowable {
         &self.text
+    }
+
+    /// Rebuilds the cached glyph measurer from the current style.
+    pub fn refresh_measurer(&mut self) {
+        self.text.refresh_measurer();
     }
 
     pub fn style(&self) -> &TextStyle {

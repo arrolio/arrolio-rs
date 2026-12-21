@@ -556,9 +556,7 @@ fn positioned_block_emits_children_at_absolute_coordinates_and_consumes_zero_flo
     let items = &document.pages[0].regions[0].items;
     assert_eq!(items.len(), 3);
 
-    let flow_top = body.y + body.height;
-    let page_top = flow_top + flow_top.abs();
-    let block_y = page_top - 100.0 - 50.0;
+    let block_y = page_height - 100.0 - 50.0;
     let first = text_block(&items[0]);
     assert_eq!(text_content(first), "Cover");
     assert!((first.rect.x - (body.x + 50.0)).abs() < 1e-9);

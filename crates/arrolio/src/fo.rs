@@ -57,17 +57,21 @@ use crate::common::{
     Length, LengthUnit, Size, Space, Style, TextCombineUpright, TextOrientation, WritingMode,
 };
 use crate::diagnostics::{Diagnostic, Severity};
+use crate::engine::{layout_flowables_with_context_and_options, LayoutOptions};
 use crate::error::ModelError;
+use crate::flow_context::FlowContext;
 use crate::flowables::{
     Flowable, Footnote, FootnoteMarkerFlowable, GroupFlowable, ImageFlowable, ListFlowable,
-    ListItem, ListKind, ListMarker, PageSequenceStart, PositionedBlock, TextFlowable, TextStyle,
-    TocLineFlowable,
+    ListItem, ListKind, ListMarker, PageBreak, PageSequenceStart, PositionedBlock, TextFlowable,
+    TextStyle, TocLineFlowable,
 };
 use crate::layoutspec::{
     BookmarkSpec, Columns, Flow, Generated, LayoutSpec, Margins, PageMaster, PageSize,
     PageSizeName, PublicationSpec, RegionSide, RegionSpec, Rule, Selector, SelectorItem,
     StreamSpec, StreamTarget, TargetSpec,
 };
+use crate::psm::DocumentInfo;
+use crate::resolver::{resolve_layout, ResolutionOutcome, ResolutionState, DEFAULT_MAX_PASSES};
 use crate::table::{Table, TableCell, TableFlowable, TableFootnote, TableRow, VerticalAlign};
 use crate::textlayout::{BaselineShift, ParagraphRun};
 
@@ -104,6 +108,20 @@ fn is_fo_element(element: &Element) -> bool {
 
 fn is_vendor_element(element: &Element) -> bool {
     !element.prefix.is_empty() && element.prefix != "fo"
+}
+
+fn is_block_level_element(element: &Element) -> bool {
+    if is_vendor_element(element) {
+        return element.prefix == "fox" && element.name == "destination";
+    }
+    match element.name.as_str() {
+        "block" | "block-container" | "list-block" | "table" => true,
+        "wrapper" => element
+            .children
+            .iter()
+            .any(|child| matches!(child, Node::Element(e) if is_block_level_element(e))),
+        _ => false,
+    }
 }
 
 #[derive(Default)]
@@ -196,6 +214,7 @@ pub fn compile(xml: &str) -> Result<FoCompile, ModelError> {
         ));
     }
     let mut context = Context::default();
+    context.initialize_root_style(&root);
     for child in &root.children {
         let Node::Element(element) = child else {
             continue;
@@ -207,6 +226,7 @@ pub fn compile(xml: &str) -> Result<FoCompile, ModelError> {
         match element.name.as_str() {
             "layout-master-set" => context.compile_layout_master_set(element),
             "page-sequence" => context.compile_page_sequence(element),
+            "declarations" => context.compile_declarations(element),
             "bookmark-tree" => {
                 context.check_attributes(element, &["id"]);
                 for child in &element.children {
@@ -278,6 +298,7 @@ impl SpaceParts {
 #[derive(Debug, Clone, Default)]
 struct FoStyle {
     font_name: Option<String>,
+    font_fallbacks: Option<Vec<String>>,
     font_size: Option<f64>,
     fill_color: Option<String>,
     background_color: Option<String>,
@@ -322,10 +343,41 @@ struct FoStyle {
 }
 
 impl FoStyle {
+    /// Family name with the Bold/Italic variant suffix used by the font
+    /// registry ("Times New Roman Bold", "Times New Roman Italic",
+    /// "Times New Roman BoldItalic").
+    fn styled_font_name(&self) -> Option<String> {
+        let base = self.font_name.as_ref()?;
+        if base.contains("Bold")
+            || base.contains("Italic")
+            || crate::font::Resolver::standard_14(base)
+        {
+            return Some(base.clone());
+        }
+        let bold = match &self.font_weight {
+            Some(FontWeight::Name(name)) => matches!(name.as_str(), "bold" | "bolder"),
+            Some(FontWeight::Number(value)) => *value >= 600.0,
+            None => false,
+        };
+        let italic = matches!(
+            self.font_style,
+            Some(FontStyle::Italic) | Some(FontStyle::Oblique)
+        );
+        Some(match (bold, italic) {
+            (true, true) => format!("{base} BoldItalic"),
+            (true, false) => format!("{base} Bold"),
+            (false, true) => format!("{base} Italic"),
+            (false, false) => base.clone(),
+        })
+    }
+
     fn to_text_style(&self) -> TextStyle {
         let mut style = TextStyle::default();
-        if let Some(name) = &self.font_name {
-            style.font_name = name.clone();
+        if let Some(name) = self.styled_font_name() {
+            style.font_name = name;
+        }
+        if let Some(fallbacks) = &self.font_fallbacks {
+            style.font_fallbacks = fallbacks.clone();
         }
         if let Some(size) = self.font_size {
             style.font_size = size;
@@ -387,6 +439,17 @@ impl FoStyle {
         href: Option<String>,
         baseline_override: Option<BaselineShift>,
     ) -> ParagraphRun {
+        // Drop runs made only of zero-width formatting characters (the
+        // white 1pt spacer inlines the FO generator emits before MathML).
+        let text = if !text.is_empty()
+            && text
+                .chars()
+                .all(|c| matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}'))
+        {
+            String::new()
+        } else {
+            text
+        };
         let style = self.to_text_style();
         let mut run = ParagraphRun::plain(text, style.font_size);
         run.font = Some(style.font_name.clone());
@@ -410,6 +473,9 @@ impl FoStyle {
         let mut style = Style::default();
         if self.font_name.is_some() {
             style.font = Some(text.font_name.clone());
+        }
+        if self.font_fallbacks.is_some() {
+            style.font_fallbacks = self.font_fallbacks.clone();
         }
         if self.font_size.is_some() {
             style.size = Some(length_value(text.font_size));
@@ -527,6 +593,91 @@ impl FoStyle {
         style.extra = extra;
         style
     }
+
+    /// Overlays the inheritable properties set on `other` onto this style.
+    fn merged_with(&self, other: &FoStyle) -> FoStyle {
+        let mut merged = self.inherited();
+        if other.font_name.is_some() {
+            merged.font_name = other.font_name.clone();
+        }
+        if other.font_fallbacks.is_some() {
+            merged.font_fallbacks = other.font_fallbacks.clone();
+        }
+        if other.font_size.is_some() {
+            merged.font_size = other.font_size;
+        }
+        if other.fill_color.is_some() {
+            merged.fill_color = other.fill_color.clone();
+        }
+        if other.font_weight.is_some() {
+            merged.font_weight = other.font_weight.clone();
+        }
+        if other.font_style.is_some() {
+            merged.font_style = other.font_style;
+        }
+        if other.line_spacing.is_some() {
+            merged.line_spacing = other.line_spacing;
+        }
+        if other.line_pitch.is_some() {
+            merged.line_pitch = other.line_pitch;
+        }
+        if other.align.is_some() {
+            merged.align = other.align;
+        }
+        if other.widows.is_some() {
+            merged.widows = other.widows;
+        }
+        if other.orphans.is_some() {
+            merged.orphans = other.orphans;
+        }
+        if other.writing_mode.is_some() {
+            merged.writing_mode = other.writing_mode;
+        }
+        if other.text_orientation.is_some() {
+            merged.text_orientation = other.text_orientation;
+        }
+        if other.text_combine_upright.is_some() {
+            merged.text_combine_upright = other.text_combine_upright;
+        }
+        if other.text_autospace.is_some() {
+            merged.text_autospace = other.text_autospace;
+        }
+        if other.font_kerning.is_some() {
+            merged.font_kerning = other.font_kerning;
+        }
+        if other.indent.is_some() {
+            merged.indent = other.indent;
+        }
+        if other.text_transform.is_some() {
+            merged.text_transform = other.text_transform.clone();
+        }
+        merged
+    }
+
+    /// The subset of properties that XSL-FO inherits into descendants.
+    fn inherited(&self) -> FoStyle {
+        FoStyle {
+            font_name: self.font_name.clone(),
+            font_fallbacks: self.font_fallbacks.clone(),
+            font_size: self.font_size,
+            fill_color: self.fill_color.clone(),
+            font_weight: self.font_weight.clone(),
+            font_style: self.font_style,
+            line_spacing: self.line_spacing,
+            line_pitch: self.line_pitch,
+            align: self.align,
+            widows: self.widows,
+            orphans: self.orphans,
+            writing_mode: self.writing_mode,
+            text_orientation: self.text_orientation,
+            text_combine_upright: self.text_combine_upright,
+            text_autospace: self.text_autospace,
+            font_kerning: self.font_kerning,
+            indent: self.indent,
+            text_transform: self.text_transform.clone(),
+            ..FoStyle::default()
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -621,6 +772,12 @@ struct Context {
     style_counter: usize,
     footnote_counter: usize,
     instream_counter: usize,
+    /// Inheritable style context (page-sequence, flow, enclosing block).
+    base_style: FoStyle,
+    /// PDF catalog declarations from `<fo:declarations>`.
+    pdf_catalog: Map<String, Value>,
+    /// Markers defined inside the table currently being compiled.
+    table_markers: Option<BTreeMap<String, String>>,
 }
 
 impl Context {
@@ -715,6 +872,46 @@ impl Context {
             Ok(value) => Some(value),
             Err(_) => {
                 self.bad_value(element, key, raw);
+                None
+            }
+        }
+    }
+
+    /// Image dimensions accept lengths plus percentage and fit keywords
+    /// (`100%`, `scale-down-to-fit`); percentages and fit keywords defer to
+    /// the image's intrinsic size instead of producing a numeric length.
+    fn optional_image_length(&mut self, element: &Element, key: &str) -> Option<f64> {
+        let raw = element.attr(key)?;
+        let trimmed = raw.trim();
+        if matches!(
+            trimmed,
+            "auto" | "intrinsic" | "scale-down-to-fit" | "scale-to-fit" | "scale-up-to-fit"
+        ) || trimmed.ends_with('%')
+        {
+            return None;
+        }
+        match length(trimmed) {
+            Some(value) => Some(value),
+            None => {
+                self.bad_value(element, key, raw);
+                None
+            }
+        }
+    }
+
+    /// Table column widths accept lengths, percentages and
+    /// `proportional-column-width(n)`; proportional columns distribute the
+    /// available width evenly when no explicit widths are present.
+    fn optional_column_width(&mut self, element: &Element) -> Option<f64> {
+        let raw = element.attr("column-width")?;
+        let trimmed = raw.trim();
+        if trimmed.starts_with("proportional-column-width(") || trimmed.ends_with('%') {
+            return None;
+        }
+        match length(trimmed) {
+            Some(value) => Some(value),
+            None => {
+                self.bad_value(element, "column-width", raw);
                 None
             }
         }
@@ -1250,13 +1447,6 @@ impl Context {
                             };
                             default_master
                                 .get_or_insert_with(|| conditional.master_reference.clone());
-                            if conditional.blank_or_not_blank.as_deref() == Some("blank") {
-                                self.diagnose(
-                                    "ARO-FO-002",
-                                    "Unsupported XSL-FO value blank-or-not-blank=\"blank\" on <fo:conditional-page-master-reference>"
-                                        .to_string(),
-                                );
-                            }
                             if conditional.page_position.as_deref() == Some("last") {
                                 self.diagnose(
                                     "ARO-FO-002",
@@ -1331,17 +1521,97 @@ impl Context {
     // Page sequences, static content and flows
     // -----------------------------------------------------------------
 
+    /// Inheritable properties on `<fo:root>` (font-family, font-size,
+    /// color, …) seed the document's base style.
+    fn initialize_root_style(&mut self, root: &Element) {
+        let style = self.apply_properties(root, &FoStyle::default(), &[]);
+        self.base_style = style.inherited();
+        if let Some(lang) = root
+            .attr("xml:lang")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            if !self.languages.contains(&lang.to_string()) {
+                self.languages.push(lang.to_string());
+            }
+        }
+    }
+
+    fn compile_declarations(&mut self, element: &Element) {
+        for child in &element.children {
+            let Node::Element(node) = child else {
+                continue;
+            };
+            if node.name == "catalog" {
+                self.compile_pdf_catalog(node);
+            }
+        }
+    }
+
+    fn compile_pdf_catalog(&mut self, element: &Element) {
+        for child in &element.children {
+            let Node::Element(node) = child else {
+                continue;
+            };
+            if node.name != "dictionary" {
+                continue;
+            }
+            let Some(key) = node
+                .attr("key")
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            else {
+                continue;
+            };
+            let mut map = Map::new();
+            for item in &node.children {
+                let Node::Element(entry) = item else {
+                    continue;
+                };
+                let Some(name) = entry
+                    .attr("key")
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                else {
+                    continue;
+                };
+                let text = collapse_and_trim(&collect_all_text(entry));
+                let value = match entry.name.as_str() {
+                    "boolean" => Value::Bool(text.eq_ignore_ascii_case("true")),
+                    "number" | "integer" => text
+                        .parse::<f64>()
+                        .map(Value::from)
+                        .unwrap_or_else(|_| Value::String(text)),
+                    _ => Value::String(text),
+                };
+                map.insert(name.to_string(), value);
+            }
+            self.pdf_catalog.insert(key.to_string(), Value::Object(map));
+        }
+    }
+
     fn compile_page_sequence(&mut self, element: &Element) {
-        self.check_attributes(
+        let sequence_style = self.apply_properties(
             element,
+            &FoStyle::default(),
             &[
                 "master-reference",
                 "initial-page-number",
                 "id",
                 "language",
                 "country",
+                "force-page-count",
+                "format",
             ],
         );
+        if let Some(raw) = element.attr("force-page-count") {
+            if !matches!(
+                raw.trim(),
+                "auto" | "even" | "odd" | "end-on-even" | "end-on-odd" | "no-force"
+            ) {
+                self.bad_value(element, "force-page-count", raw);
+            }
+        }
         let master_reference = element
             .attr("master-reference")
             .map(str::trim)
@@ -1381,6 +1651,8 @@ impl Context {
         let mut header_align: Option<Alignment> = None;
         let mut footer_align: Option<Alignment> = None;
         let mut sequence_flowables: Vec<Flowable> = Vec::new();
+        let sequence_base = self.base_style.clone().merged_with(&sequence_style);
+        let previous_base = std::mem::replace(&mut self.base_style, sequence_base);
         for child in &element.children {
             let Node::Element(node) = child else {
                 continue;
@@ -1406,14 +1678,21 @@ impl Context {
                     object.insert("text".to_string(), Value::String(content.text.clone()));
                     self.static_content
                         .insert(content.flow_name.clone(), Value::Object(object));
-                    match content.region.as_str() {
-                        "before" => {
+                    let side = self
+                        .region_side_for_flow_name(&content.flow_name)
+                        .or_else(|| match content.region.as_str() {
+                            "before" => Some("before".to_string()),
+                            "after" => Some("after".to_string()),
+                            _ => None,
+                        });
+                    match side.as_deref() {
+                        Some("before") => {
                             header_template = Some(join_template(header_template, &content.text));
                             if header_align.is_none() {
                                 header_align = content.align;
                             }
                         }
-                        "after" => {
+                        Some("after") => {
                             footer_template = Some(join_template(footer_template, &content.text));
                             if footer_align.is_none() {
                                 footer_align = content.align;
@@ -1427,7 +1706,11 @@ impl Context {
                 _ => self.unsupported_element(node),
             }
         }
+        while matches!(sequence_flowables.first(), Some(Flowable::PageBreak(_))) {
+            sequence_flowables.remove(0);
+        }
         let role = master_reference.unwrap_or_else(|| "body".to_string());
+        self.base_style = previous_base;
         let mut start = PageSequenceStart::new(role);
         if let Some(template) = header_template {
             start = start.with_header_template(template);
@@ -1444,12 +1727,23 @@ impl Context {
         if let Some(number) = initial_page_number {
             start = start.with_initial_page_number(number);
         }
+        if let Some(force) = element
+            .attr("force-page-count")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            start = start.with_force_page_count(force);
+        }
         self.flowables.push(Flowable::PageSequence(start));
         self.flowables.extend(sequence_flowables);
     }
 
     fn compile_static_content(&mut self, element: &Element) -> StaticContent {
-        self.check_attributes(element, &["flow-name", "region-name", "id"]);
+        let _ = self.apply_properties(
+            element,
+            &self.base_style.clone(),
+            &["flow-name", "region-name"],
+        );
         let flow_name = element
             .attr("flow-name")
             .map(str::trim)
@@ -1498,8 +1792,21 @@ impl Context {
         }
     }
 
+    /// Finds the page-master region side (`before`, `after`, …) whose
+    /// `region-name` matches a `fo:static-content` flow name.
+    fn region_side_for_flow_name(&self, flow_name: &str) -> Option<String> {
+        for master in self.templates.values() {
+            for (side, region) in &master.regions {
+                if region.name == flow_name {
+                    return Some(side.clone());
+                }
+            }
+        }
+        None
+    }
+
     fn compile_flow(&mut self, element: &Element, out: &mut Vec<Flowable>) {
-        self.check_attributes(element, &["flow-name", "id"]);
+        let flow_style = self.apply_properties(element, &self.base_style.clone(), &["flow-name"]);
         let flow_name = element
             .attr("flow-name")
             .map(str::trim)
@@ -1508,7 +1815,10 @@ impl Context {
             .to_string();
         let region = region_from_flow_name(&flow_name);
         self.add_stream(Flow::Body, region);
+        let flow_base = self.base_style.merged_with(&flow_style);
+        let previous_base = std::mem::replace(&mut self.base_style, flow_base);
         self.compile_block_children(element, out);
+        self.base_style = previous_base;
     }
 
     fn compile_block_children(&mut self, element: &Element, out: &mut Vec<Flowable>) {
@@ -1516,15 +1826,15 @@ impl Context {
             let Node::Element(node) = child else {
                 continue;
             };
+            let base = self.base_style.clone();
+            if self.compile_block_level_element(node, &base, out) {
+                continue;
+            }
             if !is_fo_element(node) {
                 self.unsupported_element(node);
                 continue;
             }
             match node.name.as_str() {
-                "block" => out.extend(self.compile_block_flowables(node)),
-                "block-container" => out.push(self.compile_block_container(node)),
-                "list-block" => out.push(Flowable::List(self.compile_list_block(node))),
-                "table" => out.push(Flowable::Table(self.compile_table(node))),
                 "external-graphic" => {
                     if let Some(image) = self.compile_image(node, false) {
                         out.push(Flowable::Image(image));
@@ -1536,9 +1846,11 @@ impl Context {
                     }
                 }
                 "wrapper" => {
-                    let style = self.apply_properties(node, &FoStyle::default(), &[]);
-                    let _ = style;
+                    let wrapper_style = self.apply_properties(node, &base, &[]);
+                    let previous_base =
+                        std::mem::replace(&mut self.base_style, base.merged_with(&wrapper_style));
                     self.compile_block_children(node, out);
+                    self.base_style = previous_base;
                 }
                 "bookmark" => self.compile_bookmark(node, 1),
                 _ => self.unsupported_element(node),
@@ -1546,8 +1858,103 @@ impl Context {
         }
     }
 
+    /// Compiles a block-level element (block, block-container, list-block,
+    /// table, fox:destination) with `base` as the inherited style context.
+    /// Returns false when the element is not block-level content.
+    fn compile_block_level_element(
+        &mut self,
+        node: &Element,
+        base: &FoStyle,
+        out: &mut Vec<Flowable>,
+    ) -> bool {
+        if is_vendor_element(node) {
+            if node.prefix == "fox" && node.name == "destination" {
+                self.register_destination(node);
+                return true;
+            }
+            return false;
+        }
+        match node.name.as_str() {
+            "block" => {
+                let previous_base = std::mem::replace(&mut self.base_style, base.clone());
+                let flowables = self.compile_block_flowables(node);
+                self.base_style = previous_base;
+                out.extend(flowables);
+                true
+            }
+            "block-container" => {
+                let previous_base = std::mem::replace(&mut self.base_style, base.clone());
+                let flowable = self.compile_block_container(node);
+                self.base_style = previous_base;
+                out.push(flowable);
+                true
+            }
+            "list-block" => {
+                let previous_base = std::mem::replace(&mut self.base_style, base.clone());
+                let flowable = self.compile_list_block(node);
+                self.base_style = previous_base;
+                out.push(Flowable::List(flowable));
+                true
+            }
+            "table" => {
+                let previous_base = std::mem::replace(&mut self.base_style, base.clone());
+                let flowable = self.compile_table(node);
+                self.base_style = previous_base;
+                out.push(Flowable::Table(flowable));
+                true
+            }
+            "wrapper" => {
+                let has_block_children = node
+                    .children
+                    .iter()
+                    .any(|child| matches!(child, Node::Element(e) if is_block_level_element(e)));
+                if !has_block_children {
+                    return false;
+                }
+                let wrapper_style = self.apply_properties(node, base, &[]);
+                let previous_base =
+                    std::mem::replace(&mut self.base_style, base.merged_with(&wrapper_style));
+                self.compile_block_children(node, out);
+                self.base_style = previous_base;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn drain_inline_sink(
+        &mut self,
+        sink: &mut InlineSink,
+        text_style: &TextStyle,
+        anchor: Option<&str>,
+        anchored: &mut bool,
+        out: &mut Vec<Flowable>,
+    ) {
+        sink.flush();
+        trim_segments(&mut sink.segments);
+        for segment in std::mem::take(&mut sink.segments) {
+            match segment {
+                BlockSegment::Runs(runs) => {
+                    if runs.is_empty() {
+                        continue;
+                    }
+                    let mut flowable = TextFlowable::new(runs, text_style.clone());
+                    if !*anchored {
+                        if let Some(id) = anchor {
+                            flowable = flowable.with_anchor_id(id.to_string());
+                            *anchored = true;
+                        }
+                    }
+                    out.push(Flowable::Text(flowable));
+                }
+                BlockSegment::Flow(flowable) => out.push(*flowable),
+            }
+        }
+        sink.runs.clear();
+    }
+
     fn compile_block_flowables(&mut self, block: &Element) -> Vec<Flowable> {
-        let mut style = self.apply_properties(block, &FoStyle::default(), &[]);
+        let mut style = self.apply_properties(block, &self.base_style.clone(), &[]);
         for child in &block.children {
             if let Node::Element(node) = child {
                 if is_fo_element(node) && node.name == "initial-property-set" {
@@ -1556,12 +1963,24 @@ impl Context {
                 }
             }
         }
+        let anchor = block
+            .attr("id")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let text_style = style.to_text_style();
+        let has_block_children = block
+            .children
+            .iter()
+            .any(|child| matches!(child, Node::Element(node) if is_block_level_element(node)));
         let mut sink = InlineSink::default();
         let mut footnotes = Vec::new();
+        let mut out: Vec<Flowable> = Vec::new();
+        let mut anchored = false;
         for child in &block.children {
             match child {
                 Node::Text(text) => {
-                    let normalized = collapse_ws(text);
+                    let normalized = normalize_text(text);
                     if !normalized.is_empty() {
                         sink.push_run(style.run(normalized, None, None));
                     }
@@ -1570,52 +1989,67 @@ impl Context {
                     if is_fo_element(node) && node.name == "initial-property-set" {
                         continue;
                     }
-                    self.compile_inline_element(
-                        node,
-                        &style,
-                        None,
-                        RenderMode::Body,
-                        &mut sink,
-                        &mut footnotes,
-                    );
+                    if has_block_children && is_block_level_element(node) {
+                        self.drain_inline_sink(
+                            &mut sink,
+                            &text_style,
+                            anchor.as_deref(),
+                            &mut anchored,
+                            &mut out,
+                        );
+                        let base = style.inherited();
+                        let _ = self.compile_block_level_element(node, &base, &mut out);
+                    } else {
+                        self.compile_inline_element(
+                            node,
+                            &style,
+                            None,
+                            RenderMode::Body,
+                            &mut sink,
+                            &mut footnotes,
+                        );
+                    }
                 }
             }
         }
-        sink.flush();
-        trim_segments(&mut sink.segments);
-        let anchor = block
-            .attr("id")
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
-        let text_style = style.to_text_style();
-        let mut out: Vec<Flowable> = Vec::new();
-        for footnote in &footnotes {
-            out.push(Flowable::FootnoteMarker(FootnoteMarkerFlowable::new(
-                footnote.clone(),
-            )));
-        }
-        let mut anchored = false;
-        for segment in sink.segments {
-            match segment {
-                BlockSegment::Runs(runs) => {
-                    if runs.is_empty() {
-                        continue;
-                    }
-                    let mut flowable = TextFlowable::new(runs, text_style.clone());
-                    if !anchored {
-                        if let Some(id) = &anchor {
-                            flowable = flowable.with_anchor_id(id.clone());
-                            anchored = true;
-                        }
-                    }
-                    out.push(Flowable::Text(flowable));
-                }
-                BlockSegment::Flow(flowable) => out.push(*flowable),
-            }
-        }
+        self.drain_inline_sink(
+            &mut sink,
+            &text_style,
+            anchor.as_deref(),
+            &mut anchored,
+            &mut out,
+        );
+        let mut markers: Vec<Flowable> = footnotes
+            .iter()
+            .map(|footnote| Flowable::FootnoteMarker(FootnoteMarkerFlowable::new(footnote.clone())))
+            .collect();
         self.register_style(block, &style);
-        out
+        let break_after_page = style.page_break_after.unwrap_or(false);
+        if !has_block_children {
+            markers.extend(out);
+            if break_after_page {
+                markers.push(Flowable::PageBreak(PageBreak::new()));
+            }
+            return markers;
+        }
+        markers.extend(out);
+        if break_after_page {
+            markers.push(Flowable::PageBreak(PageBreak::new()));
+        }
+        if !anchored {
+            if let Some(id) = anchor.as_deref() {
+                if let Some(Flowable::Text(text)) = markers
+                    .iter_mut()
+                    .find(|flowable| matches!(flowable, Flowable::Text(_)))
+                {
+                    if text.anchor_id.is_none() {
+                        text.anchor_id = Some(id.to_string());
+                    }
+                }
+            }
+        }
+        let _ = text_style;
+        markers
     }
 
     fn compile_block_container(&mut self, element: &Element) -> Flowable {
@@ -1629,7 +2063,7 @@ impl Context {
             "width",
             "height",
         ];
-        let style = self.apply_properties(element, &FoStyle::default(), &structural);
+        let style = self.apply_properties(element, &self.base_style.clone(), &structural);
         self.register_style(element, &style);
         let mut children = Vec::new();
         self.compile_block_children(element, &mut children);
@@ -1654,7 +2088,7 @@ impl Context {
                 .unwrap_or(0.0);
             let width = self
                 .optional_length_attribute(element, "width")
-                .unwrap_or(0.0);
+                .unwrap_or(DEFAULT_LETTER_WIDTH);
             let height = self
                 .optional_length_attribute(element, "height")
                 .unwrap_or(0.0);
@@ -1678,19 +2112,42 @@ impl Context {
         mode: RenderMode,
         footnotes: &mut Vec<Footnote>,
     ) -> (String, Option<Alignment>) {
-        let style = self.apply_properties(block, &FoStyle::default(), &[]);
+        let style = self.apply_properties(block, &self.base_style.clone(), &[]);
         let align = style.align;
         let mut sink = InlineSink::default();
         for child in &block.children {
             match child {
                 Node::Text(text) => {
-                    let normalized = collapse_ws(text);
+                    let normalized = normalize_text(text);
                     if !normalized.is_empty() {
                         sink.push_run(style.run(normalized, None, None));
                     }
                 }
                 Node::Element(node) => {
                     if is_fo_element(node) && node.name == "initial-property-set" {
+                        continue;
+                    }
+                    if is_vendor_element(node) && node.prefix == "fox" && node.name == "destination"
+                    {
+                        self.register_destination(node);
+                        continue;
+                    }
+                    if is_fo_element(node)
+                        && matches!(node.name.as_str(), "block" | "block-container")
+                    {
+                        let previous = std::mem::replace(&mut self.base_style, style.inherited());
+                        let (nested_text, _) = self.block_text_and_align(node, mode, footnotes);
+                        self.base_style = previous;
+                        if !nested_text.is_empty() {
+                            sink.push_run(style.run(nested_text, None, None));
+                        }
+                        continue;
+                    }
+                    if is_fo_element(node) && node.name == "table" {
+                        let text = collapse_and_trim(&collect_all_text(node));
+                        if !text.is_empty() {
+                            sink.push_run(style.run(text, None, None));
+                        }
                         continue;
                     }
                     self.compile_inline_element(node, &style, None, mode, &mut sink, footnotes);
@@ -1719,7 +2176,7 @@ impl Context {
         for child in &element.children {
             match child {
                 Node::Text(text) => {
-                    let normalized = collapse_ws(text);
+                    let normalized = normalize_text(text);
                     if !normalized.is_empty() {
                         sink.push_run(style.run(normalized, href.map(str::to_string), None));
                     }
@@ -1740,6 +2197,14 @@ impl Context {
         sink: &mut InlineSink,
         footnotes: &mut Vec<Footnote>,
     ) {
+        if is_vendor_element(node) {
+            if node.prefix == "fox" && node.name == "destination" {
+                self.register_destination(node);
+                return;
+            }
+            self.unsupported_element(node);
+            return;
+        }
         if !is_fo_element(node) {
             self.unsupported_element(node);
             return;
@@ -1754,7 +2219,7 @@ impl Context {
                 let link_style = self.apply_properties(
                     node,
                     style,
-                    &["internal-destination", "external-destination"],
+                    &["internal-destination", "external-destination", "alt-text"],
                 );
                 self.register_style(node, &link_style);
                 let destination = node
@@ -1819,14 +2284,16 @@ impl Context {
                         let text = LEADER_CHAR.to_string().repeat(count);
                         sink.push_run(child_style.run(text, href.map(str::to_string), None));
                     }
-                    "none" => {}
+                    "none" | "rule" => {}
                     other => self.bad_value(node, "leader-pattern", other),
                 }
             }
             "footnote" => self.compile_footnote(node, style, sink, footnotes),
             "external-graphic" | "instream-foreign-object" => {
                 let instream = node.name == "instream-foreign-object";
-                if mode == RenderMode::Template {
+                if instream && self.extract_foreign_object_text(node, style, href, sink) {
+                    // Inline MathML/SVG content extracted as text runs.
+                } else if mode == RenderMode::Template {
                     if let Some(alt) = node.attr("alt-text").or_else(|| node.attr("alt")) {
                         let structural = [
                             "src",
@@ -1887,7 +2354,7 @@ impl Context {
                     ),
                 }
             }
-            "retrieve-marker" => {
+            "retrieve-marker" | "retrieve-table-marker" => {
                 let child_style = self.apply_properties(node, style, &["retrieve-class-name"]);
                 self.register_style(node, &child_style);
                 match node
@@ -1895,15 +2362,35 @@ impl Context {
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                 {
-                    Some(class) => sink.push_run(child_style.run(
-                        format!("{{{{retrieve-marker:{class}}}}}"),
-                        href.map(str::to_string),
-                        None,
-                    )),
+                    Some(class) => {
+                        if node.name == "retrieve-table-marker" {
+                            let value = self
+                                .table_markers
+                                .as_ref()
+                                .and_then(|markers| markers.get(class))
+                                .cloned()
+                                .unwrap_or_default();
+                            if !value.is_empty() {
+                                sink.push_run(child_style.run(
+                                    value,
+                                    href.map(str::to_string),
+                                    None,
+                                ));
+                            }
+                        } else {
+                            sink.push_run(child_style.run(
+                                format!("{{{{retrieve-marker:{class}}}}}"),
+                                href.map(str::to_string),
+                                None,
+                            ));
+                        }
+                    }
                     None => self.diagnose(
                         "ARO-FO-002",
-                        "XSL-FO element <fo:retrieve-marker> is missing retrieve-class-name"
-                            .to_string(),
+                        format!(
+                            "XSL-FO element <fo:{}> is missing retrieve-class-name",
+                            node.name
+                        ),
                     ),
                 }
             }
@@ -1930,7 +2417,7 @@ impl Context {
         for child in &node.children {
             match child {
                 Node::Text(text) => {
-                    let normalized = collapse_ws(text);
+                    let normalized = normalize_text(text);
                     if !normalized.trim().is_empty() {
                         marker_runs.push(marker_style.run(normalized, None, None));
                     }
@@ -1953,7 +2440,11 @@ impl Context {
                             for block_child in &child_el.children {
                                 match block_child {
                                     Node::Element(block)
-                                        if is_fo_element(block) && block.name == "block" =>
+                                        if is_fo_element(block)
+                                            && matches!(
+                                                block.name.as_str(),
+                                                "block" | "block-container"
+                                            ) =>
                                     {
                                         let mut nested = Vec::new();
                                         let (text, _) = self.block_text_and_align(
@@ -1964,6 +2455,13 @@ impl Context {
                                         if !text.is_empty() {
                                             body_paragraphs.push(text);
                                         }
+                                    }
+                                    Node::Element(other)
+                                        if is_vendor_element(other)
+                                            && other.prefix == "fox"
+                                            && other.name == "destination" =>
+                                    {
+                                        self.register_destination(other);
                                     }
                                     Node::Element(other) => self.unsupported_element(other),
                                     Node::Text(_) => {}
@@ -2017,6 +2515,29 @@ impl Context {
         sink.push_run(marker_style.run(marker, None, shift));
     }
 
+    fn register_destination(&mut self, node: &Element) {
+        self.check_attributes(node, &["internal-destination"]);
+        match node
+            .attr("internal-destination")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            Some(destination) => {
+                if self.target_names.insert(destination.to_string()) {
+                    self.targets.push(TargetSpec {
+                        name: destination.to_string(),
+                        selector: selector_for(destination),
+                        extra: Map::new(),
+                    });
+                }
+            }
+            None => self.diagnose(
+                "ARO-FO-002",
+                "XSL-FO element <fox:destination> is missing internal-destination".to_string(),
+            ),
+        }
+    }
+
     fn register_citation_target(&mut self, reference: &str, last: bool) {
         let (name, kind) = if last {
             (format!("{reference}:last"), "page-number-citation-last")
@@ -2043,7 +2564,7 @@ impl Context {
     fn compile_list_block(&mut self, element: &Element) -> ListFlowable {
         let style = self.apply_properties(
             element,
-            &FoStyle::default(),
+            &self.base_style.clone(),
             &[
                 "provisional-distance-between-starts",
                 "provisional-label-separation",
@@ -2054,11 +2575,16 @@ impl Context {
         let mut items: Vec<ListItem> = Vec::new();
         let mut all_numeric = true;
         let mut saw_label = false;
+        let mut label_font_size: Option<f64> = None;
         for child in &element.children {
             let Node::Element(item) = child else {
                 continue;
             };
             if !is_fo_element(item) {
+                if is_vendor_element(item) && item.prefix == "fox" && item.name == "destination" {
+                    self.register_destination(item);
+                    continue;
+                }
                 self.unsupported_element(item);
                 continue;
             }
@@ -2081,6 +2607,16 @@ impl Context {
                     "list-item-label" => {
                         let label_style = self.apply_properties(part, &item_style, &[]);
                         self.register_style(part, &label_style);
+                        if label_font_size.is_none()
+                            && !part.children.iter().all(|child| match child {
+                                Node::Text(text) => text.trim().is_empty(),
+                                Node::Element(element) => {
+                                    collect_all_text(element).trim().is_empty()
+                                }
+                            })
+                        {
+                            label_font_size = Some(label_style.to_text_style().font_size);
+                        }
                         let mut parts: Vec<String> = Vec::new();
                         for label_child in &part.children {
                             match label_child {
@@ -2099,7 +2635,7 @@ impl Context {
                                 }
                                 Node::Element(other) => self.unsupported_element(other),
                                 Node::Text(text) => {
-                                    let normalized = collapse_ws(text);
+                                    let normalized = normalize_text(text);
                                     let trimmed = normalized.trim();
                                     if !trimmed.is_empty() {
                                         parts.push(trimmed.to_string());
@@ -2126,7 +2662,7 @@ impl Context {
                 }
             }
             let marker = if label_text.is_empty() {
-                ListMarker::Default
+                ListMarker::Text(String::new())
             } else {
                 ListMarker::Text(label_text)
             };
@@ -2140,6 +2676,12 @@ impl Context {
         let mut list = ListFlowable::new(items)
             .with_kind(kind)
             .with_style(style.to_text_style());
+        let list_font_size = list.style.font_size;
+        if let Some(size) = label_font_size {
+            if list_font_size > 0.0 {
+                list = list.with_marker_scale(size / list_font_size);
+            }
+        }
         if let Some(width) = marker_width {
             if width > 0.0 {
                 list = list.with_marker_width(width);
@@ -2155,8 +2697,32 @@ impl Context {
     }
 
     fn compile_table(&mut self, element: &Element) -> TableFlowable {
-        let style = self.apply_properties(element, &FoStyle::default(), &[]);
+        let style = self.apply_properties(
+            element,
+            &self.base_style.clone(),
+            &["width", "table-layout", "table-omit-footer-at-break"],
+        );
+        if let Some(raw) = element.attr("width") {
+            let trimmed = raw.trim();
+            if !trimmed.ends_with('%') && length(trimmed).is_none() {
+                self.bad_value(element, "width", raw);
+            }
+        }
+        if let Some(raw) = element.attr("table-layout") {
+            if !matches!(raw.trim(), "fixed" | "auto") {
+                self.bad_value(element, "table-layout", raw);
+            }
+        }
+        if let Some(raw) = element.attr("table-omit-footer-at-break") {
+            if !matches!(raw.trim(), "true" | "false" | "always" | "never" | "auto") {
+                self.bad_value(element, "table-omit-footer-at-break", raw);
+            }
+        }
+        let table_base = self.base_style.merged_with(&style);
+        let previous_base = std::mem::replace(&mut self.base_style, table_base);
+        let previous_table_markers = self.table_markers.replace(collect_table_markers(element));
         let mut column_widths: Vec<Option<f64>> = Vec::new();
+        let mut column_weights: Vec<Option<f64>> = Vec::new();
         let mut header_rows: Vec<TableRow> = Vec::new();
         let mut body_rows: Vec<TableRow> = Vec::new();
         let mut footnotes: Vec<TableFootnote> = Vec::new();
@@ -2176,13 +2742,20 @@ impl Context {
                         &FoStyle::default(),
                         &["column-width", "number-columns-repeated"],
                     );
-                    let width = self.length_attribute(child_el, "column-width");
+                    let raw_width = child_el.attr("column-width").map(str::trim);
+                    let weight = raw_width.and_then(proportional_column_weight);
+                    let width = if weight.is_some() {
+                        None
+                    } else {
+                        self.optional_column_width(child_el)
+                    };
                     let repeat = self
                         .usize_attribute(child_el, "number-columns-repeated")
                         .unwrap_or(1)
                         .max(1);
                     for _ in 0..repeat {
                         column_widths.push(width);
+                        column_weights.push(weight);
                     }
                 }
                 "table-header" => {
@@ -2211,7 +2784,12 @@ impl Context {
                 .map(|row| row.cells.iter().map(|cell| cell.colspan).sum::<usize>())
                 .max()
                 .unwrap_or(0);
-            if let Some(widths) = column_widths.iter().copied().collect::<Option<Vec<f64>>>() {
+            if let Some(weights) = column_weights.iter().copied().collect::<Option<Vec<f64>>>() {
+                if weights.len() == max_columns && max_columns > 0 {
+                    table = table.with_column_weights(weights);
+                }
+            } else if let Some(widths) = column_widths.iter().copied().collect::<Option<Vec<f64>>>()
+            {
                 if widths.len() == max_columns && max_columns > 0 {
                     table = table.with_column_widths(widths);
                 }
@@ -2231,8 +2809,12 @@ impl Context {
             table = table.with_id(id.to_string());
         }
         let text_style = style.to_text_style();
+        self.base_style = previous_base;
+        self.table_markers = previous_table_markers;
         self.register_style(element, &style);
-        TableFlowable::new(table).with_style(text_style)
+        TableFlowable::new(table)
+            .with_style(text_style)
+            .with_cell_padding(0.0)
     }
 
     fn compile_table_rows(
@@ -2241,7 +2823,7 @@ impl Context {
         rows: &mut Vec<TableRow>,
         footnotes: &mut Vec<TableFootnote>,
     ) {
-        self.check_attributes(container, &["id"]);
+        self.check_attributes(container, &["id", "role"]);
         for child in &container.children {
             let Node::Element(row) = child else {
                 continue;
@@ -2259,8 +2841,14 @@ impl Context {
     }
 
     fn compile_table_row(&mut self, row: &Element, footnotes: &mut Vec<TableFootnote>) -> TableRow {
-        let _ = self.apply_properties(row, &FoStyle::default(), &["height"]);
-        let min_height = self.length_attribute(row, "height").unwrap_or(0.0);
+        let row_style =
+            self.apply_properties(row, &self.base_style.clone(), &["height", "min-height"]);
+        let row_base = self.base_style.merged_with(&row_style);
+        let previous_base = std::mem::replace(&mut self.base_style, row_base);
+        let min_height = self
+            .length_attribute(row, "height")
+            .or_else(|| self.length_attribute(row, "min-height"))
+            .unwrap_or(0.0);
         let mut cells = Vec::new();
         for child in &row.children {
             let Node::Element(cell) = child else {
@@ -2276,6 +2864,7 @@ impl Context {
                 self.unsupported_element(cell);
             }
         }
+        self.base_style = previous_base;
         let mut table_row = TableRow::new(cells);
         if min_height > 0.0 {
             table_row = table_row.with_min_height(min_height);
@@ -2290,13 +2879,15 @@ impl Context {
     ) -> TableCell {
         let cell_style = self.apply_properties(
             cell_element,
-            &FoStyle::default(),
+            &self.base_style.clone(),
             &[
                 "number-columns-spanned",
                 "number-rows-spanned",
                 "display-align",
             ],
         );
+        let cell_base = self.base_style.merged_with(&cell_style);
+        let previous_base = std::mem::replace(&mut self.base_style, cell_base);
         let colspan = self
             .usize_attribute(cell_element, "number-columns-spanned")
             .unwrap_or(1)
@@ -2320,8 +2911,15 @@ impl Context {
         };
         let mut paragraphs: Vec<String> = Vec::new();
         let mut block_footnotes: Vec<Footnote> = Vec::new();
-        let has_block = cell_element.children.iter().any(|child| {
-            matches!(child, Node::Element(element) if is_fo_element(element) && element.name == "block")
+        let has_block = cell_element.children.iter().any(|child| match child {
+            Node::Element(element) => {
+                (is_fo_element(element)
+                    && matches!(element.name.as_str(), "block" | "table" | "block-container"))
+                    || (is_vendor_element(element)
+                        && element.prefix == "fox"
+                        && element.name == "destination")
+            }
+            _ => false,
         });
         if has_block {
             for child in &cell_element.children {
@@ -2332,6 +2930,32 @@ impl Context {
                             RenderMode::Body,
                             &mut block_footnotes,
                         );
+                        if !text.is_empty() {
+                            paragraphs.push(text);
+                        }
+                    }
+                    Node::Element(element)
+                        if is_vendor_element(element)
+                            && element.prefix == "fox"
+                            && element.name == "destination" =>
+                    {
+                        self.register_destination(element);
+                    }
+                    Node::Element(element)
+                        if is_fo_element(element) && element.name == "marker" =>
+                    {
+                        let mut sink = InlineSink::default();
+                        self.compile_inline_element(
+                            element,
+                            &cell_style,
+                            None,
+                            RenderMode::Body,
+                            &mut sink,
+                            &mut block_footnotes,
+                        );
+                    }
+                    Node::Element(element) if is_fo_element(element) && element.name == "table" => {
+                        let text = collapse_and_trim(&collect_all_text(element));
                         if !text.is_empty() {
                             paragraphs.push(text);
                         }
@@ -2358,6 +2982,7 @@ impl Context {
                 paragraphs.push(trimmed);
             }
         }
+        self.base_style = previous_base;
         let mut cell = TableCell::new(paragraphs)
             .with_colspan(colspan)
             .with_rowspan(rowspan);
@@ -2381,6 +3006,77 @@ impl Context {
         cell
     }
 
+    /// Extracts inline MathML or SVG content of a foreign object as text
+    /// runs: MathML via the shared MathML run extractor (`fox:actual-text`
+    /// carries the serialized MathML), SVG from its `<text>` elements.
+    fn extract_foreign_object_text(
+        &mut self,
+        node: &Element,
+        style: &FoStyle,
+        href: Option<&str>,
+        sink: &mut InlineSink,
+    ) -> bool {
+        let has_math = node
+            .children
+            .iter()
+            .any(|child| matches!(child, Node::Element(element) if element.name == "math"));
+        if has_math {
+            let extracted = node
+                .attr("fox:actual-text")
+                .map(|xml| crate::math_ml::extract_from_xml(xml, "math"))
+                .unwrap_or_default();
+            if !extracted.is_empty() {
+                for math_run in extracted {
+                    if math_run.text.is_empty() {
+                        continue;
+                    }
+                    let mut run = style.run(math_run.text, href.map(str::to_string), None);
+                    run.font_size_scale = math_run.font_size_scale;
+                    run.baseline_shift = match math_run.baseline_shift {
+                        crate::math_ml::BaselineShift::Normal => None,
+                        crate::math_ml::BaselineShift::Sub => Some(BaselineShift::Sub),
+                        crate::math_ml::BaselineShift::Sup => Some(BaselineShift::Sup),
+                    };
+                    sink.push_run(run);
+                }
+                return true;
+            }
+            let mut text = String::new();
+            collect_text_nodes(node, &mut text);
+            let normalized = collapse_ws(&text);
+            let trimmed = normalized.trim();
+            if !trimmed.is_empty() {
+                sink.push_run(style.run(trimmed.to_string(), href.map(str::to_string), None));
+            }
+            return true;
+        }
+        let has_svg = node
+            .children
+            .iter()
+            .any(|child| matches!(child, Node::Element(element) if element.name == "svg"));
+        if has_svg {
+            // Cover/lettering SVGs (doctype, docidentifier, edition) carry
+            // display text; figure SVGs stay image flowables so their box
+            // keeps its space in the flow.
+            let alt = node
+                .attr("alt-text")
+                .or_else(|| node.attr("fox:alt-text"))
+                .unwrap_or_default();
+            if alt.starts_with("Figure") {
+                return false;
+            }
+            let mut texts = Vec::new();
+            collect_svg_texts(node, &mut texts);
+            let joined = texts.join(" ");
+            if joined.trim().is_empty() {
+                return false;
+            }
+            sink.push_run(style.run(joined, href.map(str::to_string), None));
+            return true;
+        }
+        false
+    }
+
     fn compile_image(&mut self, element: &Element, instream: bool) -> Option<ImageFlowable> {
         let structural = [
             "src",
@@ -2390,17 +3086,18 @@ impl Context {
             "content-height",
             "scaling",
             "alt-text",
+            "actual-text",
             "alt",
             "overflow",
         ];
-        let style = self.apply_properties(element, &FoStyle::default(), &structural);
+        let style = self.apply_properties(element, &self.base_style.clone(), &structural);
         self.register_style(element, &style);
         let mut width = self
-            .optional_length_attribute(element, "width")
-            .or_else(|| self.optional_length_attribute(element, "content-width"));
+            .optional_image_length(element, "width")
+            .or_else(|| self.optional_image_length(element, "content-width"));
         let mut height = self
-            .optional_length_attribute(element, "height")
-            .or_else(|| self.optional_length_attribute(element, "content-height"));
+            .optional_image_length(element, "height")
+            .or_else(|| self.optional_image_length(element, "content-height"));
         let src = if instream {
             self.instream_counter += 1;
             if width.is_none() || height.is_none() {
@@ -2445,7 +3142,11 @@ impl Context {
         if let Some(display) = width {
             image = image.with_display_width(display.max(0.0));
         }
-        if let Some(alt) = element.attr("alt-text").or_else(|| element.attr("alt")) {
+        if let Some(alt) = element
+            .attr("alt-text")
+            .or_else(|| element.attr("alt"))
+            .or_else(|| element.attr("fox:alt-text"))
+        {
             image = image.with_alt(alt.to_string());
         }
         image = image.with_style(style.to_text_style());
@@ -2457,7 +3158,12 @@ impl Context {
     // -----------------------------------------------------------------
 
     fn compile_bookmark(&mut self, node: &Element, level: u32) {
-        self.check_attributes(node, &["internal-destination", "id"]);
+        self.check_attributes(node, &["internal-destination", "id", "starting-state"]);
+        if let Some(raw) = node.attr("starting-state") {
+            if !matches!(raw.trim(), "show" | "hide") {
+                self.bad_value(node, "starting-state", raw);
+            }
+        }
         let destination = node
             .attr("internal-destination")
             .map(str::trim)
@@ -2554,6 +3260,13 @@ impl Context {
                     if prefix == "fo" {
                         local.to_string()
                     } else {
+                        if prefix == "fox" && matches!(local, "alt-text" | "title" | "actual-text")
+                        {
+                            continue;
+                        }
+                        if prefix == "xml" {
+                            continue;
+                        }
                         self.diagnose(
                             "ARO-FO-003",
                             format!("Unsupported XSL-FO vendor extension attribute {raw_key}"),
@@ -2584,11 +3297,42 @@ impl Context {
             return;
         }
         match key {
-            "font-family" => style.font_name = Some(raw.to_string()),
-            "font-size" => match length(raw) {
-                Some(value) => style.font_size = Some(value),
-                None => self.bad_value(element, key, raw),
-            },
+            "font-family" => {
+                let mut families = raw
+                    .split(',')
+                    .map(|family| {
+                        family
+                            .trim()
+                            .trim_matches('"')
+                            .trim_matches('\'')
+                            .to_string()
+                    })
+                    .filter(|family| !family.is_empty());
+                if let Some(first) = families.next() {
+                    style.font_name = Some(first);
+                    let rest: Vec<String> = families.collect();
+                    style.font_fallbacks = if rest.is_empty() { None } else { Some(rest) };
+                }
+            }
+            "font-size" => {
+                let trimmed = raw.trim();
+                if trimmed == "inherit" {
+                    // keep the inherited size
+                } else if let Some(percent) = trimmed.strip_suffix('%') {
+                    match (percent.trim().parse::<f64>(), style.font_size) {
+                        (Ok(percent), Some(base)) if percent > 0.0 => {
+                            style.font_size = Some(base * percent / 100.0);
+                        }
+                        (Ok(_), _) => {}
+                        _ => self.bad_value(element, key, raw),
+                    }
+                } else {
+                    match length(trimmed) {
+                        Some(value) => style.font_size = Some(value),
+                        None => self.bad_value(element, key, raw),
+                    }
+                }
+            }
             "font-weight" => match parse_font_weight(raw) {
                 Some(value) => style.font_weight = Some(value),
                 None => self.bad_value(element, key, raw),
@@ -2612,6 +3356,15 @@ impl Context {
                 }
                 _ => self.bad_value(element, key, raw),
             },
+            "text-align-last" => match raw.trim() {
+                "auto" | "start" | "end" | "center" | "justify" | "left" | "right" => {
+                    style.extra.insert(
+                        "text_align_last".to_string(),
+                        Value::String(raw.trim().to_string()),
+                    );
+                }
+                _ => self.bad_value(element, key, raw),
+            },
             "text-indent" => match length(raw) {
                 Some(value) => style.indent = Some(value),
                 None => self.bad_value(element, key, raw),
@@ -2628,14 +3381,34 @@ impl Context {
             _ if key.starts_with("space-before.") || key.starts_with("space-after.") => {
                 self.apply_space_component(element, style, key, raw);
             }
-            "start-indent" | "margin-left" => match length(raw) {
-                Some(value) => style.margin_left = Some(value),
-                None => self.bad_value(element, key, raw),
-            },
-            "end-indent" | "margin-right" => match length(raw) {
-                Some(value) => style.margin_right = Some(value),
-                None => self.bad_value(element, key, raw),
-            },
+            "start-indent" | "margin-left" => {
+                let trimmed = raw.trim();
+                if matches!(trimmed, "label-end()" | "body-start()") {
+                    style.extra.insert(
+                        "start_indent_function".to_string(),
+                        Value::String(trimmed.to_string()),
+                    );
+                } else {
+                    match length(trimmed) {
+                        Some(value) => style.margin_left = Some(value),
+                        None => self.bad_value(element, key, raw),
+                    }
+                }
+            }
+            "end-indent" | "margin-right" => {
+                let trimmed = raw.trim();
+                if matches!(trimmed, "label-end()" | "body-start()") {
+                    style.extra.insert(
+                        "end_indent_function".to_string(),
+                        Value::String(trimmed.to_string()),
+                    );
+                } else {
+                    match length(trimmed) {
+                        Some(value) => style.margin_right = Some(value),
+                        None => self.bad_value(element, key, raw),
+                    }
+                }
+            }
             "margin" => match length(raw) {
                 Some(value) => {
                     style.margin_top = Some(value);
@@ -2664,6 +3437,49 @@ impl Context {
             "keep-with-previous" => match parse_keyword_bool(raw) {
                 Some(value) => style.keep_with_previous = Some(value),
                 None => self.bad_value(element, key, raw),
+            },
+            _ if key.starts_with("keep-with-next.")
+                || key.starts_with("keep-with-previous.")
+                || key.starts_with("keep-together.") =>
+            {
+                match parse_keyword_bool(raw) {
+                    Some(value) => {
+                        if key.ends_with(".within-page") {
+                            if key.starts_with("keep-with-next.") {
+                                style.keep_with_next = Some(value);
+                            } else if key.starts_with("keep-with-previous.") {
+                                style.keep_with_previous = Some(value);
+                            } else {
+                                style.keep_together = Some(value);
+                            }
+                        }
+                        style
+                            .extra
+                            .insert(key.replace(['.', '-'], "_"), Value::Bool(value));
+                    }
+                    None => self.bad_value(element, key, raw),
+                }
+            }
+            "line-height-shift-adjustment" => match raw.trim() {
+                "consider-shifts" | "disregard-shifts" => {
+                    style.extra.insert(
+                        "line_height_shift_adjustment".to_string(),
+                        Value::String(raw.trim().to_string()),
+                    );
+                }
+                _ => self.bad_value(element, key, raw),
+            },
+            "font-selection-strategy" => match raw.trim() {
+                "auto" | "character-by-character" => {}
+                _ => self.bad_value(element, key, raw),
+            },
+            "reference-orientation" => match raw.trim().parse::<i32>() {
+                Ok(value) if (-360..=360).contains(&value) => {
+                    style
+                        .extra
+                        .insert("reference_orientation".to_string(), Value::from(value));
+                }
+                _ => self.bad_value(element, key, raw),
             },
             "break-before" => match parse_break_value(raw) {
                 Some(value) => {
@@ -2709,6 +3525,14 @@ impl Context {
                         Some(value) => style.text_combine_upright = Some(value),
                         None => self.bad_value(element, key, raw),
                     }
+                }
+            }
+            "id" | "role" => {
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() {
+                    style
+                        .extra
+                        .insert(key.to_string(), Value::String(trimmed.to_string()));
                 }
             }
             "text-autospace" => match raw.trim().to_ascii_lowercase().as_str() {
@@ -2782,6 +3606,14 @@ impl Context {
         if trimmed == "normal" {
             style.line_spacing = Some(1.2);
             return;
+        }
+        if let Some(percent) = trimmed.strip_suffix('%') {
+            if let Ok(value) = percent.trim().parse::<f64>() {
+                if value.is_finite() && value > 0.0 {
+                    style.line_spacing = Some(value / 100.0);
+                    return;
+                }
+            }
         }
         if let Ok(value) = trimmed.parse::<f64>() {
             if value.is_finite() && value > 0.0 {
@@ -2866,7 +3698,7 @@ impl Context {
 
     fn apply_alignment_baseline(&mut self, element: &Element, style: &mut FoStyle, raw: &str) {
         match raw.trim() {
-            "baseline" => {}
+            "baseline" | "auto" => {}
             "sub" => style.baseline_shift = Some(BaselineShift::Sub),
             "super" => style.baseline_shift = Some(BaselineShift::Sup),
             "before-edge" | "after-edge" | "text-before-edge" | "text-after-edge" | "central"
@@ -2934,6 +3766,12 @@ impl Context {
                 map.insert(name.clone(), value.clone());
             }
             generated_extra.insert("static_content".to_string(), Value::Object(map));
+        }
+        if !self.pdf_catalog.is_empty() {
+            generated_extra.insert(
+                "pdf_catalog".to_string(),
+                Value::Object(self.pdf_catalog.clone()),
+            );
         }
         let targets = if self.targets.is_empty() {
             None
@@ -3042,6 +3880,40 @@ fn collapse_ws(raw: &str) -> String {
     out
 }
 
+/// Normalizes FO content text: whitespace runs collapse, and a whitespace
+/// run containing a newline becomes a forced line break (`\n`) — FO
+/// sources use literal newlines for line breaks in addresses and similar
+/// blocks. Whitespace-only nodes keep collapsing to a single space.
+fn normalize_text(raw: &str) -> String {
+    if raw.chars().all(char::is_whitespace) {
+        return collapse_ws(raw);
+    }
+    let mut out = String::new();
+    let mut pending_space = false;
+    let mut pending_newline = false;
+    for ch in raw.chars() {
+        if ch == '\n' || ch == '\r' || ch == '\u{2028}' || ch == '\u{2029}' {
+            pending_newline = true;
+            pending_space = false;
+        } else if ch.is_whitespace() {
+            pending_space = true;
+        } else {
+            if pending_newline {
+                out.push('\n');
+            } else if pending_space && !out.ends_with('\n') {
+                out.push(' ');
+            }
+            pending_space = false;
+            pending_newline = false;
+            out.push(ch);
+        }
+    }
+    if pending_space && !pending_newline && !out.is_empty() && !out.ends_with('\n') {
+        out.push(' ');
+    }
+    out
+}
+
 fn collect_all_text(element: &Element) -> String {
     let mut out = String::new();
     for child in &element.children {
@@ -3054,6 +3926,9 @@ fn collect_all_text(element: &Element) -> String {
 }
 
 fn join_template(previous: Option<String>, next: &str) -> String {
+    if previous.as_deref() == Some(next) {
+        return next.to_string();
+    }
     match previous {
         Some(previous) if !previous.is_empty() => {
             if next.is_empty() {
@@ -3079,6 +3954,37 @@ fn join_sink_text(sink: &InlineSink) -> String {
         out.push_str(&run.text);
     }
     out
+}
+
+/// Concatenates every text node below `element` (document order).
+fn collect_text_nodes(element: &Element, out: &mut String) {
+    for child in &element.children {
+        match child {
+            Node::Text(text) => out.push_str(text),
+            Node::Element(child_element) => collect_text_nodes(child_element, out),
+        }
+    }
+}
+
+/// Collects the text of each SVG `<text>` element (descendant `<tspan>`s
+/// included) in document order.
+fn collect_svg_texts(element: &Element, out: &mut Vec<String>) {
+    for child in &element.children {
+        let Node::Element(child_element) = child else {
+            continue;
+        };
+        if child_element.name == "text" {
+            let mut text = String::new();
+            collect_text_nodes(child_element, &mut text);
+            let normalized = collapse_ws(&text);
+            let trimmed = normalized.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_string());
+            }
+        } else {
+            collect_svg_texts(child_element, out);
+        }
+    }
 }
 
 fn trim_segments(segments: &mut Vec<BlockSegment>) {
@@ -3360,6 +4266,50 @@ fn initial_property_map(style: &FoStyle) -> Map<String, Value> {
     map
 }
 
+/// Collects the non-empty marker values defined inside a table (the
+/// zero-height marker row carries `table_number` / `table_continued`).
+fn collect_table_markers(element: &Element) -> BTreeMap<String, String> {
+    fn walk(element: &Element, markers: &mut BTreeMap<String, String>) {
+        for child in &element.children {
+            let Node::Element(node) = child else {
+                continue;
+            };
+            if node.name == "marker" {
+                if let Some(class) = node
+                    .attr("marker-class-name")
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    let text = collapse_and_trim(&collect_all_text(node));
+                    if !text.is_empty() {
+                        markers.insert(class.to_string(), text);
+                    }
+                }
+            }
+            walk(node, markers);
+        }
+    }
+    let mut markers = BTreeMap::new();
+    walk(element, &mut markers);
+    markers
+}
+
+/// Parses `proportional-column-width(n)` (or a percentage) into a relative
+/// column width weight.
+fn proportional_column_weight(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    if let Some(inner) = trimmed.strip_prefix("proportional-column-width(") {
+        return inner
+            .strip_suffix(')')
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .filter(|value| value.is_finite() && *value > 0.0);
+    }
+    trimmed
+        .strip_suffix('%')
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value > 0.0)
+}
+
 fn length(raw: &str) -> Option<f64> {
     let text = raw.trim();
     let (number, factor) = if let Some(value) = text.strip_suffix("mm") {
@@ -3378,6 +4328,328 @@ fn length(raw: &str) -> Option<f64> {
         (text, 1.0)
     };
     number.parse::<f64>().ok().map(|value| value * factor)
+}
+
+/// Resolves generated-content placeholders in a compiled FO flowable list:
+/// `{{page-number-citation:<ref>}}` and
+/// `{{page-number-citation-last:<ref>}}` against `targets` (target name ->
+/// page number) and `{{retrieve-marker:<class>}}` against `markers`.
+pub fn resolve_placeholders(
+    flowables: &[Flowable],
+    targets: &BTreeMap<String, u32>,
+    markers: &BTreeMap<String, String>,
+    page_count: Option<u32>,
+) -> Vec<Flowable> {
+    flowables
+        .iter()
+        .map(|flowable| resolve_flowable_placeholders(flowable, targets, markers, page_count))
+        .collect()
+}
+
+fn resolve_flowable_placeholders(
+    flowable: &Flowable,
+    targets: &BTreeMap<String, u32>,
+    markers: &BTreeMap<String, String>,
+    page_count: Option<u32>,
+) -> Flowable {
+    let resolve = |text: &str| resolve_text_placeholders(text, targets, markers, page_count);
+    match flowable {
+        Flowable::Text(text) => {
+            let mut text = text.clone();
+            for run in &mut text.runs {
+                run.text = resolve(&run.text);
+            }
+            Flowable::Text(text)
+        }
+        Flowable::Heading(heading) => {
+            let mut heading = heading.clone();
+            heading.title = resolve(&heading.title);
+            if let Some(number) = &heading.number {
+                heading.number = Some(resolve(number));
+            }
+            Flowable::Heading(heading)
+        }
+        Flowable::PageSequence(sequence) => {
+            let mut sequence = sequence.clone();
+            sequence.header_template = sequence.header_template.map(|template| resolve(&template));
+            sequence.footer_template = sequence.footer_template.map(|template| resolve(&template));
+            sequence.title_template = sequence.title_template.map(|template| resolve(&template));
+            Flowable::PageSequence(sequence)
+        }
+        Flowable::Group(group) => {
+            let mut group = group.clone();
+            group.parts = resolve_placeholders(&group.parts, targets, markers, page_count);
+            Flowable::Group(group)
+        }
+        Flowable::Figure(figure) => {
+            let mut figure = figure.clone();
+            figure.parts = resolve_placeholders(&figure.parts, targets, markers, page_count);
+            Flowable::Figure(figure)
+        }
+        Flowable::List(list) => {
+            let mut list = list.clone();
+            for item in &mut list.items {
+                if let ListMarker::Text(text) = &mut item.marker {
+                    *text = resolve(text);
+                }
+                item.body = resolve_placeholders(&item.body, targets, markers, page_count);
+            }
+            Flowable::List(list)
+        }
+        Flowable::Table(table) => {
+            let mut table = table.clone();
+            table.caption_text = table.caption_text.map(|caption| resolve(&caption));
+            for row in table
+                .table
+                .header
+                .iter_mut()
+                .chain(table.table.body.iter_mut())
+            {
+                for cell in &mut row.cells {
+                    for paragraph in &mut cell.paragraphs {
+                        *paragraph = resolve(paragraph);
+                    }
+                }
+            }
+            for footnote in &mut table.table.footnotes {
+                footnote.marker = resolve(&footnote.marker);
+                for paragraph in &mut footnote.body {
+                    *paragraph = resolve(paragraph);
+                }
+            }
+            table.grid = crate::table::Grid::build(&table.table);
+            Flowable::Table(table)
+        }
+        Flowable::FootnoteMarker(marker) => {
+            let mut marker = marker.clone();
+            marker.footnote.marker = resolve(&marker.footnote.marker);
+            for paragraph in &mut marker.footnote.body {
+                *paragraph = resolve(paragraph);
+            }
+            Flowable::FootnoteMarker(marker)
+        }
+        other => other.clone(),
+    }
+}
+
+fn resolve_text_placeholders(
+    text: &str,
+    targets: &BTreeMap<String, u32>,
+    markers: &BTreeMap<String, String>,
+    page_count: Option<u32>,
+) -> String {
+    if !text.contains("{{") {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            break;
+        };
+        let token = &after[..end];
+        let replacement = if let Some(reference) = token.strip_prefix("page-number-citation:") {
+            targets.get(reference.trim()).map(u32::to_string)
+        } else if let Some(reference) = token.strip_prefix("page-number-citation-last:") {
+            targets
+                .get(reference.trim())
+                .map(u32::to_string)
+                .or_else(|| page_count.map(|count| count.to_string()))
+        } else {
+            token
+                .strip_prefix("retrieve-marker:")
+                .map(|class| markers.get(class.trim()).cloned().unwrap_or_default())
+        };
+        match replacement {
+            Some(value) => {
+                out.push_str(&rest[..start]);
+                out.push_str(&value);
+                rest = &after[end + 2..];
+            }
+            None => {
+                out.push_str(&rest[..start + 2]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Marker defaults recorded by the front end (`Generated.extra["markers"]`).
+pub fn compiled_markers(compiled: &FoCompile) -> BTreeMap<String, String> {
+    let mut markers = BTreeMap::new();
+    let Some(generated) = &compiled.layout_spec.generated else {
+        return markers;
+    };
+    let Some(Value::Object(map)) = generated.extra.get("markers") else {
+        return markers;
+    };
+    for (class, value) in map {
+        markers.insert(
+            class.clone(),
+            value.as_str().unwrap_or_default().to_string(),
+        );
+    }
+    markers
+}
+
+fn refresh_flowable_measurers(flowables: &mut [Flowable]) {
+    for flowable in flowables {
+        match flowable {
+            Flowable::Text(text) => text.refresh_measurer(),
+            Flowable::Heading(heading) => heading.refresh_measurer(),
+            Flowable::Group(group) => refresh_flowable_measurers(&mut group.parts),
+            Flowable::Figure(figure) => refresh_flowable_measurers(&mut figure.parts),
+            Flowable::List(list) => {
+                for item in &mut list.items {
+                    refresh_flowable_measurers(&mut item.body);
+                }
+            }
+            Flowable::PositionedBlock(block) => {
+                refresh_flowable_measurers(&mut block.children);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_flowable_fonts(flowables: &[Flowable], names: &mut Vec<String>) {
+    fn push(names: &mut Vec<String>, style: &TextStyle) {
+        for name in std::iter::once(&style.font_name).chain(style.font_fallbacks.iter()) {
+            if !name.is_empty() && !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+    }
+    for flowable in flowables {
+        match flowable {
+            Flowable::Text(text) => push(names, &text.style),
+            Flowable::Heading(heading) => push(names, heading.style()),
+            Flowable::Group(group) => {
+                push(names, &group.style);
+                collect_flowable_fonts(&group.parts, names);
+            }
+            Flowable::Figure(figure) => {
+                push(names, &figure.style);
+                collect_flowable_fonts(&figure.parts, names);
+            }
+            Flowable::List(list) => {
+                push(names, &list.style);
+                for item in &list.items {
+                    collect_flowable_fonts(&item.body, names);
+                }
+            }
+            Flowable::Table(table) => push(names, &table.style),
+            Flowable::PositionedBlock(block) => {
+                push(names, &block.style);
+                collect_flowable_fonts(&block.children, names);
+            }
+            Flowable::TocLine(line) => push(names, &line.style),
+            Flowable::Note(note) => push(names, &note.style),
+            _ => {}
+        }
+    }
+}
+
+fn compiled_font_names(compiled: &FoCompile) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    collect_flowable_fonts(&compiled.flowables, &mut names);
+    if let Some(styles) = &compiled.layout_spec.styles {
+        for style in styles.values() {
+            if let Some(font) = &style.font {
+                if !font.is_empty() && !names.contains(font) {
+                    names.push(font.clone());
+                }
+            }
+            if let Some(fallbacks) = &style.font_fallbacks {
+                for fallback in fallbacks {
+                    if !fallback.is_empty() && !names.contains(fallback) {
+                        names.push(fallback.clone());
+                    }
+                }
+            }
+        }
+    }
+    names
+}
+
+/// Resolves the compiled document's font families to TrueType paths through
+/// the system font scanner (for renderer embedding).
+pub fn compiled_font_paths(compiled: &FoCompile) -> BTreeMap<String, String> {
+    let mut paths = BTreeMap::new();
+    let mut scanner: Option<crate::font_scanner::FontScanner> = None;
+    for name in compiled_font_names(compiled) {
+        if crate::font::Resolver::standard_14(&name) {
+            continue;
+        }
+        let scan =
+            scanner.get_or_insert_with(crate::font_scanner::FontScanner::with_default_directories);
+        if let Some(path) = scan.resolve(&name) {
+            paths.insert(name, path);
+        }
+    }
+    paths
+}
+
+/// Resolves referenced font families through the system font scanner and
+/// registers the found TrueType files in the metrics registry, mirroring
+/// the flavor pipeline's `register_fonts`.
+fn register_compiled_fonts(compiled: &FoCompile) {
+    let registered = crate::fontmetrics::Registry::ttf_paths();
+    let mut scanner: Option<crate::font_scanner::FontScanner> = None;
+    for name in compiled_font_names(compiled) {
+        if crate::font::Resolver::standard_14(&name) || registered.contains_key(&name) {
+            continue;
+        }
+        let scan =
+            scanner.get_or_insert_with(crate::font_scanner::FontScanner::with_default_directories);
+        if let Some(path) = scan.resolve(&name) {
+            crate::fontmetrics::Registry::register_ttf(&name, &path);
+        }
+    }
+}
+
+/// Lays out compiled FO flowables on `page_master_name` (defaults to
+/// `compiled.default_page_master`) with multi-pass resolution of
+/// `fo:page-number-citation` and `fo:retrieve-marker` placeholders.
+pub fn layout_compiled(
+    compiled: &FoCompile,
+    page_master_name: Option<&str>,
+    document: DocumentInfo,
+) -> Result<ResolutionOutcome, ModelError> {
+    let name = page_master_name.unwrap_or(&compiled.default_page_master);
+    let master = compiled
+        .layout_spec
+        .page_masters
+        .get(name)
+        .ok_or_else(|| ModelError::Validation(format!("unknown page master `{name}`")))?;
+    register_compiled_fonts(compiled);
+    let markers = compiled_markers(compiled);
+    let mut base_flowables = compiled.flowables.clone();
+    refresh_flowable_measurers(&mut base_flowables);
+    resolve_layout(
+        DEFAULT_MAX_PASSES,
+        ResolutionState::default(),
+        |state, _pass| {
+            let flowables =
+                resolve_placeholders(&base_flowables, &state.targets, &markers, state.page_count);
+            let mut context = FlowContext::new();
+            let psm = layout_flowables_with_context_and_options(
+                master,
+                name,
+                &flowables,
+                document.clone(),
+                Some(&compiled.layout_spec),
+                &mut context,
+                LayoutOptions {
+                    retry_split_tail: true,
+                },
+            );
+            Ok((psm, context))
+        },
+    )
 }
 
 /// Result of projecting a [`LayoutSpec`] back to XSL-FO 1.1 XML.

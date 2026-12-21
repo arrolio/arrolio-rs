@@ -139,6 +139,7 @@ struct SequenceState {
     header_align: Option<Alignment>,
     footer_align: Alignment,
     title_template: Option<String>,
+    force_page_count: Option<String>,
 }
 
 impl Default for SequenceState {
@@ -150,6 +151,7 @@ impl Default for SequenceState {
             header_align: None,
             footer_align: Alignment::Center,
             title_template: None,
+            force_page_count: None,
         }
     }
 }
@@ -610,6 +612,26 @@ impl PagedState {
     /// current page already has content, then applies the new role and
     /// header/footer state to the fresh (or current) page.
     fn apply_sequence(&mut self, sequence: &PageSequenceStart) {
+        // Enforce the previous sequence's force-page-count: end-on-even /
+        // end-on-odd insert a blank page when the last content page has the
+        // wrong parity, so the next sequence starts after that blank page.
+        if let Some(force) = self.sequence.force_page_count.as_deref() {
+            let last_content_page = if self.current.fresh && self.current.items.is_empty() {
+                self.page_number.saturating_sub(1).max(1)
+            } else {
+                self.page_number
+            };
+            let want_even = matches!(force, "end-on-even" | "even");
+            let want_odd = matches!(force, "end-on-odd" | "odd");
+            let parity_ok = (!want_even || last_content_page % 2 == 0)
+                && (!want_odd || last_content_page % 2 == 1);
+            if (want_even || want_odd) && !parity_ok {
+                if !(self.current.fresh && self.current.items.is_empty()) {
+                    self.open_page();
+                }
+                self.open_page();
+            }
+        }
         self.sequence = SequenceState {
             role: sequence.role.clone(),
             header_template: sequence.header_template.clone(),
@@ -617,6 +639,7 @@ impl PagedState {
             header_align: sequence.header_align,
             footer_align: sequence.footer_align,
             title_template: sequence.title_template.clone(),
+            force_page_count: sequence.force_page_count.clone(),
         };
         if !(self.current.fresh && self.current.items.is_empty()) {
             self.open_page();
@@ -1541,10 +1564,12 @@ fn emit_positioned(
     page: &mut PageBuilder,
     block: &crate::flowables::PositionedBlock,
     x: f64,
-    y: f64,
+    _y: f64,
     context: EmitContext<'_>,
 ) -> f64 {
-    let page_top = y + y.abs();
+    // `top`/`left` are distances from the page's top-left corner; the
+    // flow cursor plays no role in positioning.
+    let page_top = context.page_height;
     let block_y = page_top - block.top - block.height_value;
     let block_x = x + block.left;
     let mut cursor = block_y + block.height_value;
@@ -1770,7 +1795,16 @@ fn font_segments(text: &str, measurer: &GlyphMeasurer, base_font: &str) -> Vec<F
     }
     let mut segments: Vec<FontSegment> = Vec::new();
     for (index, character) in chars.iter().enumerate() {
-        let font = measurer.resolve_font_for_char(*character);
+        // Zero-width formatting characters carry no glyph; keep them in
+        // the base font so they never trigger a fallback font segment.
+        let font = if matches!(
+            character,
+            '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}'
+        ) {
+            base_font.to_string()
+        } else {
+            measurer.resolve_font_for_char(*character)
+        };
         match segments.last_mut() {
             Some(segment) if segment.font == font => segment.end = index + 1,
             _ => segments.push(FontSegment {
