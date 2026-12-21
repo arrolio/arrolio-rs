@@ -866,6 +866,29 @@ impl Context {
         }
     }
 
+    /// `leader-length` accepts lengths and percentages (a percentage is
+    /// resolved against a nominal 300pt measure).
+    fn leader_length_attribute(&mut self, element: &Element) -> Option<f64> {
+        let raw = element.attr("leader-length")?;
+        let trimmed = raw.trim();
+        if let Some(percent) = trimmed.strip_suffix('%') {
+            if let Ok(value) = percent.trim().parse::<f64>() {
+                if value.is_finite() && value >= 0.0 {
+                    return Some(300.0 * value / 100.0);
+                }
+            }
+            self.bad_value(element, "leader-length", raw);
+            return None;
+        }
+        match length(trimmed) {
+            Some(value) => Some(value),
+            None => {
+                self.bad_value(element, "leader-length", raw);
+                None
+            }
+        }
+    }
+
     fn usize_attribute(&mut self, element: &Element, key: &str) -> Option<usize> {
         let raw = element.attr(key)?;
         match raw.trim().parse::<usize>() {
@@ -1761,13 +1784,20 @@ impl Context {
         for child in &element.children {
             match child {
                 Node::Element(node) => {
-                    if is_fo_element(node) && node.name == "block" {
+                    if is_fo_element(node)
+                        && matches!(node.name.as_str(), "block" | "block-container")
+                    {
                         let mut footnotes = Vec::new();
                         let (text, block_align) =
                             self.block_text_and_align(node, RenderMode::Template, &mut footnotes);
                         if align.is_none() {
                             align = block_align;
                         }
+                        if !text.is_empty() {
+                            parts.push(text);
+                        }
+                    } else if is_fo_element(node) && node.name == "table" {
+                        let text = collapse_and_trim(&collect_all_text(node));
                         if !text.is_empty() {
                             parts.push(text);
                         }
@@ -2062,7 +2092,13 @@ impl Context {
             "bottom",
             "width",
             "height",
+            "display-align",
         ];
+        if let Some(raw) = element.attr("display-align") {
+            if !matches!(raw.trim(), "auto" | "before" | "after" | "center") {
+                self.bad_value(element, "display-align", raw);
+            }
+        }
         let style = self.apply_properties(element, &self.base_style.clone(), &structural);
         self.register_style(element, &style);
         let mut children = Vec::new();
@@ -2112,7 +2148,22 @@ impl Context {
         mode: RenderMode,
         footnotes: &mut Vec<Footnote>,
     ) -> (String, Option<Alignment>) {
-        let style = self.apply_properties(block, &self.base_style.clone(), &[]);
+        let structural: &[&str] = if block.name == "block-container" {
+            &[
+                "position",
+                "absolute-position",
+                "top",
+                "left",
+                "right",
+                "bottom",
+                "width",
+                "height",
+                "display-align",
+            ]
+        } else {
+            &[]
+        };
+        let style = self.apply_properties(block, &self.base_style.clone(), structural);
         let align = style.align;
         let mut sink = InlineSink::default();
         for child in &block.children {
@@ -2143,7 +2194,7 @@ impl Context {
                         }
                         continue;
                     }
-                    if is_fo_element(node) && node.name == "table" {
+                    if is_fo_element(node) && matches!(node.name.as_str(), "table" | "list-block") {
                         let text = collapse_and_trim(&collect_all_text(node));
                         if !text.is_empty() {
                             sink.push_run(style.run(text, None, None));
@@ -2274,7 +2325,7 @@ impl Context {
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                     .unwrap_or("dots");
-                let leader_length = self.length_attribute(node, "leader-length");
+                let leader_length = self.leader_length_attribute(node);
                 match pattern {
                     "dots" => {
                         let font_size = child_style.to_text_style().font_size.max(1.0);
@@ -2914,7 +2965,10 @@ impl Context {
         let has_block = cell_element.children.iter().any(|child| match child {
             Node::Element(element) => {
                 (is_fo_element(element)
-                    && matches!(element.name.as_str(), "block" | "table" | "block-container"))
+                    && matches!(
+                        element.name.as_str(),
+                        "block" | "table" | "block-container" | "list-block"
+                    ))
                     || (is_vendor_element(element)
                         && element.prefix == "fox"
                         && element.name == "destination")
@@ -2924,12 +2978,23 @@ impl Context {
         if has_block {
             for child in &cell_element.children {
                 match child {
-                    Node::Element(element) if is_fo_element(element) && element.name == "block" => {
+                    Node::Element(element)
+                        if is_fo_element(element)
+                            && matches!(element.name.as_str(), "block" | "block-container") =>
+                    {
                         let (text, _) = self.block_text_and_align(
                             element,
                             RenderMode::Body,
                             &mut block_footnotes,
                         );
+                        if !text.is_empty() {
+                            paragraphs.push(text);
+                        }
+                    }
+                    Node::Element(element)
+                        if is_fo_element(element) && element.name == "list-block" =>
+                    {
+                        let text = collapse_and_trim(&collect_all_text(element));
                         if !text.is_empty() {
                             paragraphs.push(text);
                         }
@@ -3472,6 +3537,19 @@ impl Context {
             "font-selection-strategy" => match raw.trim() {
                 "auto" | "character-by-character" => {}
                 _ => self.bad_value(element, key, raw),
+            },
+            "span" => match raw.trim() {
+                "all" => {
+                    style
+                        .extra
+                        .insert("span".to_string(), Value::String("all".to_string()));
+                }
+                other => match other.parse::<u32>() {
+                    Ok(value) if value >= 1 => {
+                        style.extra.insert("span".to_string(), Value::from(value));
+                    }
+                    _ => self.bad_value(element, key, raw),
+                },
             },
             "reference-orientation" => match raw.trim().parse::<i32>() {
                 Ok(value) if (-360..=360).contains(&value) => {
