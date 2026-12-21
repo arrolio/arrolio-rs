@@ -40,6 +40,7 @@ use arrolio::facade;
 use arrolio::harness::pdf_diff::{PageResult, PdfDiff};
 use arrolio::harness::pixel_diff::{pdftoppm_available, PixelDiff};
 use arrolio::harness::text_extractor::pdftotext_available;
+use arrolio::pdf_round_trip;
 use arrolio::render_pdf::RenderOptions;
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -204,6 +205,44 @@ fn print_pixel_diff(ours: &Path, reference: &Path) {
         result.ours_pages,
         result.theirs_pages
     );
+}
+
+fn print_reference_round_trip(reference: &Path, output_dir: &Path) {
+    let bytes = fs::read(reference).expect("read OIML reference PDF");
+    let round_tripped = pdf_round_trip::round_trip(&bytes).expect("OIML reference PDF round-trips");
+    let path = output_dir.join("oiml-reference-roundtrip.pdf");
+    fs::write(&path, &round_tripped).expect("write round-tripped reference PDF");
+    let result = PdfDiff::new(
+        path.to_string_lossy().into_owned(),
+        reference.to_string_lossy().into_owned(),
+    )
+    .call();
+    println!(
+        "OIML reference round-trip: overall similarity {:.2}% ({} vs {} pages)",
+        result.overall_similarity * 100.0,
+        result.ours_pages,
+        result.theirs_pages
+    );
+    assert_eq!(
+        result.overall_similarity, 1.0,
+        "round-tripped reference PDF must preserve extracted text"
+    );
+    if std::env::var_os("ARROLIO_OIML_SKIP_PIXEL_DIFF").is_none() && pdftoppm_available() {
+        let pixel = PixelDiff::new(
+            path.to_string_lossy().into_owned(),
+            reference.to_string_lossy().into_owned(),
+        )
+        .with_dpi(72)
+        .call();
+        println!(
+            "OIML reference round-trip pixel diff (72 dpi): overall {:.2}%",
+            pixel.overall_similarity * 100.0
+        );
+        assert_eq!(
+            pixel.overall_similarity, 1.0,
+            "round-tripped reference PDF must preserve rendered pages"
+        );
+    }
 }
 
 fn value_preview(value: Option<&Value>) -> String {
@@ -396,6 +435,7 @@ fn oiml_r060_1_parity_gate() {
     let result = diff.call();
     print_pdf_diff(&result);
     print_pixel_diff(&pdf_path, &reference);
+    print_reference_round_trip(&reference, &output_dir);
     compare_layout_json(&layout_json, &oracle_layout_path());
 
     let threshold = min_similarity();
