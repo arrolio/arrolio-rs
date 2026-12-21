@@ -4,6 +4,15 @@
 
 - Include note/example block margins in flow height and emission by @[object]
 
+### Other
+
+- Release v0.1.10 by @[object]
+
+
+### Fixed
+
+- Include note/example block margins in flow height and emission by @[object]
+
 
 ### Other
 
