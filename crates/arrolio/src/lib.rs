@@ -53,6 +53,7 @@ pub mod layout_spec;
 pub mod layoutspec;
 pub mod math_ml;
 pub mod numerals;
+pub mod pdf_round_trip;
 pub mod pps;
 pub mod psm;
 pub mod publication;
