@@ -144,6 +144,9 @@ pub struct Table {
     pub header: Vec<TableRow>,
     pub body: Vec<TableRow>,
     pub column_widths: Option<Vec<f64>>,
+    /// Relative column widths (e.g. XSL-FO `proportional-column-width(n)`
+    /// weights) scaled to the available table width.
+    pub column_weights: Option<Vec<f64>>,
     pub style_id: String,
     pub id: Option<String>,
     pub caption: Option<String>,
@@ -156,6 +159,7 @@ impl Table {
             header,
             body,
             column_widths: None,
+            column_weights: None,
             style_id: "table".to_string(),
             id: None,
             caption: None,
@@ -165,6 +169,11 @@ impl Table {
 
     pub fn with_column_widths(mut self, column_widths: Vec<f64>) -> Self {
         self.column_widths = Some(column_widths);
+        self
+    }
+
+    pub fn with_column_weights(mut self, column_weights: Vec<f64>) -> Self {
+        self.column_weights = Some(column_weights);
         self
     }
 
@@ -437,6 +446,24 @@ impl<'a> AutoLayout<'a> {
         let column_count = self.column_count();
         if column_count == 0 {
             return Vec::new();
+        }
+        if let Some(weights) = &self.table.column_weights {
+            if weights.len() == column_count {
+                let total: f64 = weights.iter().filter(|w| w.is_finite() && **w > 0.0).sum();
+                if total > 0.0 {
+                    return weights
+                        .iter()
+                        .map(|weight| {
+                            let weight = if weight.is_finite() && *weight > 0.0 {
+                                *weight
+                            } else {
+                                0.0
+                            };
+                            (weight / total * self.available_width).max(MIN_COLUMN_WIDTH)
+                        })
+                        .collect();
+                }
+            }
         }
         let natural = self.natural_widths();
         self.distribute(&natural)
@@ -795,6 +822,7 @@ impl TableFlowable {
             header: header.to_vec(),
             body: body_rows,
             column_widths: self.table.column_widths.clone(),
+            column_weights: self.table.column_weights.clone(),
             style_id: self.table.style_id.clone(),
             id: self.table.id.clone(),
             caption: self.table.caption.clone(),

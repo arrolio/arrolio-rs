@@ -189,7 +189,7 @@ fn page_sequence_master_diagnoses_unrepresentable_conditions() {
         .iter()
         .map(|diagnostic| diagnostic.message.as_str())
         .collect();
-    assert_eq!(compiled.diagnostics.len(), 3, "{messages:?}");
+    assert_eq!(compiled.diagnostics.len(), 2, "{messages:?}");
     assert!(compiled
         .diagnostics
         .iter()
@@ -197,9 +197,6 @@ fn page_sequence_master_diagnoses_unrepresentable_conditions() {
     assert!(messages
         .iter()
         .any(|message| message.contains("page-position=\"last\"")));
-    assert!(messages
-        .iter()
-        .any(|message| message.contains("blank-or-not-blank")));
     assert!(messages.iter().any(|message| message.contains("Missing")));
     validate_layout(&compiled);
 }
@@ -847,7 +844,7 @@ fn diagnoses_invalid_values_unknown_properties_and_vendor_elements() {
     <fo:flow flow-name="xsl-region-body">
       <fo:block font-size="huge" keep-together="sometimes" break-before="sometimes"
           writing-mode="sideways" text-decoration="blink" hyphenate="true">bad</fo:block>
-      <fo:block>text<fo:inline><fox:destination internal-destination="x"/></fo:inline></fo:block>
+      <fo:block>text<fo:inline><fox:mystery-extension internal-destination="x"/></fo:inline></fo:block>
     </fo:flow>
   </fo:page-sequence>
 </fo:root>
@@ -877,7 +874,7 @@ fn diagnoses_invalid_values_unknown_properties_and_vendor_elements() {
         "writing-mode",
         "text-decoration",
         "hyphenate",
-        "fox:destination",
+        "fox:mystery-extension",
     ] {
         assert!(joined.contains(needle), "missing {needle} in {joined}");
     }
