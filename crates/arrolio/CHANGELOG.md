@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.9 by @[object]
+- Isodoc FO corpus, CSS coverage and determinism gates by @[object]
+
+
+### Other
+
 - Isodoc FO corpus, CSS coverage and determinism gates by @[object]
 
 
