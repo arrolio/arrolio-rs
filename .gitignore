@@ -40,6 +40,11 @@ Cargo.lock
 /.leptris-engine-wasm/
 .github/wasm-shim/*.o
 
+# cargo-fuzz
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/coverage/
+
 # Python/TypeScript packaging moved to their own repositories.
 __pycache__/
 *.egg-info/

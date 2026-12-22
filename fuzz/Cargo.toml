@@ -1,0 +1,71 @@
+[package]
+name = "arrolio-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+jsonschema = "0.66"
+leptris = { version = "1.10.0", features = ["vendored"] }
+serde_json = "1.0"
+
+[dependencies.arrolio]
+path = "../crates/arrolio"
+
+[[bin]]
+name = "css"
+path = "fuzz_targets/css.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cham"
+path = "fuzz_targets/cham.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fo"
+path = "fuzz_targets/fo.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "idml"
+path = "fuzz_targets/idml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "language"
+path = "fuzz_targets/language.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "metanorma"
+path = "fuzz_targets/metanorma.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "models"
+path = "fuzz_targets/models.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
+
+[workspace]

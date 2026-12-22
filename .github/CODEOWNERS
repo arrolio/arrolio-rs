@@ -1,0 +1,15 @@
+# CODEOWNERS - Define code owners for this repository
+
+* @ronaldtse
+
+/crates/ @ronaldtse
+/schemas/ @ronaldtse
+/docs/ @ronaldtse
+/.github/ @ronaldtse
+/Cargo.toml @ronaldtse
+/Cargo.lock @ronaldtse
+/README.md @ronaldtse
+/CONTRIBUTING.md @ronaldtse
+/SECURITY.md @ronaldtse
+/CHANGELOG.md @ronaldtse
+/LICENSE @ronaldtse

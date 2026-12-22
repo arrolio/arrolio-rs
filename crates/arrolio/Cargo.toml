@@ -25,6 +25,8 @@ ruby = ["dep:magnus"]
 # WebAssembly bindings: `arrolio::ffi::wasm` exposes the JSON-level
 # interface through wasm-bindgen and compiles libleptris into the crate.
 wasm = ["dep:wasm-bindgen", "dep:console_error_panic_hook", "leptris/wasm"]
+# Compile the XML engine from the bundled sources (no system libleptris).
+vendored = ["leptris/vendored"]
 
 [dependencies]
 serde = { workspace = true }
@@ -45,3 +47,6 @@ console_error_panic_hook = { workspace = true, optional = true }
 
 [dev-dependencies]
 jsonschema = { workspace = true }
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]

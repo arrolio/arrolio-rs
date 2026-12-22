@@ -1,0 +1,79 @@
+{
+  "schema": "arrolio.layoutspec",
+  "schema_version": "0.1.0",
+  "page_masters": {
+    "body": {
+      "size": "A4",
+      "margins": { "top": 72, "right": 72, "bottom": 72, "left": 72 },
+      "bleed": 0,
+      "regions": {
+        "body": { "name": "body", "side": "body", "extent": 451.28, "alignment": "justify" },
+        "footnote": { "name": "footnote", "side": "body", "extent": 100, "alignment": "left" }
+      },
+      "columns": { "count": 1, "gap": 12 },
+      "character_grid": { "char_pitch": 11, "line_pitch": 18, "chars_per_line": 40, "lines_per_page": 30 }
+    }
+  },
+  "styles": {
+    "body": { "font": "Times-Roman", "size": 11, "leading": 14, "align": "justify" }
+  },
+  "rules": [
+    { "selector": "paragraph:first", "style": { "font": "Times-Roman", "size": 11 } },
+    { "selector": "heading:nth(2), caption", "style": { "font": "Times-Bold", "size": 14 } }
+  ],
+  "streams": [
+    { "flow": "body", "target": ["body"] },
+    { "flow": "footnote", "target": ["footnote"] },
+    { "flow": "running:header", "target": "body" }
+  ],
+  "annotation_lanes": {
+    "pron": {
+      "lane": "over",
+      "size_ratio": 0.5,
+      "gap": 1,
+      "orientation": "upright",
+      "collision": "stack",
+      "allow_break": false
+    }
+  },
+  "generated": {
+    "counters": [{ "name": "page", "style": "decimal" }],
+    "string_set": [{ "name": "section-title", "selector": "heading" }],
+    "targets": [{ "name": "page-ref", "selector": "heading", "format": "decimal" }],
+    "bookmarks": [{ "selector": "heading", "level": 1 }]
+  },
+  "layers": [{ "id": "layer-main", "name": "Main", "default": true }],
+  "hierarchy": {
+    "levels": [
+      { "name": "part", "toc": true },
+      { "name": "chapter", "numbering": "roman", "toc": true }
+    ]
+  },
+  "publication": {
+    "title": "Example Bulletin",
+    "languages": ["en", "fr"],
+    "content_types": [
+      "article",
+      {
+        "kind": "column",
+        "page_template": "column",
+        "columns": 2,
+        "spans": ["title", "abstract"]
+      }
+    ],
+    "templates": {
+      "article": {
+        "layout": "article",
+        "columns": 2,
+        "column_rule": true,
+        "column_gap": "1.5em",
+        "drop_cap": true,
+        "spans": ["title", "abstract"]
+      },
+      "column": { "layout": "article", "columns": 2, "column_rule": true },
+      "cover": { "layout": "cover" },
+      "toc": { "layout": "toc", "leaders": true }
+    },
+    "toc": { "depth": 2, "leaders": true, "title": "Contents" }
+  }
+}
