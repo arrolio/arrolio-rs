@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.17 by @[object]
+- Add fuzzing, docs.rs metadata, epubcheck and performance gates by @[object]
+
+
+### Other
+
 - Add fuzzing, docs.rs metadata, epubcheck and performance gates by @[object]
 
 
