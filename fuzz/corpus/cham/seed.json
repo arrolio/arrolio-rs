@@ -1,0 +1,66 @@
+{
+  "lang": "zh-Hant",
+  "hierarchy": ["篇"],
+  "primary": {
+    "meta": {
+      "type": "primary",
+      "id": "classical",
+      "title": "三字經",
+      "lang": "zh-Hant",
+      "genre": "prose",
+      "contributors": [
+        { "ref": "WangYinglin", "role": "author", "title": "王應麟" },
+        { "ref": "C400", "role": "annotator", "title": "注釋者" }
+      ],
+      "date": { "dynasty": "宋" },
+      "hierarchy": [{ "level": "篇", "index": 1, "label": "三字經" }]
+    },
+    "textBlocks": [
+      { "sectionIndex": 0, "text": "人之初，性本善。" },
+      { "sectionIndex": 0, "text": "性相近，習相遠。" },
+      {
+        "sectionIndex": 0,
+        "text": "昔孟母，擇鄰處。",
+        "spans": [{ "role": "proper_name", "start": 1, "end": 3 }]
+      },
+      {
+        "sectionIndex": 0,
+        "text": "竇燕山，有義方。",
+        "spans": [
+          { "role": "proper_name", "start": 0, "end": 3 },
+          { "role": "emphasis", "start": 5, "end": 7 }
+        ]
+      }
+    ],
+    "markers": {
+      "1": { "id": 1, "blockIndex": 2, "offset": 1, "length": 2, "text": "孟母" },
+      "2": { "id": 2, "blockIndex": 3, "offset": 0, "length": 3, "text": "竇燕山" }
+    },
+    "sections": [
+      {
+        "id": "classical-notes",
+        "name": "注釋",
+        "meta": {
+          "contributor": "C400",
+          "role": "annotator",
+          "dynasty": "宋",
+          "nature": "annotation"
+        },
+        "entries": [
+          {
+            "target": { "type": "marker", "markerId": 1 },
+            "kind": "commentary",
+            "headword": "孟母",
+            "value": "孟軻之母，三遷其居以教子。"
+          },
+          {
+            "target": { "type": "marker", "markerId": 2 },
+            "kind": "commentary",
+            "headword": "竇燕山",
+            "value": "竇禹鈞，五代人，教五子皆成器。"
+          }
+        ]
+      }
+    ]
+  }
+}

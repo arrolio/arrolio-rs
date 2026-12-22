@@ -93,13 +93,16 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Check fuzz formatting
+        run: cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+
       - name: Run clippy
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Check documentation
-        run: cargo doc --no-deps
+        run: cargo doc --no-deps --all-features
         env:
-          RUSTDOCFLAGS: "-D warnings"
+          RUSTDOCFLAGS: "-D warnings --cfg docsrs"
 
   machete:
     name: Check Unused Dependencies
@@ -198,7 +201,7 @@ jobs:
         run: .github/scripts/bootstrap-leptris.sh
 
       - name: Build documentation
-        run: cargo doc --no-deps
+        run: cargo doc --no-deps --all-features
         env:
           RUSTDOCFLAGS: "-D warnings --cfg docsrs"
 
@@ -256,16 +259,19 @@ jobs:
       - name: Bootstrap libleptris
         run: .github/scripts/bootstrap-leptris.sh
 
-      - name: Install veraPDF
+      - name: Install veraPDF and epubcheck
         run: |
           if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
             eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           fi
-          brew install verapdf
+          brew install verapdf epubcheck
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
 
       - name: Run veraPDF gates
         run: cargo test --test verapdf_gate -- --nocapture
+
+      - name: Run EPUB Check gate
+        run: cargo test --test epubcheck -- --nocapture
 
   differential:
     name: Ruby-Rust Differential
