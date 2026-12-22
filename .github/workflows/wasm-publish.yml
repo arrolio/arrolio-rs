@@ -1,25 +1,26 @@
-name: WASM Publish
+name: WASM Build
 
 on:
   workflow_dispatch:
   release:
     types: [published]
 
-# id-token: write is required for npm trusted publishing (OIDC);
-# no NPM_TOKEN secret is needed.
+# Builds and smokes the WebAssembly bindings on release/dispatch.
+# npm publication is the single bare-name `arrolio` package built by the
+# arrolio/arrolio-ts publish workflow; there is no separate scoped wasm
+# package.
 permissions:
   contents: read
-  id-token: write
 
 env:
   LEPTRIS_REF: v1.9.470
 
 jobs:
-  publish:
-    name: Build and publish @arrolio/wasm to npm
+  wasm:
+    name: Build wasm for the arrolio npm package
     runs-on: ubuntu-latest
-    # Only the main crate's release tag publishes (release-plz may cut
-    # other tags); workflow_dispatch publishes manually.
+    # Only the main crate's release tag builds (release-plz may cut other
+    # tags); workflow_dispatch builds manually.
     if: startsWith(github.event.release.tag_name, 'arrolio-v') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
@@ -52,14 +53,10 @@ jobs:
         with:
           tool: wasm-pack
 
-      # Trusted publishing requires npm >= 11.5.1 (OIDC support).
-      # Node 24 bundles npm 11; Node 22 bundles npm 10, which cannot
-      # authenticate via OIDC.
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
 
       # wasm-pack requires a cdylib, but the crate stays rlib-only in the
       # tree so normal workspace builds (and the Java/Ruby extension twin
@@ -76,8 +73,8 @@ jobs:
           path.write_text(text.replace(old, new, 1))
           PY
 
-      # Generated npm payload lives OUTSIDE the crate dir so it can never
-      # leak into a `cargo publish` tarball; /wasm/ is gitignored.
+      # Generated payload lives OUTSIDE the crate dir so it can never leak
+      # into a `cargo publish` tarball; /wasm/ is gitignored.
       - name: Build the Emscripten syscall stubs
         run: clang --target=wasm32-unknown-unknown -O2 -c .github/wasm-shim/emscripten_stubs.c -o .github/wasm-shim/emscripten_stubs.o
 
@@ -89,15 +86,7 @@ jobs:
           # in by the vendored yeptris build) both define the C string/heap
           # symbols; allow the duplicate definitions.
           RUSTFLAGS: "-C link-arg=--allow-multiple-definition -C link-arg=${{ github.workspace }}/.github/wasm-shim/emscripten_stubs.o"
-        run: wasm-pack build crates/arrolio --target web --scope arrolio --out-dir ../../wasm --release --features wasm
+        run: wasm-pack build crates/arrolio --target web --out-dir ../../wasm --release --features wasm
 
       - name: Smoke the wasm package in Node
         run: node .github/scripts/wasm_smoke.mjs wasm
-
-      - name: Prepare npm package
-        run: node .github/scripts/prepare_wasm_package.mjs wasm arrolio tools/wasm-README.md
-
-      - name: Publish to npm
-        run: cd wasm && npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

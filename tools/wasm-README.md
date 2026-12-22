@@ -1,4 +1,4 @@
-# @arrolio/wasm
+# arrolio/wasm
 
 WebAssembly bindings for the Arrolio paged-media engine: PSM/PPS layout,
 diagnostics, content conversion, PDF/SVG/HTML/EPUB rendering through the
@@ -11,13 +11,13 @@ same Rust core as the arrolio CLI, C ABI, Python and Ruby runtimes.
 ## Install
 
 ```sh
-npm install @arrolio/wasm
+npm install arrolio
 ```
 
 ## Usage (browser / bundler)
 
 ```js
-import init, { layout_json, render_pdf } from "@arrolio/wasm";
+import init, { layout_json, render_pdf } from "arrolio/wasm";
 
 await init();
 const layout = layout_json(xml, flavorDir, JSON.stringify({ metadata: { lang: "en" } }));
@@ -30,10 +30,10 @@ Node does not serve the `.wasm` file by package path, so the default
 `init()` cannot fetch it. Use `initSync` with pre-read bytes:
 
 ```js
-import { initSync, layout_json, render_pdf } from "@arrolio/wasm";
+import { initSync, layout_json, render_pdf } from "arrolio/wasm";
 import { readFileSync } from "node:fs";
 
-initSync({ module: readFileSync("./node_modules/@arrolio/wasm/arrolio_bg.wasm") });
+initSync({ module: readFileSync("./node_modules/arrolio/wasm/arrolio_bg.wasm") });
 ```
 
 In WebAssembly there is no filesystem, so the flavor configuration is

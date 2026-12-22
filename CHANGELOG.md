@@ -44,10 +44,10 @@ All notable changes to `arrolio` will be documented in this file.
   (`arrolio` wheel package: ctypes wrapper over the vendored libarrolio
   cdylib, `Pipeline` handle, pytest suite, wheels + publish workflows).
 - TypeScript runtime lives in its own repository `arrolio/arrolio-ts`
-  (`arrolio-ts` over `@arrolio/wasm`: checksum-verified wasm bootstrap,
+  (`arrolio` TypeScript/WebAssembly runtime: checksum-verified wasm bootstrap,
   camelCase engine API, node:test suite, CI + publish workflows).
 - Workflows copied/adapted from parsanol: `ruby-ffi.yml`, `wasm.yml`,
-  `wasm-publish.yml` (`@arrolio/wasm`, npm OIDC, Node smoke),
+  `wasm-publish.yml` (wasm build + Node smoke),
   `release.yml` + `release-plz.toml` (crates.io + website dispatch),
   `release-binary.yml` (CLI, cdylib and header for Linux x64/arm64, macOS
   arm64/x64 and Windows x64).
