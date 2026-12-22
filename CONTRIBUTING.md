@@ -47,7 +47,7 @@ https://www.arrolio.org/docs/.
   `.github/scripts/build-libleptris-static.sh` (pinned `LEPTRIS_REF`), so
   no system libleptris is needed at install/run time. The wasm build
   compiles the pinned libleptris source in (`LEPTRIS_SRC_PATH`), uses
-  Emscripten SDK 3.1.50 for the vendored yeptris build, and supplies
+  Emscripten SDK 7.0.5 for the vendored yeptris build, and supplies
   `.github/wasm-shim/unistd.h` for the leptris wasm shim.
 - **Other runtimes**: the Ruby gem lives in `arrolio/arrolio`
   (`.github/workflows/gem-build.yml` / `release.yml`, `oxidize-rb/cross-gem`

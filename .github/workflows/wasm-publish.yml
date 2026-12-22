@@ -36,10 +36,10 @@ jobs:
       - name: Install clang
         run: sudo apt-get update && sudo apt-get install -y clang
 
-      - name: Install Emscripten SDK 3.1.50 (yeptris vendored browser build)
+      - name: Install Emscripten SDK 7.0.5 (yeptris vendored browser build)
         uses: mymindstorm/setup-emsdk@v14
         with:
-          version: 3.1.50
+          version: 7.0.5
           actions-cache-folder: emsdk-cache
 
       - name: Build the Emscripten libc archive
