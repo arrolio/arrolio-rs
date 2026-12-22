@@ -172,12 +172,12 @@ needs the Ruby checkout.
 
 - `arrolio::ffi` is the shared JSON-level binding layer. The `ruby` cargo
   feature adds magnus bindings consumed by `arrolio/arrolio`; the `wasm`
-  feature adds wasm-bindgen exports published as `@arrolio/wasm`.
+  feature adds wasm-bindgen exports bundled into the bare `arrolio` npm package.
 - `crates/arrolio-ffi` builds the `libarrolio` C ABI cdylib with
   `include/arrolio.h` (one-shot functions and an opaque `ArrolioPipeline`
   session handle); `arrolio/arrolio-python` wraps it through ctypes.
 - `release-binary.yml` attaches the CLI, cdylib and header per platform to
-  `arrolio-v*` releases; `wasm-publish.yml` publishes `@arrolio/wasm`;
+  `arrolio-v*` releases; `wasm-publish.yml` builds and smokes wasm for the `arrolio` npm package;
   `release-plz.toml` opens release PRs on `main`.
 - Native artifacts link libleptris statically via
   `.github/scripts/build-libleptris-static.sh`, so no system libleptris is

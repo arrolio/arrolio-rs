@@ -1,4 +1,4 @@
-// Reshapes a wasm-pack output directory into the @arrolio/wasm npm package.
+// Shapes a wasm-pack output directory for the bare arrolio npm package.
 //
 // Usage: node .github/scripts/prepare_wasm_package.mjs [wasm-dir] [crate] [readme]
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ const readme = process.argv[4] ?? "tools/wasm-README.md";
 
 const pkgPath = join(wasmDir, "package.json");
 const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-pkg.name = "@arrolio/wasm";
+pkg.name = "arrolio";
 pkg.description = "Arrolio paged-media engine — WebAssembly bindings";
 pkg.repository = { type: "git", url: "https://github.com/arrolio/arrolio-rs" };
 pkg.keywords = ["paged-media", "layout", "pdf", "typesetting", "wasm", "rust"];
@@ -52,4 +52,4 @@ if (existsSync(readme)) {
   copyFileSync(readme, join(wasmDir, "README.md"));
 }
 
-console.log(`prepared @arrolio/wasm in ${wasmDir}`);
+console.log(`prepared arrolio wasm assets in ${wasmDir}`);

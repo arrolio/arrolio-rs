@@ -1,9 +1,8 @@
 //! WebAssembly bindings for the Arrolio engine (wasm-bindgen).
 //!
 //! Exports the JSON-level interface under snake_case names
-//! (`layout_json`, `pps_json`, `render_pdf`, ...). The npm package
-//! `@arrolio/wasm` wraps these functions; the TypeScript package
-//! `arrolio-ts` sits on top of it.
+//! (`layout_json`, `pps_json`, `render_pdf`, ...). The bare `arrolio` npm
+//! package bundles these functions with its TypeScript wrapper.
 
 use wasm_bindgen::prelude::*;
 
