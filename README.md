@@ -10,7 +10,7 @@ SVG (via eikogram), HTML/EPUB, or IDML export.
 - Design set: https://github.com/arrolio/design (docs 00–14)
 - Specifications (RS 1000–1004): https://www.arrolio.org/docs/
 - Rust API reference (docs.rs): https://docs.rs/arrolio
-- Ruby reference implementation / oracle: https://github.com/arrolio/arrolio
+- Ruby reference implementation / oracle: https://github.com/arrolio/arrolio-ruby
 - Runtimes: Ruby gem (https://github.com/arrolio/arrolio), Python
   (https://github.com/arrolio/arrolio-python), TypeScript
   (https://github.com/arrolio/arrolio-ts)
