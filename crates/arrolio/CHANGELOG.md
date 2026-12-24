@@ -6,6 +6,16 @@
 
 ### Other
 
+- Release v0.1.18 by @[object]
+- Migrate to eikogram-pdf and refresh dependencies by @[object]
+
+
+### Added
+
+- Publish wasm inside the single bare arrolio npm package by @[object]
+
+### Other
+
 - Migrate to eikogram-pdf and refresh dependencies by @[object]
 
 
