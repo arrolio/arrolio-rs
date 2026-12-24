@@ -16,7 +16,7 @@ use arrolio::psm::{
 use arrolio::render_html::render_html;
 use arrolio::render_pdf::render_pdf;
 use arrolio::render_svg::render_svg;
-use claricle_pdf::model::{Document, Value};
+use eikogram_pdf::model::{Document, Value};
 
 fn rect() -> Rect {
     Rect {
@@ -88,7 +88,7 @@ fn resolve<'a>(document: &'a Document, value: &'a Value) -> &'a Value {
 
 fn parse_document(bytes: &[u8]) -> Document {
     assert!(bytes.starts_with(b"%PDF-"));
-    claricle_pdf::parse(bytes).expect("rendered PDF parses")
+    eikogram_pdf::parse(bytes).expect("rendered PDF parses")
 }
 
 fn catalog(document: &Document) -> &Value {

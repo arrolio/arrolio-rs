@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use claricle_pdf::model::{Document as PdfDocument, Value as PdfValue};
+use eikogram_pdf::model::{Document as PdfDocument, Value as PdfValue};
 
 use arrolio::annotation_lanes::{annotation_text_block_id, place_annotations, render_annotations};
 use arrolio::common::{Alignment, Direction, Length, Rect};
@@ -636,7 +636,7 @@ fn lowering_wraps_annotation_text_in_balanced_layers_and_note_spans() {
 
 fn parse_pdf(bytes: &[u8]) -> PdfDocument {
     assert!(bytes.starts_with(b"%PDF-"));
-    claricle_pdf::parse(bytes).expect("PDF parses")
+    eikogram_pdf::parse(bytes).expect("PDF parses")
 }
 
 fn resolve<'a>(document: &'a PdfDocument, value: &'a PdfValue) -> &'a PdfValue {

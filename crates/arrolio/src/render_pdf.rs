@@ -2,10 +2,10 @@
 //! `width` x `height` points) in canonical top-left points mapped into PDF
 //! user space (y flipped around the page height).
 //!
-//! Built on the `claricle-pdf` crate's COS model and serializer. The
+//! Built on the `eikogram-pdf` crate's COS model and serializer. The
 //! published 0.1.0 crate ships the document model, serializer and parser;
 //! the file envelope (classic xref table + trailer) is assembled here from
-//! the crate's [`claricle_pdf::serialize_indirect`] output because 0.1.0's
+//! the crate's [`eikogram_pdf::serialize_indirect`] output because 0.1.0's
 //! `to_bytes` counts the subsection without the free object 0 row.
 //!
 //! [`render_pdf`] emits a single-page PDF. [`render_document`] emits one
@@ -106,7 +106,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Stdio;
 
-use claricle_pdf::model::{Document, Value};
+use eikogram_pdf::model::{Document, Value};
 
 use crate::common::{PathOp, Point, Style};
 use crate::diagnostics::{
@@ -251,7 +251,7 @@ pub struct RenderOptions {
 /// # Errors
 ///
 /// Returns [`ModelError::Validation`] when the page size is not a finite
-/// positive number, and [`ModelError::Pdf`] when the claricle serializer
+/// positive number, and [`ModelError::Pdf`] when the eikogram serializer
 /// fails.
 pub fn render_pdf(page: &PagePresentation, width: f64, height: f64) -> Result<Vec<u8>> {
     Ok(render_pdf_with_report(page, width, height)?.bytes)
@@ -264,7 +264,7 @@ pub fn render_pdf(page: &PagePresentation, width: f64, height: f64) -> Result<Ve
 /// # Errors
 ///
 /// Returns [`ModelError::Validation`] when the page size is not a finite
-/// positive number, and [`ModelError::Pdf`] when the claricle serializer
+/// positive number, and [`ModelError::Pdf`] when the eikogram serializer
 /// fails.
 pub fn render_pdf_with_report(
     page: &PagePresentation,
@@ -279,7 +279,7 @@ pub fn render_pdf_with_report(
 /// # Errors
 ///
 /// Returns [`ModelError::Validation`] when the page size is not a finite
-/// positive number, and [`ModelError::Pdf`] when the claricle serializer
+/// positive number, and [`ModelError::Pdf`] when the eikogram serializer
 /// fails.
 pub fn render_pdf_with_options(
     page: &PagePresentation,
@@ -296,7 +296,7 @@ pub fn render_pdf_with_options(
 /// # Errors
 ///
 /// Returns [`ModelError::Validation`] when the page size is not a finite
-/// positive number, and [`ModelError::Pdf`] when the claricle serializer
+/// positive number, and [`ModelError::Pdf`] when the eikogram serializer
 /// fails.
 pub fn render_pdf_with_options_and_report(
     page: &PagePresentation,
@@ -2604,7 +2604,7 @@ fn assemble(document: &Document) -> Result<Vec<u8>> {
             continue;
         };
         offsets.insert(*oid, (out.len(), object.gen));
-        out.extend_from_slice(&claricle_pdf::serialize_indirect(object));
+        out.extend_from_slice(&eikogram_pdf::serialize_indirect(object));
     }
 
     let id = file_identifier(&out);
@@ -2641,7 +2641,7 @@ fn assemble(document: &Document) -> Result<Vec<u8>> {
         ));
     }
     trailer_entries.push((Value::name(b"Size"), Value::Integer(size)));
-    let trailer_bytes = claricle_pdf::serialize(&Value::Dictionary(trailer_entries))?;
+    let trailer_bytes = eikogram_pdf::serialize(&Value::Dictionary(trailer_entries))?;
     out.extend_from_slice(b"trailer\n");
     out.extend_from_slice(&trailer_bytes);
     out.extend_from_slice(format!("\nstartxref\n{xref_offset}\n%%EOF\n").as_bytes());

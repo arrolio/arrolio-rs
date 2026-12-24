@@ -2,7 +2,7 @@
 //!
 //! Reads classic cross-reference tables and PDF 1.5+ cross-reference
 //! streams (including compressed object streams) into
-//! [`claricle_pdf::Document`], and writes a valid classic-xref PDF with
+//! [`eikogram_pdf::Document`], and writes a valid classic-xref PDF with
 //! the same objects, streams, and trailer entries. Content streams are
 //! carried byte-for-byte with their `/Filter` dictionaries intact, so a
 //! parsed PDF round-trips without changing its page content.
@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 
-use claricle_pdf::{Document, Object, Parser, Tokenizer, Value};
+use eikogram_pdf::{Document, Object, Parser, Tokenizer, Value};
 use flate2::read::ZlibDecoder;
 
 use crate::error::{ModelError, Result};
@@ -175,6 +175,7 @@ pub fn parse_pdf(bytes: &[u8]) -> Result<Document> {
 
     Ok(Document {
         version,
+        linearization: None,
         xref: None,
         objects,
         trailer: Some(Value::Dictionary(trailer_entries)),
@@ -196,7 +197,7 @@ pub fn write_pdf(document: &Document) -> Vec<u8> {
         }
         let indirect = Object::indirect(object.value.clone(), *oid, object.gen);
         offsets.insert(*oid, out.len());
-        out.extend_from_slice(&claricle_pdf::serialize_indirect(&indirect));
+        out.extend_from_slice(&eikogram_pdf::serialize_indirect(&indirect));
         max_oid = max_oid.max(*oid);
     }
 
@@ -242,7 +243,7 @@ pub fn write_pdf(document: &Document) -> Vec<u8> {
     trailer_entries.push((Value::name(b"Size"), Value::Integer(max_oid + 1)));
     let trailer = Value::Dictionary(trailer_entries);
     out.extend_from_slice(b"trailer\n");
-    out.extend_from_slice(&claricle_pdf::serialize(&trailer).unwrap_or_default());
+    out.extend_from_slice(&eikogram_pdf::serialize(&trailer).unwrap_or_default());
     out.extend_from_slice(b"\nstartxref\n");
     out.extend_from_slice(format!("{xref_position}\n%%EOF\n").as_bytes());
     out
@@ -613,6 +614,7 @@ mod tests {
     fn classic_pdf_round_trips_objects_and_trailer() {
         let mut document = Document {
             version: Some("1.7".to_string()),
+            linearization: None,
             xref: None,
             objects: HashMap::new(),
             trailer: Some(Value::Dictionary(vec![(
@@ -656,7 +658,7 @@ mod tests {
             Some(&Value::Integer(0))
         );
         assert!(
-            claricle_pdf::parse(&bytes).is_ok(),
+            eikogram_pdf::parse(&bytes).is_ok(),
             "classic writer output parses"
         );
     }
@@ -741,7 +743,7 @@ mod tests {
                 .get(b"Type"),
             Some(&Value::name(b"Catalog"))
         );
-        assert!(claricle_pdf::parse(&written).is_ok(), "written xref parses");
+        assert!(eikogram_pdf::parse(&written).is_ok(), "written xref parses");
     }
 
     #[test]

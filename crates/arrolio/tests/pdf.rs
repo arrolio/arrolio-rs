@@ -9,7 +9,7 @@ use arrolio::pps::{
 };
 use arrolio::psm::{LayoutDocument, Orientation, TextDirection};
 use arrolio::render_pdf::render_pdf;
-use claricle_pdf::Value;
+use eikogram_pdf::Value;
 
 fn schemas_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas")
@@ -61,7 +61,7 @@ fn times_font() -> BTreeMap<String, FontResource> {
 }
 
 fn content_stream(bytes: &[u8]) -> String {
-    let document = claricle_pdf::parse(bytes).expect("rendered PDF parses");
+    let document = eikogram_pdf::parse(bytes).expect("rendered PDF parses");
     let object = document.objects.get(&4).expect("content stream object");
     match &object.value {
         Value::Stream { bytes, .. } => String::from_utf8_lossy(bytes).into_owned(),
@@ -82,7 +82,7 @@ fn assert_valid_pdf(bytes: &[u8]) {
         trimmed.contains("/Type /Page"),
         "page dictionary missing: {trimmed}"
     );
-    assert!(claricle_pdf::parse(bytes).is_ok());
+    assert!(eikogram_pdf::parse(bytes).is_ok());
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn blank_page_renders_with_empty_ops() {
     let bytes = render_pdf(&page, 612.0, 792.0).expect("renders blank page");
     assert_valid_pdf(&bytes);
     assert!(content_stream(&bytes).is_empty());
-    let document = claricle_pdf::parse(&bytes).unwrap();
+    let document = eikogram_pdf::parse(&bytes).unwrap();
     let page_object = &document.objects.get(&3).expect("page object").value;
     let Some(Value::Array(media_box)) = page_object.get(b"MediaBox") else {
         panic!("page has no MediaBox");

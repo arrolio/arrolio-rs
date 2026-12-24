@@ -27,7 +27,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 
-use claricle_pdf::model::{Document as PdfDocument, Value as PdfValue};
+use eikogram_pdf::model::{Document as PdfDocument, Value as PdfValue};
 use serde_json::{json, Value};
 
 use arrolio::canonical::canonical_json;
@@ -559,7 +559,7 @@ fn parse_pdf(bytes: &[u8]) -> PdfDocument {
         "PDF EOF marker missing"
     );
     assert!(bytes.len() > 1000, "PDF too short: {} bytes", bytes.len());
-    claricle_pdf::parse(bytes).expect("rendered PDF parses")
+    eikogram_pdf::parse(bytes).expect("rendered PDF parses")
 }
 
 fn resolve<'a>(document: &'a PdfDocument, value: &'a PdfValue) -> &'a PdfValue {

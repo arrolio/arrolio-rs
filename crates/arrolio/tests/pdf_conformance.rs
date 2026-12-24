@@ -7,7 +7,7 @@ use arrolio::render_pdf::{
     render_document, render_document_with_options, render_document_with_options_and_report,
     DocumentMetadata, PdfConformance, PdfPage, RenderOptions,
 };
-use claricle_pdf::model::{Document, Value};
+use eikogram_pdf::model::{Document, Value};
 
 fn times_fonts() -> BTreeMap<String, FontResource> {
     let mut fonts = BTreeMap::new();
@@ -176,7 +176,7 @@ fn stream_bytes(value: &Value) -> &[u8] {
 fn parse_document(bytes: &[u8]) -> Document {
     assert!(bytes.starts_with(b"%PDF-2.0"));
     assert!(String::from_utf8_lossy(bytes).trim_end().ends_with("%%EOF"));
-    claricle_pdf::parse(bytes).expect("rendered PDF parses")
+    eikogram_pdf::parse(bytes).expect("rendered PDF parses")
 }
 
 #[test]

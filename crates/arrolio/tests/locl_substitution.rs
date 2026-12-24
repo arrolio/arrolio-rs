@@ -128,12 +128,12 @@ fn document_info(lang: &str) -> DocumentInfo {
 }
 
 fn pdf_streams(bytes: &[u8]) -> Vec<String> {
-    let document = claricle_pdf::parse(bytes).expect("rendered PDF parses");
+    let document = eikogram_pdf::parse(bytes).expect("rendered PDF parses");
     let mut streams: Vec<Vec<u8>> = document
         .objects
         .values()
         .filter_map(|object| match &object.value {
-            claricle_pdf::model::Value::Stream { bytes, .. } => Some(bytes.clone()),
+            eikogram_pdf::model::Value::Stream { bytes, .. } => Some(bytes.clone()),
             _ => None,
         })
         .collect();

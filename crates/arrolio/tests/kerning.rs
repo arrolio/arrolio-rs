@@ -954,10 +954,10 @@ fn kerning_disabled_matches_baseline_psm_and_pdf_renders_cleanly() {
 }
 
 fn content_stream(bytes: &[u8]) -> String {
-    let document = claricle_pdf::parse(bytes).expect("rendered PDF parses");
+    let document = eikogram_pdf::parse(bytes).expect("rendered PDF parses");
     let mut out = String::new();
     for object in document.objects.values() {
-        if let claricle_pdf::Value::Stream { bytes, .. } = &object.value {
+        if let eikogram_pdf::Value::Stream { bytes, .. } = &object.value {
             let text = String::from_utf8_lossy(bytes);
             if text.contains("BT") && text.contains("Tm") {
                 out.push_str(&text);

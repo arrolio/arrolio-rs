@@ -46,7 +46,7 @@ pub enum ModelError {
         message: String,
     },
     #[error("pdf error: {0}")]
-    Pdf(#[from] claricle_pdf::Error),
+    Pdf(#[from] eikogram_pdf::Error),
     /// Malformed or unsupported ZIP archive (package container).
     #[error("zip error: {0}")]
     Zip(String),

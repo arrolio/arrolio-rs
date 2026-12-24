@@ -19,7 +19,7 @@ use arrolio::pps::{
 };
 use arrolio::psm::{Orientation, TextDirection};
 use arrolio::render_pdf::{render_pdf, render_pdf_with_options, RenderOptions};
-use claricle_pdf::model::{Document, Value};
+use eikogram_pdf::model::{Document, Value};
 
 use common::font::{build_font, write_font, FontSpec};
 
@@ -145,7 +145,7 @@ fn parse_document(bytes: &[u8]) -> Document {
         String::from_utf8_lossy(bytes).trim_end().ends_with("%%EOF"),
         "missing %%EOF"
     );
-    claricle_pdf::parse(bytes).expect("rendered PDF parses")
+    eikogram_pdf::parse(bytes).expect("rendered PDF parses")
 }
 
 /// Concatenates the content streams of every page in a parsed document.

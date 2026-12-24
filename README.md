@@ -4,7 +4,7 @@ Rust implementation of **Arrolio**, a model-centric paged-media engine.
 
 Arrolio turns a semantic document (Content) plus a typed layout language
 (LayoutSpec) into a **Paged Stream Model (PSM)**, lowers that to a **Page
-Presentation Stream (PPS)**, and renders it to PDF 2.0 (via claricle-pdf),
+Presentation Stream (PPS)**, and renders it to PDF 2.0 (via eikogram-pdf),
 SVG (via eikogram), HTML/EPUB, or IDML export.
 
 - Design set: https://github.com/arrolio/design (docs 00–14)

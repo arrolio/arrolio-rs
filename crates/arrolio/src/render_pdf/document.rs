@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use claricle_pdf::model::{Document, Object, Value};
+use eikogram_pdf::model::{Document, Object, Value};
 
 use crate::diagnostics::{Diagnostic, Severity};
 use crate::error::Result;
@@ -68,7 +68,7 @@ pub struct DocumentMetadata {
 ///
 /// Returns [`crate::error::ModelError::Validation`] when any page size is
 /// not a finite positive number, and [`crate::error::ModelError::Pdf`] when
-/// the claricle serializer fails.
+/// the eikogram serializer fails.
 pub fn render_document(
     pages: &[PdfPage<'_>],
     metadata: Option<&DocumentMetadata>,
@@ -84,7 +84,7 @@ pub fn render_document(
 ///
 /// Returns [`crate::error::ModelError::Validation`] when any page size is
 /// not a finite positive number, and [`crate::error::ModelError::Pdf`] when
-/// the claricle serializer fails.
+/// the eikogram serializer fails.
 pub fn render_document_with_report(
     pages: &[PdfPage<'_>],
     metadata: Option<&DocumentMetadata>,
@@ -108,7 +108,7 @@ pub fn render_document_with_report(
 ///
 /// Returns [`crate::error::ModelError::Validation`] when any page size is
 /// not a finite positive number, and [`crate::error::ModelError::Pdf`] when
-/// the claricle serializer fails.
+/// the eikogram serializer fails.
 pub fn render_document_with_options(
     pages: &[PdfPage<'_>],
     metadata: Option<&DocumentMetadata>,
@@ -125,7 +125,7 @@ pub fn render_document_with_options(
 ///
 /// Returns [`crate::error::ModelError::Validation`] when any page size is
 /// not a finite positive number, and [`crate::error::ModelError::Pdf`] when
-/// the claricle serializer fails.
+/// the eikogram serializer fails.
 pub fn render_document_with_options_and_report(
     pages: &[PdfPage<'_>],
     metadata: Option<&DocumentMetadata>,

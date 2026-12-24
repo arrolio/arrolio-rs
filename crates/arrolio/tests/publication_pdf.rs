@@ -20,7 +20,7 @@ use arrolio::publication_flow::{
 };
 use arrolio::publication_layout::PublicationLayout;
 use arrolio::ModelError;
-use claricle_pdf::model::{Document as PdfDocument, Value as PdfValue};
+use eikogram_pdf::model::{Document as PdfDocument, Value as PdfValue};
 use serde_json::json;
 
 fn fixture_text() -> String {
@@ -824,7 +824,7 @@ fn renders_issue_pdf_deterministically_with_metadata() {
     assert!(bytes.starts_with(b"%PDF"), "PDF starts with %PDF header");
     assert!(bytes.len() > 10_000, "multi-page issue PDF is substantial");
 
-    let pdf = claricle_pdf::parse(&bytes).expect("rendered PDF parses");
+    let pdf = eikogram_pdf::parse(&bytes).expect("rendered PDF parses");
     let page_count = pdf
         .objects
         .values()
