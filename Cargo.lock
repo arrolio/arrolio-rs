@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "arrolio"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "console_error_panic_hook",
  "eikogram-pdf",
@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "arrolio-ffi"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "arrolio",
  "serde_json",
@@ -451,9 +451,9 @@ checksum = "4dbbbfe3e305b8ad7723575b08a09571534003103e378cdd0f9af9ec4f2b5ca6"
 
 [[package]]
 name = "eikogram-pdf"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b80d5f4cb87f282cdb368f7026c4562a614f2a61a81c86d7cb670dc966c8eb8e"
+checksum = "c3e096039962718edc56a0fed2ff8727069090be9fa10b18b9a3d65f0f5f1e28"
 dependencies = [
  "aes",
  "eikogram",
