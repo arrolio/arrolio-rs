@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-jsonschema = "0.66"
+jsonschema = "0.67"
 serde_json = "1.0"
 
 [dependencies.arrolio]

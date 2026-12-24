@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use claricle_pdf::model::Value as PdfValue;
+use eikogram_pdf::model::Value as PdfValue;
 use serde_json::{json, Value};
 
 use arrolio::config_driven_pipeline::ConfigDrivenPipeline;
@@ -65,7 +65,7 @@ fn xml_with_preface() -> &'static str {
 }
 
 fn pdf_page_count(bytes: &[u8]) -> usize {
-    let document = claricle_pdf::parse(bytes).expect("rendered PDF parses");
+    let document = eikogram_pdf::parse(bytes).expect("rendered PDF parses");
     let expected = PdfValue::name(b"Page".to_vec());
     document
         .objects

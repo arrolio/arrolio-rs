@@ -553,8 +553,8 @@ fn pdf_embeds_fallback_font_per_run_without_missing_glyph_diagnostic() {
     let text = String::from_utf8_lossy(&report.bytes);
     assert!(text.contains("/BaseFont /FallbackLatin"), "{text}");
     assert!(text.contains("/BaseFont /FallbackHan"), "{text}");
-    let parsed = claricle_pdf::parse(&report.bytes).expect("rendered PDF parses");
-    let type0 = claricle_pdf::model::Value::name(b"Type0".to_vec());
+    let parsed = eikogram_pdf::parse(&report.bytes).expect("rendered PDF parses");
+    let type0 = eikogram_pdf::model::Value::name(b"Type0".to_vec());
     let embedded = parsed
         .objects
         .values()

@@ -888,10 +888,10 @@ fn classical_furniture_renders_filled_fishtails_and_stroked_frame_in_pdf_and_svg
 }
 
 fn content_stream(bytes: &[u8]) -> String {
-    let document = claricle_pdf::parse(bytes).expect("rendered PDF parses");
+    let document = eikogram_pdf::parse(bytes).expect("rendered PDF parses");
     let object = document.objects.get(&4).expect("content stream object");
     match &object.value {
-        claricle_pdf::Value::Stream { bytes, .. } => String::from_utf8_lossy(bytes).into_owned(),
+        eikogram_pdf::Value::Stream { bytes, .. } => String::from_utf8_lossy(bytes).into_owned(),
         other => panic!("content object is not a stream: {other:?}"),
     }
 }

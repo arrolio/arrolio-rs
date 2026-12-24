@@ -12,7 +12,7 @@ fn home_dir() -> PathBuf {
 }
 
 #[test]
-fn reference_pdf_round_trips_through_claricle_pdf() {
+fn reference_pdf_round_trips_through_eikogram_pdf() {
     if !pdftotext_available() {
         return;
     }
