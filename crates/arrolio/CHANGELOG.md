@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.19 by @[object]
+- Report reference-valid similarity and the local-run recipe by @[object]
+
+
+### Other
+
 - Report reference-valid similarity and the local-run recipe by @[object]
 
 
