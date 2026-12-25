@@ -23,6 +23,22 @@
 //!
 //! When the local fixture or reference PDF is absent (for example on CI) the
 //! test prints a skip message and returns early, so the suite stays green.
+//!
+//! Local run (the corpus is a metanorma/mn-samples-oiml build output, not a
+//! repo fixture — the OIML flavor needs the fontist fonts and the rendered
+//! `_site/` tree):
+//!
+//! ```sh
+//! GITHUB_ENV=/tmp/gh-env bash .github/scripts/bootstrap-leptris.sh
+//! set -a; . /tmp/gh-env; set +a   # LEPTRIS_LIB_PATH / DYLD_LIBRARY_PATH
+//! cargo test --test oiml_parity -- --nocapture
+//! ```
+//!
+//! Reference drift (ratified with issue #47): the committed mn2pdf v2.55
+//! `_site` reference PDF predates the current presentation XML — its
+//! page 28 bibliography lists only [1]–[5] plus a mangled [6] while the XML
+//! has 12 entries, so page 28 is compared against a stale slice and the
+//! `reference-valid` metric (pages 1–27) is reported separately.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -141,6 +157,12 @@ fn print_pdf_diff(result: &arrolio::harness::pdf_diff::PdfDiffResult) {
         "  pages: ours {}, reference {} (delta {:+})",
         result.ours_pages, result.theirs_pages, result.page_count_delta
     );
+    if let Some(valid) = reference_valid_similarity(result) {
+        println!(
+            "  reference-valid pages (the reference is stale on page 28): avg similarity {:.2}%",
+            valid * 100.0
+        );
+    }
     for page in &result.per_page {
         let pct = page.similarity * 100.0;
         let status = if page.similarity > 0.5 {
@@ -182,6 +204,22 @@ fn print_pdf_diff(result: &arrolio::harness::pdf_diff::PdfDiffResult) {
         "    page 28: the reference PDF bibliography lists only [1]-[5] plus a truncated [6], \
          while the source presentation XML has 12 bibliography entries; Rust follows the XML."
     );
+}
+
+/// The mn2pdf v2.55 reference PDF predates the presentation XML on its
+/// bibliography page: page 28 lists 6 entries where the XML has 12. Similarity
+/// over the pages whose reference text is authoritative (everything else).
+fn reference_valid_similarity(result: &arrolio::harness::pdf_diff::PdfDiffResult) -> Option<f64> {
+    const REFERENCE_DEFECTIVE_PAGE: usize = 28;
+    let valid: Vec<&PageResult> = result
+        .per_page
+        .iter()
+        .filter(|page| page.number != REFERENCE_DEFECTIVE_PAGE)
+        .collect();
+    if valid.is_empty() {
+        return None;
+    }
+    Some(valid.iter().map(|page| page.similarity).sum::<f64>() / valid.len() as f64)
 }
 
 fn print_pixel_diff(ours: &Path, reference: &Path) {
