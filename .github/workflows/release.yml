@@ -39,8 +39,25 @@ jobs:
       - name: Bootstrap libleptris
         run: .github/scripts/bootstrap-leptris.sh
 
-      - name: Run release-plz
-        uses: MarcoIeni/release-plz-action@v0.5
+      # The release-plz CLI runs as two retried steps instead of one action
+      # call: the GitHub API is the owner's personal token (the same
+      # 5,000/hr bucket as every local gh call), and a run that hits an
+      # exhausted bucket mid-release must wait and finish, not lose the
+      # publish (the 0.1.21 release failed exactly there).
+      - name: Install release-plz
+        uses: taiki-e/install-action@release-plz
+
+      - name: release-plz release-pr
+        run: .github/scripts/retry.sh release-plz release-pr
+        env:
+          GITHUB_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN || secrets.GITHUB_TOKEN }}
+
+      # release-plz release creates the tag and the GitHub release: it has
+      # to stay on the PAT because Release Binaries / WASM Build trigger on
+      # `release: published`, and events created with GITHUB_TOKEN do not
+      # trigger workflows.
+      - name: release-plz release
+        run: .github/scripts/retry.sh release-plz release
         env:
           GITHUB_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN || secrets.GITHUB_TOKEN }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
