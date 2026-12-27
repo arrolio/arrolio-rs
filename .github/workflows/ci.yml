@@ -366,6 +366,20 @@ jobs:
           path: benchmark.json
           retention-days: 30
 
+      # arrolio-rs#139: the website /performance page shows the latest CI
+      # measurement. The script upserts the JSON on the website repo's
+      # ci-benchmark data branch (never main) and dispatches a site rebuild.
+      - name: Publish the benchmark to the website data branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN }}
+          WEBSITE_REPO: arrolio/arrolio.github.io
+          DATA_BRANCH: ci-benchmark
+          DATA_PATH: ci-benchmark.json
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/publish_benchmark.sh
+
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
