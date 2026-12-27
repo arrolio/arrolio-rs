@@ -71,7 +71,9 @@ fn run() -> Result<Value, String> {
             }
             "--json" => json_out = Some(args.next().ok_or_else(usage)?),
             "-h" | "--help" => return Err(usage()),
-            other if other.starts_with("--") => return Err(format!("unknown option `{other}`\n{}", usage())),
+            other if other.starts_with("--") => {
+                return Err(format!("unknown option `{other}`\n{}", usage()))
+            }
             other => positional.push(other.to_string()),
         }
     }
@@ -123,10 +125,7 @@ fn run() -> Result<Value, String> {
     object.insert("pdf_bytes".to_string(), json!(pdf_bytes));
     object.insert("layout_json_bytes".to_string(), json!(layout_json.len()));
     object.insert("diagnostics".to_string(), json!(warm.psm.diagnostics.len()));
-    object.insert(
-        "stable".to_string(),
-        json!(warm.stable),
-    );
+    object.insert("stable".to_string(), json!(warm.stable));
     object.insert("layout_ms".to_string(), summary(&layout_ms));
     object.insert("render_pdf_ms".to_string(), summary(&render_ms));
     let value = Value::Object(object);
