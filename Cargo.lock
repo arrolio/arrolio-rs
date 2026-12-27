@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "arrolio"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "console_error_panic_hook",
  "eikogram-pdf",
@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "arrolio-ffi"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "arrolio",
  "serde_json",
@@ -1323,9 +1323,9 @@ dependencies = [
 
 [[package]]
 name = "parsanol"
-version = "1.8.24"
+version = "1.8.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4b1e8de6741915ae168801e9cafc70bb43fd940cf5d695f117072cb7a45f431"
+checksum = "48ab45dcadfbc62f7914a0c8a7f3b06dd5e0d73791a8ca1eef0e1959dddd840d"
 dependencies = [
  "ahash",
  "getrandom 0.3.4",
@@ -1343,9 +1343,9 @@ dependencies = [
 
 [[package]]
 name = "parsanol-derive"
-version = "1.8.24"
+version = "1.8.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25a278a34d1a3952a42d7df6461af217c03482ed5364984b5529a6be64bdaad9"
+checksum = "eef97046b1d912be34b055d8380751e5ee211b73047778bbbaac00daa93ee5d3"
 dependencies = [
  "proc-macro2",
  "quote",
