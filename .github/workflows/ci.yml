@@ -311,10 +311,65 @@ jobs:
           ARROLIO_ORACLE_DIR: ${{ github.workspace }}/ruby-reference/spec/fixtures/golden
         run: cargo test --test differential_harness -- --ignored --nocapture
 
+  benchmark:
+    name: Benchmark (sample document)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Bootstrap libleptris
+        run: .github/scripts/bootstrap-leptris.sh
+
+      # arrolio-rs#130 / #134: the benchmark example prints a JSON object with
+      # the page count, output sizes and per-stage timings (min/median/p95/
+      # max/mean ms) over --runs timed repetitions after one warm-up pass.
+      - name: Run the benchmark example
+        run: |
+          set -euo pipefail
+          cargo run --release -p arrolio --example benchmark -- \
+            crates/arrolio/tests/fixtures/sample.xml \
+            crates/arrolio/tests/fixtures/flavors/sample \
+            --runs 5 --json benchmark.json > benchmark.stdout.json
+          cat benchmark.json
+
+      - name: Check the benchmark JSON and the loose regression budget
+        run: |
+          python3 - <<'PY'
+          import json
+          report = json.load(open("benchmark.json"))
+          assert report["tool"] == "arrolio-benchmark", report["tool"]
+          assert report["pages"] > 0, report["pages"]
+          assert report["pdf_bytes"] > 0, report["pdf_bytes"]
+          assert report["runs"] == 5, report["runs"]
+          for key in ("layout_ms", "render_pdf_ms"):
+              for stat in ("min", "median", "p95", "max", "mean"):
+                  assert stat in report[key], (key, stat)
+              assert report[key]["median"] > 0, (key, report[key])
+          # A coarse safety net (the 2-page sample renders in tens of ms):
+          # fail only when the median PDF render explodes past 5 s.
+          assert report["render_pdf_ms"]["median"] < 5000, report["render_pdf_ms"]
+          print("benchmark ok:", report["pages"], "pages,", report["pdf_bytes"],
+                "bytes, render_pdf_ms median", report["render_pdf_ms"]["median"])
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-json
+          path: benchmark.json
+          retention-days: 30
+
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [typos, security, lint, machete, publish-check, test, docs, c-abi, verapdf, differential]
+    needs: [typos, security, lint, machete, publish-check, test, docs, c-abi, verapdf, differential, benchmark]
     if: always() && !contains(needs.*.result, 'failure')
     steps:
       - name: Report success
