@@ -168,6 +168,25 @@ ARROLIO_ORACLE_DIR=/path/to/spec/fixtures/golden \
 Without `ARROLIO_ORACLE_DIR` the oracle test returns early, so CI never
 needs the Ruby checkout.
 
+## Performance evidence
+
+`tests/performance_budget.rs` gates the engine on every CI run (a 100-page
+document laid out, lowered to PPS and rendered twice within a 120 s budget).
+For numbers, the `benchmark` example times one document end to end and prints
+a JSON object with stable fields — pages, output sizes and per-stage timings
+(min/median/p95/max/mean ms over `--runs` repetitions after one warm-up pass):
+
+```bash
+cargo run --release -p arrolio --example benchmark -- \
+  crates/arrolio/tests/fixtures/sample.xml crates/arrolio/tests/fixtures/flavors/sample \
+  --runs 5 --json benchmark.json
+```
+
+The `Benchmark (sample document)` CI job runs it on the sample fixture on
+every change, checks the JSON and a coarse regression budget (median PDF
+render under 5 s), and uploads `benchmark.json` as a build artifact; the
+performance page on https://www.arrolio.org/performance/ cites the command.
+
 ## Bindings and precompiled packages
 
 - `arrolio::ffi` is the shared JSON-level binding layer. The `ruby` cargo
