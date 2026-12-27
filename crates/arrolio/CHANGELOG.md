@@ -2,6 +2,13 @@
 
 ### Other
 
+- Release v0.1.21 by @[object]
+- Benchmark example by @[object]
+- Add the benchmark example (JSON output) and a CI benchmark job with a loose regression budget by @[object]
+
+
+### Other
+
 - Benchmark example by @[object]
 - Add the benchmark example (JSON output) and a CI benchmark job with a loose regression budget by @[object]
 
