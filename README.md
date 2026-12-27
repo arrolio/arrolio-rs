@@ -178,7 +178,9 @@ needs the Ruby checkout.
   session handle); `arrolio/arrolio-python` wraps it through ctypes.
 - `release-binary.yml` attaches the CLI, cdylib and header per platform to
   `arrolio-v*` releases; `wasm-publish.yml` builds and smokes wasm for the `arrolio` npm package;
-  `release-plz.toml` opens release PRs on `main`.
+  `release-plz.toml` opens release PRs on `main`. The `arrolio` binary is
+  built with cargo-auditable, so its dependency manifest can be audited from
+  a downloaded asset: `cargo audit bin arrolio` (install `cargo-audit`).
 - Native artifacts link libleptris statically via
   `.github/scripts/build-libleptris-static.sh`, so no system libleptris is
   needed at install or run time.

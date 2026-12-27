@@ -89,6 +89,11 @@ jobs:
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
 
+      # The shipped `arrolio` binary embeds its dependency manifest
+      # (cargo-auditable), so `cargo audit bin arrolio` works on the release
+      # asset (arrolio-rs#129).
+      - uses: taiki-e/install-action@cargo-auditable
+
       - name: Build static libleptris
         env:
           CC_aarch64_unknown_linux_gnu: ${{ matrix.cc }}
@@ -104,7 +109,7 @@ jobs:
             var="CARGO_TARGET_$(echo "${{ matrix.target }}" | tr 'a-z-' 'A-Z_')_LINKER"
             export "$var=${{ matrix.linker }}"
           fi
-          cargo build --release --target ${{ matrix.target }} -p arrolio --bin arrolio
+          cargo auditable build --release --target ${{ matrix.target }} -p arrolio --bin arrolio
           cargo build --release --target ${{ matrix.target }} -p arrolio-ffi
 
       - name: Prepare artifacts
@@ -143,12 +148,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: taiki-e/install-action@cargo-auditable
+
       - name: Build static libleptris
         run: bash .github/scripts/build-libleptris-static.sh ${{ matrix.target }}
 
       - name: Build CLI and C ABI cdylib
         run: |
-          cargo build --release --target ${{ matrix.target }} -p arrolio --bin arrolio
+          cargo auditable build --release --target ${{ matrix.target }} -p arrolio --bin arrolio
           cargo build --release --target ${{ matrix.target }} -p arrolio-ffi
 
       - name: Prepare artifacts
@@ -179,13 +186,15 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: taiki-e/install-action@cargo-auditable
+
       - name: Build static libleptris
         shell: bash
         run: bash .github/scripts/build-libleptris-static.sh x86_64-pc-windows-msvc
 
       - name: Build CLI and C ABI cdylib
         run: |
-          cargo build --release -p arrolio --bin arrolio
+          cargo auditable build --release -p arrolio --bin arrolio
           cargo build --release -p arrolio-ffi
 
       - name: Prepare artifacts
