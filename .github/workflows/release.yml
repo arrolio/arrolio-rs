@@ -27,6 +27,10 @@ jobs:
   release-plz:
     name: Release-plz
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -50,20 +54,25 @@ jobs:
       - name: release-plz release-pr
         run: .github/scripts/retry.sh release-plz release-pr
         env:
-          GIT_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN || secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN || secrets.GITHUB_TOKEN }}
+          GIT_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN }}
+
+      # crates.io Trusted Publishing: exchange the GitHub OIDC token for a
+      # short-lived crates.io token; there is no long-lived registry token.
+      - name: Authenticate to crates.io (trusted publishing)
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@v1
 
       # release-plz release creates the tag and the GitHub release: it has
       # to stay on the PAT because Release Binaries / WASM Build trigger on
       # `release: published`, and events created with GITHUB_TOKEN do not
-      # trigger workflows. The release-plz CLI reads the git token from
-      # GIT_TOKEN (not GITHUB_TOKEN), so both are set.
+      # trigger workflows.
       - name: release-plz release
         run: .github/scripts/retry.sh release-plz release
         env:
-          GIT_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN || secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN || secrets.GITHUB_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          GIT_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.ARROLIO_CI_PAT_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
 
   # Trigger website rebuild after successful release
   trigger-docs:
@@ -75,7 +84,7 @@ jobs:
       - name: Trigger arrolio.github.io rebuild
         uses: peter-evans/repository-dispatch@v4
         with:
-          token: ${{ secrets.ARROLIO_CI_PAT_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.ARROLIO_CI_PAT_TOKEN }}
           repository: arrolio/arrolio.github.io
           event-type: arrolio-repo-update
           client-payload: |
