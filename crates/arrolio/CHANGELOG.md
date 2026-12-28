@@ -2,6 +2,11 @@
 
 ### Other
 
+- Streamed output surface: Web Publication manifest, reflowable HTML/EPUB and CSS compile over FFI/wasm by @[object]
+
+
+### Other
+
 - Benchmark example by @[object]
 - Add the benchmark example (JSON output) and a CI benchmark job with a loose regression budget by @[object]
 
