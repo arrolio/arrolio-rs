@@ -107,6 +107,42 @@ pub fn render_epub(
     ffi::render_epub(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
 }
 
+/// Renders the flavor pipeline as a reflowable HTML5 document.
+#[wasm_bindgen]
+pub fn render_html_reflowable(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::render_html_reflowable(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Packages the flavor pipeline as a reflowable EPUB 3.
+#[wasm_bindgen]
+pub fn render_epub_reflowable(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<Vec<u8>, JsValue> {
+    ffi::render_epub_reflowable(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Renders the Web Publication manifest JSON for the flavor pipeline.
+#[wasm_bindgen]
+pub fn render_webpub(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::render_webpub(xml, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Compiles a CSS Paged Media stylesheet; returns `{ layout_spec, diagnostics }` JSON.
+#[wasm_bindgen]
+pub fn compile_css(css: &str) -> Result<String, JsValue> {
+    ffi::compile_css(css).map_err(js_error)
+}
+
 /// Validates a JSON model document envelope and body.
 #[wasm_bindgen]
 pub fn validate_json(text: &str) -> Result<String, JsValue> {

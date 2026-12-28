@@ -81,6 +81,23 @@ int arrolio_render_html(const char *xml, const char *flavor_dir,
 int arrolio_render_epub(const char *xml, const char *flavor_dir,
                         const char *options_json, ArrolioBuffer *out);
 
+/* Reflowable HTML5 document (Content + CSS projection). */
+int arrolio_render_html_reflowable(const char *xml, const char *flavor_dir,
+                                   const char *options_json,
+                                   ArrolioBuffer *out);
+
+/* Reflowable EPUB 3 bytes (Content + CSS projection). */
+int arrolio_render_epub_reflowable(const char *xml, const char *flavor_dir,
+                                   const char *options_json,
+                                   ArrolioBuffer *out);
+
+/* Web Publication manifest JSON. */
+int arrolio_render_webpub(const char *xml, const char *flavor_dir,
+                          const char *options_json, ArrolioBuffer *out);
+
+/* Compiles CSS Paged Media; writes {"layout_spec", "diagnostics"}. */
+int arrolio_compile_css(const char *css, ArrolioBuffer *out);
+
 /* Validates a JSON model document; writes {"schema","schema_version","kind"}. */
 int arrolio_validate_json(const char *text, ArrolioBuffer *out);
 
@@ -115,6 +132,14 @@ int arrolio_pipeline_render_html(const ArrolioPipeline *pipeline,
                                  const char *xml, ArrolioBuffer *out);
 int arrolio_pipeline_render_epub(const ArrolioPipeline *pipeline,
                                  const char *xml, ArrolioBuffer *out);
+int arrolio_pipeline_render_html_reflowable(const ArrolioPipeline *pipeline,
+                                            const char *xml,
+                                            ArrolioBuffer *out);
+int arrolio_pipeline_render_epub_reflowable(const ArrolioPipeline *pipeline,
+                                            const char *xml,
+                                            ArrolioBuffer *out);
+int arrolio_pipeline_render_webpub(const ArrolioPipeline *pipeline,
+                                   const char *xml, ArrolioBuffer *out);
 
 #ifdef __cplusplus
 }
