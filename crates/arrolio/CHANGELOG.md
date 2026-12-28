@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.22 by @[object]
+- Streamed output surface: Web Publication manifest, reflowable HTML/EPUB and CSS compile over FFI/wasm by @[object]
+
+
+### Other
+
 - Streamed output surface: Web Publication manifest, reflowable HTML/EPUB and CSS compile over FFI/wasm by @[object]
 
 
