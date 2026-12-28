@@ -185,6 +185,21 @@ one_shot_json!(
     arrolio_render_epub,
     render_epub
 );
+one_shot_json!(
+    /// Writes a reflowable HTML5 document (Content + CSS projection).
+    arrolio_render_html_reflowable,
+    render_html_reflowable
+);
+one_shot_json!(
+    /// Writes reflowable EPUB 3 bytes (Content + CSS projection).
+    arrolio_render_epub_reflowable,
+    render_epub_reflowable
+);
+one_shot_json!(
+    /// Writes the Web Publication manifest JSON.
+    arrolio_render_webpub,
+    render_webpub
+);
 
 /// Writes a JSON array of SVG preview documents, one string per page.
 ///
@@ -251,6 +266,11 @@ one_shot_text!(
     /// Writes the canonical projection of a model-language document.
     arrolio_format_model_language,
     format_model_language
+);
+one_shot_text!(
+    /// Compiles CSS Paged Media; writes `{ layout_spec, diagnostics }` JSON.
+    arrolio_compile_css,
+    compile_css
 );
 
 /// Opaque pipeline handle: a loaded flavor plus decoded call options.
@@ -361,6 +381,21 @@ pipeline_method!(
     /// Writes fixed-layout EPUB 3 bytes.
     arrolio_pipeline_render_epub,
     render_epub
+);
+pipeline_method!(
+    /// Writes a reflowable HTML5 document (Content + CSS projection).
+    arrolio_pipeline_render_html_reflowable,
+    render_html_reflowable
+);
+pipeline_method!(
+    /// Writes reflowable EPUB 3 bytes (Content + CSS projection).
+    arrolio_pipeline_render_epub_reflowable,
+    render_epub_reflowable
+);
+pipeline_method!(
+    /// Writes the Web Publication manifest JSON.
+    arrolio_pipeline_render_webpub,
+    render_webpub
 );
 
 /// Writes a JSON array of SVG preview documents for the handle's flavor.
@@ -487,6 +522,99 @@ mod tests {
         );
         let text = String::from_utf8(take(out)).unwrap();
         assert!(text.contains("\"kind\":\"content\""), "{text}");
+    }
+
+    #[test]
+    fn compile_css_c_abi() {
+        let css =
+            CString::new("@page { size: A4; margin: 20mm; } body { font-size: 11pt; }").unwrap();
+        let mut out = ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        assert_eq!(
+            unsafe { arrolio_compile_css(css.as_ptr(), &mut out as *mut _) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let text = String::from_utf8(take(out)).unwrap();
+        assert!(text.contains("\"layout_spec\""), "{text}");
+        assert!(text.contains("\"diagnostics\""), "{text}");
+    }
+
+    #[test]
+    fn reflowable_and_webpub_c_abi() {
+        let flavor = CString::new(flavor_dir().to_str().unwrap()).unwrap();
+        let xml = CString::new(minimal_xml()).unwrap();
+        let empty = || ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_render_html_reflowable(
+                    xml.as_ptr(),
+                    flavor.as_ptr(),
+                    ptr::null(),
+                    &mut out as *mut _,
+                )
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let html = String::from_utf8(take(out)).unwrap();
+        assert!(html.starts_with("<!DOCTYPE html>"), "{html}");
+
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_render_epub_reflowable(
+                    xml.as_ptr(),
+                    flavor.as_ptr(),
+                    ptr::null(),
+                    &mut out as *mut _,
+                )
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let epub = take(out);
+        assert!(epub.starts_with(b"PK"));
+
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_render_webpub(
+                    xml.as_ptr(),
+                    flavor.as_ptr(),
+                    ptr::null(),
+                    &mut out as *mut _,
+                )
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let manifest = String::from_utf8(take(out)).unwrap();
+        assert!(manifest.contains("\"readingOrder\""), "{manifest}");
+
+        let handle = unsafe { arrolio_pipeline_new(flavor.as_ptr(), ptr::null()) };
+        assert!(!handle.is_null(), "error: {}", last_error());
+        let mut out = empty();
+        assert_eq!(
+            unsafe { arrolio_pipeline_render_webpub(handle, xml.as_ptr(), &mut out as *mut _) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let via_handle = String::from_utf8(take(out)).unwrap();
+        assert_eq!(via_handle, manifest);
+        unsafe { arrolio_pipeline_free(handle) };
     }
 
     #[test]

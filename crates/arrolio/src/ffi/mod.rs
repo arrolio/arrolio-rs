@@ -345,6 +345,26 @@ impl Session {
     pub fn render_epub(&self, xml: &str) -> Result<Vec<u8>> {
         facade::render_fixed_layout_epub(&self.layout(xml)?)
     }
+
+    /// Reflowable HTML5 document: the Content + CSS streamed projection
+    /// (never reads PSM/PPS geometry).
+    pub fn render_html_reflowable(&self, xml: &str) -> Result<String> {
+        let content = facade::content_from_xml(xml, &self.pipeline)?;
+        Ok(crate::render_html::render_reflowable_html(&content))
+    }
+
+    /// Reflowable EPUB 3 bytes: the Content + CSS streamed projection
+    /// (never reads PSM/PPS geometry).
+    pub fn render_epub_reflowable(&self, xml: &str) -> Result<Vec<u8>> {
+        let content = facade::content_from_xml(xml, &self.pipeline)?;
+        crate::epub::render_epub(&content)
+    }
+
+    /// Web Publication manifest JSON for the streamed publication.
+    pub fn render_webpub(&self, xml: &str) -> Result<String> {
+        let content = facade::content_from_xml(xml, &self.pipeline)?;
+        crate::webpub::render_manifest(&content)
+    }
 }
 
 /// Runs the flavor pipeline and returns the canonical `layout.json` (PSM)
@@ -394,6 +414,50 @@ pub fn render_html(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> R
 /// Packages the flavor pipeline as a fixed-layout (pre-paginated) EPUB 3.
 pub fn render_epub(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<Vec<u8>> {
     Session::new(flavor_dir, options_json)?.render_epub(xml)
+}
+
+/// Renders the flavor pipeline as a reflowable HTML5 document (Content +
+/// CSS projection, no PSM/PPS geometry).
+pub fn render_html_reflowable(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<&str>,
+) -> Result<String> {
+    Session::new(flavor_dir, options_json)?.render_html_reflowable(xml)
+}
+
+/// Packages the flavor pipeline as a reflowable EPUB 3 (Content + CSS
+/// projection, no PSM/PPS geometry).
+pub fn render_epub_reflowable(
+    xml: &str,
+    flavor_dir: &str,
+    options_json: Option<&str>,
+) -> Result<Vec<u8>> {
+    Session::new(flavor_dir, options_json)?.render_epub_reflowable(xml)
+}
+
+/// Renders the Web Publication manifest JSON for the flavor pipeline.
+pub fn render_webpub(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<String> {
+    Session::new(flavor_dir, options_json)?.render_webpub(xml)
+}
+
+/// Compiles a CSS Paged Media stylesheet and returns a deterministic JSON
+/// document `{ "layout_spec": <layoutspec.json>, "diagnostics": <diagnostics.json> }`.
+pub fn compile_css(css: &str) -> Result<String> {
+    let compiled = crate::css::compile(css);
+    let layout_spec: Value =
+        serde_json::from_str(&facade::layoutspec_json(&compiled.layout_spec)?)?;
+    let diagnostics: Value =
+        serde_json::from_str(&facade::diagnostics_json(&compiled.diagnostics)?)?;
+    let envelope = serde_json::json!({
+        "layout_spec": layout_spec,
+        "diagnostics": diagnostics,
+    });
+    let mut text = crate::canonical::canonical_json(&envelope)?;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    Ok(text)
 }
 
 /// Validates a JSON model document envelope and body.
@@ -531,5 +595,63 @@ mod tests {
         assert_eq!(detect_dialect("psm\n").unwrap(), "psm");
         assert_eq!(detect_dialect("  # note\npps\n").unwrap(), "pps");
         assert!(detect_dialect("nope").is_err());
+    }
+
+    #[test]
+    fn compile_css_returns_layout_spec_and_diagnostics() {
+        let css = "@page { size: A4; margin: 20mm; } p { font-size: 11pt; }";
+        let first = compile_css(css).unwrap();
+        let value: Value = serde_json::from_str(&first).unwrap();
+        assert_eq!(value["layout_spec"]["schema"], "arrolio.layoutspec");
+        assert!(value["layout_spec"]["page_masters"].get("body").is_some());
+        assert!(value["layout_spec"]["styles"]["p"].is_object());
+        assert_eq!(
+            value["diagnostics"]["diagnostics"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(first, compile_css(css).unwrap());
+
+        let bad = compile_css("p { background: red; }").unwrap();
+        let bad_value: Value = serde_json::from_str(&bad).unwrap();
+        assert!(!bad_value["diagnostics"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn session_renders_reflowable_html_epub_and_webpub() {
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let flavor_dir = fixtures.join("flavors/sample");
+        let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap();
+        let options = serde_json::json!({
+            "flavor": {
+                "name": "sample",
+                "layout_spec": read(flavor_dir.join("layout_spec.yml")),
+                "adapter_rules": read(flavor_dir.join("adapter_rules.yml")),
+                "flow_rules": read(flavor_dir.join("flow_rules.yml")),
+            }
+        });
+        let session = Session::new("", Some(&options.to_string())).unwrap();
+        let xml = read(fixtures.join("sample.xml"));
+
+        let html = session.render_html_reflowable(&xml).unwrap();
+        assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(!html.contains("position: absolute"));
+
+        let epub = session.render_epub_reflowable(&xml).unwrap();
+        assert!(epub.starts_with(b"PK"));
+
+        let manifest = session.render_webpub(&xml).unwrap();
+        let value: Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(value["readingOrder"][0]["href"], "content.xhtml");
+
+        assert_eq!(
+            render_webpub(&xml, "", Some(&options.to_string())).unwrap(),
+            manifest
+        );
     }
 }

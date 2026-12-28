@@ -70,6 +70,7 @@ pub mod table;
 pub mod text_direction;
 pub mod textlayout;
 pub mod toc_builder;
+pub mod webpub;
 pub mod zip;
 
 pub use annotation_lanes::{
@@ -109,3 +110,4 @@ pub use registry::{
 pub use resolver::{
     resolve_layout, ConvergenceRecord, ResolutionOutcome, ResolutionState, DEFAULT_MAX_PASSES,
 };
+pub use webpub::render_manifest as render_webpub_manifest;
