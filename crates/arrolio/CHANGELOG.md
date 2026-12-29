@@ -2,6 +2,11 @@
 
 ### Other
 
+- Apply bookmark-level and bookmark-label to the outline headings by @[object]
+
+
+### Other
+
 - Emit compiled CSS margin boxes as page furniture by @[object]
 - Resolve counter(pages) and CSS counter-increment by @[object]
 
