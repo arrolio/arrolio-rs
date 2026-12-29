@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.23 by @[object]
+- Measure mixed-font runs with their own font in break widths by @[object]
+
+
+### Other
+
 - Measure mixed-font runs with their own font in break widths by @[object]
 
 
