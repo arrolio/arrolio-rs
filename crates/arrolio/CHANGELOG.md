@@ -2,6 +2,12 @@
 
 ### Other
 
+- Emit compiled CSS margin boxes as page furniture by @[object]
+- Resolve counter(pages) and CSS counter-increment by @[object]
+
+
+### Other
+
 - Measure mixed-font runs with their own font in break widths by @[object]
 
 
