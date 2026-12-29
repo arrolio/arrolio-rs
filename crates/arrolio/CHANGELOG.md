@@ -2,6 +2,13 @@
 
 ### Other
 
+- Release v0.1.24 by @[object]
+- Emit compiled CSS margin boxes as page furniture by @[object]
+- Resolve counter(pages) and CSS counter-increment by @[object]
+
+
+### Other
+
 - Emit compiled CSS margin boxes as page furniture by @[object]
 - Resolve counter(pages) and CSS counter-increment by @[object]
 
