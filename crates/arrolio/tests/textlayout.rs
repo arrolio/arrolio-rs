@@ -51,6 +51,28 @@ fn greedy_layout_emits_chunk_widths_and_offsets() {
 }
 
 #[test]
+fn greedy_line_width_measures_mixed_font_runs_with_their_own_fonts() {
+    let mut bold = ParagraphRun::plain("bold", 11.0);
+    bold.font = Some("Times-Bold".to_string());
+    let mut mono = ParagraphRun::plain("monospace", 11.0);
+    mono.font = Some("Courier".to_string());
+    let runs = vec![
+        ParagraphRun::plain("Inline runs: ", 11.0),
+        bold,
+        ParagraphRun::plain(" and ", 11.0),
+        mono,
+    ];
+    let times_measurer = times();
+    let lines = greedy_layout(&runs, &times_measurer, 500.0, Alignment::Left);
+    let line = &lines[0];
+    let expected = times_measurer.width_of_run("Inline runs: ", 11.0, 0.0, 0.0)
+        + GlyphMeasurer::new("Times-Bold").width_of_run("bold", 11.0, 0.0, 0.0)
+        + times_measurer.width_of_run(" and ", 11.0, 0.0, 0.0)
+        + GlyphMeasurer::new("Courier").width_of_run("monospace", 11.0, 0.0, 0.0);
+    assert!((line.width - expected).abs() < 1e-6, "width {}", line.width);
+}
+
+#[test]
 fn line_alignment_and_justify_stretch() {
     let placed = PlacedRun {
         run: ParagraphRun::plain("a b c", 10.0),

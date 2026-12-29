@@ -26,20 +26,22 @@ pub(crate) trait InlineMeasure {
     fn text_width(&self, measurer: &GlyphMeasurer, run: &ParagraphRun, text: &str) -> f64;
 
     /// Width of one character of `run` for the line-break opportunity
-    /// accumulation. The default reproduces the horizontal breaker's
-    /// historical measurement (the paragraph fallback measurer and the
-    /// first run's font size); vertical layout overrides it to measure
-    /// each run with its own font and vertical orientation.
+    /// accumulation. Measured with the run's own font measurer and scaled
+    /// font size, matching how placed runs are measured.
     fn char_break_width(
         &self,
-        fallback: &GlyphMeasurer,
-        first_font_size: f64,
+        measurer: &GlyphMeasurer,
         run: &ParagraphRun,
         character: char,
     ) -> f64 {
         let mut buffer = [0u8; 4];
         let text = character.encode_utf8(&mut buffer);
-        fallback.width_of_run(text, first_font_size, run.character_spacing, 0.0)
+        measurer.width_of_run(
+            text,
+            run.font_size * run.font_size_scale,
+            run.character_spacing,
+            0.0,
+        )
     }
 
     /// Base inline advance of one character of `run` (independent of
@@ -200,22 +202,6 @@ impl InlineMeasure for HorizontalMeasure {
             run.character_spacing,
             0.0,
         )
-    }
-
-    fn char_break_width(
-        &self,
-        fallback: &GlyphMeasurer,
-        first_font_size: f64,
-        run: &ParagraphRun,
-        character: char,
-    ) -> f64 {
-        if run.font_fallbacks.is_empty() {
-            let mut buffer = [0u8; 4];
-            let text = character.encode_utf8(&mut buffer);
-            return fallback.width_of_run(text, first_font_size, run.character_spacing, 0.0);
-        }
-        let measurer = measurer_for(run, fallback);
-        measurer.advance_width(character, run.font_size * run.font_size_scale)
     }
 
     fn text_autospace(&self) -> bool {
@@ -575,7 +561,8 @@ fn scan_breaks(
     measurer: &GlyphMeasurer,
     measure: &dyn InlineMeasure,
 ) -> BreakScan {
-    let first_font_size = runs.first().map(|run| run.font_size).unwrap_or(12.0);
+    let run_measurers: Vec<GlyphMeasurer> =
+        runs.iter().map(|run| measurer_for(run, measurer)).collect();
     let mut text = String::new();
     let mut chars: Vec<char> = Vec::new();
     let mut owners: Vec<(usize, usize)> = Vec::new();
@@ -598,9 +585,10 @@ fn scan_breaks(
             base_widths.push(0.0);
             continue;
         }
-        let base = measure.char_break_width(measurer, first_font_size, run, character);
+        let run_measurer = &run_measurers[run_index];
+        let base = measure.char_break_width(run_measurer, run, character);
         let next = chars.get(global_index + 1).copied();
-        widths.push(measure.adjust_char_width(measurer, run, character, next, base));
+        widths.push(measure.adjust_char_width(run_measurer, run, character, next, base));
         base_widths.push(base);
     }
     // `width_before[i]` is the cumulative width of characters with global

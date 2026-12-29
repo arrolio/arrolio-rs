@@ -276,7 +276,6 @@ impl InlineMeasure for VerticalMeasure {
     fn char_break_width(
         &self,
         fallback: &GlyphMeasurer,
-        _first_font_size: f64,
         run: &ParagraphRun,
         character: char,
     ) -> f64 {
