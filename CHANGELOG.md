@@ -40,7 +40,7 @@ All notable changes to `arrolio` will be documented in this file.
   C++ smoke examples and the `c-abi` CI job.
 - `ConfigDrivenPipeline::from_sources` loads flavor configuration from
   in-memory YAML/JSON (WebAssembly and the FFI `flavor` option).
-- Python runtime lives in its own repository `arrolio/arrolio-python`
+- Python runtime lives in its own repository `arrolio/arrolio-py`
   (`arrolio` wheel package: ctypes wrapper over the vendored libarrolio
   cdylib, `Pipeline` handle, pytest suite, wheels + publish workflows).
 - TypeScript runtime lives in its own repository `arrolio/arrolio-ts`
