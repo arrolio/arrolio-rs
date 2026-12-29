@@ -305,6 +305,9 @@ pub struct Definition {
     /// Named page (`page: <name>`): the named page master this style's
     /// flowables switch to. `None` when unset or `auto`.
     pub page: Option<String>,
+    /// Running element name (`position: running(<name>)`): the flowable is
+    /// lifted out of flow into the named running element.
+    pub running: Option<String>,
     pub text_transform: Option<StyleValue>,
 }
 
@@ -350,6 +353,7 @@ impl Default for Definition {
             hyphenate: false,
             hyphenation_lang: None,
             page: None,
+            running: None,
             text_transform: None,
         }
     }
@@ -418,6 +422,7 @@ impl Definition {
             hyphenate: hyphenate_value(&get("hyphenate")),
             hyphenation_lang: hyphenation_lang_value(&get("hyphenation_lang")),
             page: page_value(&get("page")),
+            running: running_value(&get("running")),
             text_transform: optional("text_transform"),
         }
     }
@@ -586,6 +591,13 @@ impl Definition {
             },
         );
         map.insert(
+            "running".to_string(),
+            match &self.running {
+                Some(running) => StyleValue::Str(running.clone()),
+                None => StyleValue::Null,
+            },
+        );
+        map.insert(
             "text_transform".to_string(),
             self.text_transform.clone().unwrap_or(StyleValue::Null),
         );
@@ -712,6 +724,22 @@ fn hyphenate_value(value: &StyleValue) -> bool {
 
 /// Normalizes the `hyphenation_lang` style attribute: a non-blank language
 /// tag is kept verbatim; blank and `none`/`false` values yield `None`.
+/// Normalizes the `running` style attribute: a running element name, or
+/// `None` when unset or blank.
+fn running_value(value: &StyleValue) -> Option<String> {
+    match value {
+        StyleValue::Str(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Normalizes the `page` style attribute: a named page master name, or
 /// `None` for unset / `auto`.
 fn page_value(value: &StyleValue) -> Option<String> {
