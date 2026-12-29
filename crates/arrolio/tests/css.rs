@@ -651,3 +651,55 @@ fn text_orientation_and_combine_upright_compile_to_typed_style_fields() {
     assert_eq!(h3.text_orientation, Some(TextOrientation::Mixed));
     assert_eq!(h3.text_combine_upright, None);
 }
+
+#[test]
+fn page_counters_resolve_pages_and_counter_increment() {
+    use arrolio::flow_context::HeadingEntry;
+    use arrolio::resolver::{resolve_page_counters, resolve_page_counters_with_headings};
+
+    let css = r#"
+        @page {
+            @bottom-right { content: counter(page) " of " counter(pages); }
+        }
+        h1 { counter-reset: section 0; counter-increment: section; }
+    "#;
+    let compiled = compile(css);
+    let generated = generated(&compiled);
+    let headings = vec![
+        HeadingEntry::new("One", 1, 1),
+        HeadingEntry::new("Two", 1, 2),
+        HeadingEntry::new("Three", 1, 3),
+    ];
+    let pages = resolve_page_counters_with_headings(Some(generated), &headings, 3);
+    assert_eq!(pages.len(), 3);
+    assert_eq!(pages[0]["page"], "1");
+    assert_eq!(pages[0]["pages"], "3");
+    assert_eq!(pages[0]["section"], "1");
+    assert_eq!(pages[1]["page"], "2");
+    assert_eq!(pages[1]["pages"], "3");
+    assert_eq!(pages[1]["section"], "2");
+    assert_eq!(pages[2]["page"], "3");
+    assert_eq!(pages[2]["pages"], "3");
+    assert_eq!(pages[2]["section"], "3");
+
+    let without_headings = resolve_page_counters(Some(generated), 3);
+    assert_eq!(without_headings[0]["pages"], "3");
+    assert_eq!(without_headings[0]["section"], "0");
+
+    let styled = compile(
+        r#"
+        @page { @bottom-center { content: counter(section, lower-roman); } }
+        h1 { counter-increment: section; }
+    "#,
+    );
+    let styled_pages = resolve_page_counters_with_headings(
+        styled.layout_spec.generated.as_ref(),
+        &[
+            HeadingEntry::new("One", 1, 1),
+            HeadingEntry::new("Two", 1, 2),
+        ],
+        2,
+    );
+    assert_eq!(styled_pages[0]["section"], "i");
+    assert_eq!(styled_pages[1]["section"], "ii");
+}

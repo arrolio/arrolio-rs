@@ -17,9 +17,7 @@ use crate::diagnostics::{
 };
 use crate::error::{ModelError, Result};
 use crate::flow_context::{FlowContext, HeadingEntry};
-use crate::layoutspec::{
-    CounterSpec, Generated, PagePseudo, Selector, SelectorItem, StringSetSpec,
-};
+use crate::layoutspec::{Generated, PagePseudo, Selector, SelectorItem, StringSetSpec};
 use crate::psm::LayoutDocument;
 
 /// Default bound on layout passes before the resolver reports
@@ -339,8 +337,11 @@ pub fn resolve_named_targets(
 /// formatted value`).
 ///
 /// The `page` counter increments from `initial` (default `1`) with the
-/// page number; any other declared counter holds its `initial` (default
-/// `0`) value because the model has no counter-increment operators yet.
+/// page number, the built-in `pages` counter formats to the document page
+/// count, and every other declared counter holds its `initial` (default
+/// `0`) value. For a heading-aware resolution that also applies the
+/// compiled `counter-increment` operators, see
+/// [`resolve_page_counters_with_headings`].
 /// Styles: `decimal` (default), `decimal-leading-zero`, `lower-roman`,
 /// `upper-roman`, `lower-alpha`/`lower-latin`,
 /// `upper-alpha`/`upper-latin`, and `chinese`/`cjk` (Chinese numerals:
@@ -349,17 +350,59 @@ pub fn resolve_page_counters(
     generated: Option<&Generated>,
     page_count: usize,
 ) -> Vec<BTreeMap<String, String>> {
+    resolve_page_counters_with_headings(generated, &[], page_count)
+}
+
+/// Like [`resolve_page_counters`], also applying the compiled
+/// `counter-increment` operators (`generated.extra["counter_increments"]`).
+///
+/// Each compiled entry carries the counter name, its increment and
+/// (optionally) the selector role that increments it. Headings are walked
+/// in document order; a counter is incremented for every heading on the
+/// page whose level matches the selector role (same selector support as
+/// [`resolve_page_strings`]), and each page records the value reached after
+/// that page's headings.
+pub fn resolve_page_counters_with_headings(
+    generated: Option<&Generated>,
+    headings: &[HeadingEntry],
+    page_count: usize,
+) -> Vec<BTreeMap<String, String>> {
     let mut pages = vec![BTreeMap::new(); page_count];
-    let Some(specs) = generated.and_then(|spec| spec.counters.as_deref()) else {
+    let Some(generated) = generated else {
+        return pages;
+    };
+    let Some(specs) = generated.counters.as_deref() else {
         return pages;
     };
     if specs.is_empty() {
         return pages;
     }
+    let increments = counter_increments(generated);
+    let mut running: BTreeMap<String, i64> = specs
+        .iter()
+        .filter(|spec| spec.name != "page" && spec.name != "pages")
+        .map(|spec| (spec.name.clone(), spec.initial.unwrap_or(0)))
+        .collect();
     for (index, entry) in pages.iter_mut().enumerate() {
         let page_number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        for heading in headings
+            .iter()
+            .filter(|heading| heading.page_number == page_number)
+        {
+            for increment in &increments {
+                if increment.matches_heading(heading) {
+                    *running.entry(increment.name.clone()).or_insert(0) += increment.amount;
+                }
+            }
+        }
         for spec in specs {
-            let value = counter_value(spec, page_number);
+            let value = match spec.name.as_str() {
+                "page" => spec.initial.unwrap_or(1) + i64::from(page_number) - 1,
+                "pages" => i64::try_from(page_count).unwrap_or(0),
+                _ => *running
+                    .get(&spec.name)
+                    .unwrap_or(&spec.initial.unwrap_or(0)),
+            };
             entry.insert(
                 spec.name.clone(),
                 format_counter(value, spec.style.as_deref()),
@@ -369,12 +412,46 @@ pub fn resolve_page_counters(
     pages
 }
 
-fn counter_value(spec: &CounterSpec, page_number: u32) -> i64 {
-    if spec.name == "page" {
-        spec.initial.unwrap_or(1) + i64::from(page_number) - 1
-    } else {
-        spec.initial.unwrap_or(0)
+/// One compiled `counter-increment: <name> <amount>` operator.
+struct CounterIncrement {
+    name: String,
+    amount: i64,
+    selector: Option<String>,
+}
+
+impl CounterIncrement {
+    fn matches_heading(&self, heading: &HeadingEntry) -> bool {
+        match &self.selector {
+            Some(selector) => selector_name_matches_heading(selector, heading.level),
+            None => true,
+        }
     }
+}
+
+fn counter_increments(generated: &Generated) -> Vec<CounterIncrement> {
+    let Some(serde_json::Value::Array(entries)) = generated.extra.get("counter_increments") else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let object = entry.as_object()?;
+            let name = object.get("name")?.as_str()?.to_string();
+            let amount = object
+                .get("increment")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(1);
+            let selector = object
+                .get("selector")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string);
+            Some(CounterIncrement {
+                name,
+                amount,
+                selector,
+            })
+        })
+        .collect()
 }
 
 /// Formats a counter value in a CSS counter style.
