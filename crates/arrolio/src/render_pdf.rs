@@ -221,6 +221,101 @@ impl PdfConformance {
     }
 }
 
+/// A 1-based inclusive page range (`start..=end`). `end == u32::MAX` means
+/// "through the last page" — the open-ended form `3-`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageRange {
+    pub start: u32,
+    pub end: u32,
+}
+
+impl PageRange {
+    pub fn new(start: u32, end: u32) -> Self {
+        Self { start, end }
+    }
+
+    /// Parses a page range or single page: `N`, `N-M`, `N-` (to the last
+    /// page) or `-M` (from page 1). Page numbers are 1-based and inclusive.
+    pub fn parse(input: &str) -> Result<Self> {
+        let text = input.trim();
+        if text.is_empty() {
+            return Err(Self::invalid(input));
+        }
+        if let Some((start_text, end_text)) = text.split_once('-') {
+            if start_text.contains('-') || end_text.contains('-') {
+                return Err(Self::invalid(input));
+            }
+            if start_text.trim().is_empty() && end_text.trim().is_empty() {
+                return Err(Self::invalid(input));
+            }
+            let start = if start_text.trim().is_empty() {
+                1
+            } else {
+                start_text
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|_| Self::invalid(input))?
+            };
+            let end = if end_text.trim().is_empty() {
+                u32::MAX
+            } else {
+                end_text
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|_| Self::invalid(input))?
+            };
+            if start == 0 || end == 0 {
+                return Err(Self::invalid(input));
+            }
+            if end != u32::MAX && end < start {
+                return Err(ModelError::Validation(format!(
+                    "invalid page range {input:?}: end page {end} precedes start page {start}"
+                )));
+            }
+            Ok(Self { start, end })
+        } else {
+            let page = text.parse::<u32>().map_err(|_| Self::invalid(input))?;
+            if page == 0 {
+                return Err(Self::invalid(input));
+            }
+            Ok(Self {
+                start: page,
+                end: page,
+            })
+        }
+    }
+
+    /// Resolves the range against a document page count into a 0-based
+    /// half-open `[start, end)` index pair, rejecting ranges outside the
+    /// document.
+    pub fn indices(&self, page_count: usize) -> Result<(usize, usize)> {
+        let total = u32::try_from(page_count).unwrap_or(u32::MAX);
+        let end = if self.end == u32::MAX {
+            total
+        } else {
+            self.end
+        };
+        if total == 0 || self.start > total || end > total || end < self.start {
+            return Err(ModelError::Validation(format!(
+                "page range {}-{} is outside the {total}-page document",
+                self.start,
+                if self.end == u32::MAX {
+                    total
+                } else {
+                    self.end
+                },
+            )));
+        }
+        Ok(((self.start - 1) as usize, end as usize))
+    }
+
+    fn invalid(input: &str) -> ModelError {
+        ModelError::Validation(format!(
+            "invalid page range {input:?}: expected N, N-M, N- or -M"
+        ))
+    }
+}
+
 /// Options controlling font and image embedding and conformance in the PDF
 /// renderer.
 ///
@@ -243,6 +338,10 @@ pub struct RenderOptions {
     /// single-page [`render_pdf_with_options`] path). Also emitted as the
     /// catalog `/Lang` when no document metadata language is given.
     pub lang: Option<String>,
+    /// Render only this page range (1-based inclusive). Page-range rendering
+    /// is applied by the pipeline renderer, which slices the lowered pages
+    /// and renumbers the heading entries; `None` renders every page.
+    pub page_range: Option<PageRange>,
 }
 
 /// Render a `PagePresentation` as a one-page PDF of `width` x `height`

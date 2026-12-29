@@ -33,7 +33,8 @@ use crate::layoutspec::{
 use crate::pps::{lower_psm, LayerResource};
 use crate::psm::{DocumentInfo, LayoutDocument};
 use crate::render_pdf::{
-    render_document_with_options_and_report, DocumentMetadata, PdfPage, RenderOptions, RenderReport,
+    render_document_with_options_and_report, DocumentMetadata, PageRange, PdfPage, RenderOptions,
+    RenderReport,
 };
 use crate::resolver::{self, ResolutionOutcome, ResolutionState, DEFAULT_MAX_PASSES};
 use crate::style;
@@ -247,6 +248,28 @@ impl ConfigDrivenPipeline {
         Ok(self.render_with_options(xml, metadata, &options)?.bytes)
     }
 
+    /// Runs the full pipeline and returns a PDF containing only the pages of
+    /// `range` (1-based inclusive), with the flavor's resolved fonts.
+    pub fn render_pages(
+        &self,
+        xml: &str,
+        metadata: &Metadata,
+        range: PageRange,
+    ) -> Result<Vec<u8>> {
+        let options = RenderOptions {
+            font_paths: self.resolved_font_paths_for_renderer(),
+            page_range: Some(range),
+            ..RenderOptions::default()
+        };
+        Ok(self.render_with_options(xml, metadata, &options)?.bytes)
+    }
+
+    /// Runs the full pipeline and returns one 1-based page as a single-page
+    /// PDF, with the flavor's resolved fonts.
+    pub fn render_page(&self, xml: &str, metadata: &Metadata, page: u32) -> Result<Vec<u8>> {
+        self.render_pages(xml, metadata, PageRange::new(page, page))
+    }
+
     /// Runs the full pipeline with explicit render options (font embedding,
     /// conformance profile) and returns the PDF bytes plus the renderer
     /// diagnostics.
@@ -264,15 +287,37 @@ impl ConfigDrivenPipeline {
         let psm = outcome.document;
         let context = outcome.context;
         let presentations = lower_psm(&psm);
+        let page_range = options
+            .page_range
+            .map(|range| range.indices(psm.pages.len()))
+            .transpose()?;
         let pdf_pages: Vec<PdfPage<'_>> = presentations
             .iter()
             .zip(psm.pages.iter())
-            .map(|(presentation, page)| PdfPage {
+            .enumerate()
+            .filter(|(index, _)| {
+                page_range.is_none_or(|(start, end)| *index >= start && *index < end)
+            })
+            .map(|(_, (presentation, page))| PdfPage {
                 presentation,
                 width: page.media_box.width,
                 height: page.media_box.height,
             })
             .collect();
+        let mut headings = context.heading_entries;
+        if let Some((start, end)) = page_range {
+            let first = u32::try_from(start + 1).unwrap_or(u32::MAX);
+            let last = u32::try_from(end).unwrap_or(u32::MAX);
+            let shift = u32::try_from(start).unwrap_or(u32::MAX);
+            headings = headings
+                .into_iter()
+                .filter(|heading| heading.page_number >= first && heading.page_number <= last)
+                .map(|mut heading| {
+                    heading.page_number = heading.page_number.saturating_sub(shift);
+                    heading
+                })
+                .collect();
+        }
         let document_metadata = DocumentMetadata {
             title: metadata_string(&document_metadata, "title"),
             author: metadata_string(&document_metadata, "author"),
@@ -283,7 +328,7 @@ impl ConfigDrivenPipeline {
         render_document_with_options_and_report(
             &pdf_pages,
             Some(&document_metadata),
-            &context.heading_entries,
+            &headings,
             options,
         )
     }

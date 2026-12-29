@@ -60,7 +60,7 @@ use crate::layoutspec::LayoutSpec;
 use crate::pps::{lower_psm, PagePresentation};
 use crate::psm::LayoutDocument;
 use crate::render_html;
-use crate::render_pdf::{PdfConformance, RenderOptions, RenderReport};
+use crate::render_pdf::{PageRange, PdfConformance, RenderOptions, RenderReport};
 use crate::render_svg::render_svg;
 
 // ---------------------------------------------------------------------------
@@ -312,6 +312,25 @@ pub fn render_pdf_report(
     let options = RenderOptions {
         font_paths: pipeline.resolved_font_paths_for_renderer(),
         conformance,
+        ..RenderOptions::default()
+    };
+    pipeline.render_with_options(xml, metadata, &options)
+}
+
+/// Like [`render_pdf_report`], rendered to a page range (1-based inclusive;
+/// `None` renders every page). Out-of-range requests are rejected with
+/// [`crate::error::ModelError::Validation`].
+pub fn render_pdf_report_for_pages(
+    xml: &str,
+    pipeline: &ConfigDrivenPipeline,
+    metadata: &Metadata,
+    conformance: PdfConformance,
+    page_range: Option<PageRange>,
+) -> Result<RenderReport> {
+    let options = RenderOptions {
+        font_paths: pipeline.resolved_font_paths_for_renderer(),
+        conformance,
+        page_range,
         ..RenderOptions::default()
     };
     pipeline.render_with_options(xml, metadata, &options)
