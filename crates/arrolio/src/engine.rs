@@ -623,6 +623,14 @@ impl PageGeometries {
     }
 
     fn for_page(&self, page_number: u32) -> &PageGeometry {
+        self.for_page_with_blank(page_number, false)
+    }
+
+    /// Resolves the geometry for `page_number`. `blank` marks a page that
+    /// ends up with no content (e.g. inserted by `force-page-count`), which
+    /// selects a `:blank` master when one exists; the cascade is base,
+    /// parity, `:nth(n)`, `:blank`, `:first`.
+    fn for_page_with_blank(&self, page_number: u32, blank: bool) -> &PageGeometry {
         let mut chosen = &self.base;
         let parity = if page_number.is_multiple_of(2) {
             "left"
@@ -634,6 +642,11 @@ impl PageGeometries {
         }
         if let Some(geometry) = self.pseudo.get(&format!("nth({page_number})")) {
             chosen = geometry;
+        }
+        if blank {
+            if let Some(geometry) = self.pseudo.get("blank") {
+                chosen = geometry;
+            }
         }
         if page_number == 1 {
             if let Some(geometry) = self.pseudo.get("first") {
@@ -3033,7 +3046,8 @@ fn build_document(
             ..
         } = builder;
         diagnostics.extend(page_diagnostics);
-        let geometry = geometries.for_page(number);
+        let blank_page = items.is_empty();
+        let geometry = geometries.for_page_with_blank(number, blank_page);
         let page_width = geometry.media_box.width;
         let page_height = geometry.media_box.height;
         let body = *geometry.body().expect("body region");
@@ -3169,6 +3183,7 @@ fn build_document(
                 generated,
                 geometry,
                 page_master_name,
+                blank_page,
                 master,
                 targets,
                 character_grid,
@@ -3545,9 +3560,9 @@ fn furniture_text_block(
 
 /// CSS page-master keys in cascade order for `page_number`: the base
 /// master, the matching parity pseudo-class (`:left` on even pages,
-/// `:right` on odd pages), `:nth(n)`, and `:first` on page 1 — later keys
-/// win.
-fn css_master_keys(base: &str, page_number: u32) -> Vec<String> {
+/// `:right` on odd pages), `:nth(n)`, `:blank` for a content-less page,
+/// and `:first` on page 1 — later keys win.
+fn css_master_keys(base: &str, page_number: u32, blank: bool) -> Vec<String> {
     let parity = if page_number.is_multiple_of(2) {
         "left"
     } else {
@@ -3555,6 +3570,9 @@ fn css_master_keys(base: &str, page_number: u32) -> Vec<String> {
     };
     let mut keys = vec![base.to_string(), format!("{base}:{parity}")];
     keys.push(format!("{base}:nth({page_number})"));
+    if blank {
+        keys.push(format!("{base}:blank"));
+    }
     if page_number == 1 {
         keys.push(format!("{base}:first"));
     }
@@ -3800,6 +3818,7 @@ fn append_margin_box_regions(
     generated: &crate::layoutspec::Generated,
     geometry: &PageGeometry,
     page_master_name: &str,
+    blank: bool,
     master: &PageMaster,
     targets: &BTreeMap<String, u32>,
     character_grid: Option<CharacterGrid>,
@@ -3815,7 +3834,7 @@ fn append_margin_box_regions(
         .extra
         .get("margin_box_styles")
         .and_then(serde_json::Value::as_object);
-    let keys = css_master_keys(page_master_name, page_number);
+    let keys = css_master_keys(page_master_name, page_number, blank);
     let mut content: BTreeMap<String, &serde_json::Value> = BTreeMap::new();
     let mut region_styles: BTreeMap<String, Style> = BTreeMap::new();
     for key in &keys {

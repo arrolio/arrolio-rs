@@ -295,6 +295,9 @@ fn page_pseudo_matches(pseudo: &PagePseudo, page_number: u32) -> bool {
         PagePseudo::First => page_number == 1,
         PagePseudo::Left => page_number.is_multiple_of(2),
         PagePseudo::Right => !page_number.is_multiple_of(2),
+        // Blankness is a page-content property, not derivable from the page
+        // number alone; heading selectors never match a blank page.
+        PagePseudo::Blank => false,
         PagePseudo::Nth(n) => page_number == *n,
     }
 }
