@@ -2,6 +2,15 @@
 
 ### Other
 
+- Release v0.1.28 by @[object]
+- CSS running elements (position: running + content: element) by @[object]
+- Named page selection (page: <name>) switches the page master by @[object]
+- Gate multicol body flow to horizontal writing by @[object]
+- Multicol body columns with column rules by @[object]
+
+
+### Other
+
 - CSS running elements (position: running + content: element) by @[object]
 - Named page selection (page: <name>) switches the page master by @[object]
 - Gate multicol body flow to horizontal writing by @[object]
