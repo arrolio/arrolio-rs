@@ -312,8 +312,13 @@ pub fn layout_flowables_with_context_and_options(
     };
     let geometries = PageGeometries::new(master, page_master_name, layout_spec);
     let inferred_writing_mode = infer_writing_mode(flowables);
+    // Multi-column body division applies to horizontal text flow. Vertical
+    // writing (`tb_rl` / `tb_lr`) already progresses through columns along
+    // its block axis, and a vertical page master's `columns` may be
+    // declared purely as a hint for classical 界行 furniture.
+    let columns_enabled = inferred_writing_mode.is_none();
 
-    let mut state = PagedState::new(&geometries, character_grid, options);
+    let mut state = PagedState::new(&geometries, character_grid, options, columns_enabled);
     context.page_number = state.page_number;
 
     for (index, flowable) in flowables.iter().enumerate() {
@@ -716,8 +721,12 @@ struct PagedState<'a> {
     options: LayoutOptions,
     geometries: &'a PageGeometries,
     /// Multi-column body flow for the active page, when its page master
-    /// declares more than one body column.
+    /// declares more than one body column and the document flows
+    /// horizontally.
     columns: Option<ColumnFlow>,
+    /// Whether `PageMaster::columns` divides the body into columns for
+    /// this layout pass (false for vertical-writing documents).
+    columns_enabled: bool,
     /// True at the top of a new column: the next flowable placed there
     /// drops its space-before, the same way a fresh page does.
     column_top: bool,
@@ -728,6 +737,7 @@ impl<'a> PagedState<'a> {
         geometries: &'a PageGeometries,
         character_grid: Option<CharacterGrid>,
         options: LayoutOptions,
+        columns_enabled: bool,
     ) -> Self {
         let (body, page_height, columns) = {
             let geometry = geometries.for_page(1);
@@ -735,9 +745,9 @@ impl<'a> PagedState<'a> {
             (
                 body,
                 geometry.media_box.height,
-                geometry
-                    .columns
-                    .clone()
+                columns_enabled
+                    .then(|| geometry.columns.clone())
+                    .flatten()
                     .map(|columns| ColumnFlow::new(columns, body)),
             )
         };
@@ -760,6 +770,7 @@ impl<'a> PagedState<'a> {
             options,
             geometries,
             columns,
+            columns_enabled,
             column_top: false,
         }
     }
@@ -772,9 +783,9 @@ impl<'a> PagedState<'a> {
             (
                 body,
                 geometry.media_box.height,
-                geometry
-                    .columns
-                    .clone()
+                self.columns_enabled
+                    .then(|| geometry.columns.clone())
+                    .flatten()
                     .map(|columns| ColumnFlow::new(columns, body)),
             )
         };
@@ -3203,7 +3214,7 @@ fn build_document(
                 character_grid,
             ));
         }
-        if !blank_page {
+        if !blank_page && inferred_writing_mode.is_none() {
             if let Some(columns) = geometry.columns.as_ref() {
                 append_column_rules(
                     &mut body_items,
