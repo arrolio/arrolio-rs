@@ -23,7 +23,7 @@ use arrolio::config_driven_pipeline::ConfigDrivenPipeline;
 use arrolio::content_model::Metadata;
 use arrolio::diagnostics::{Diagnostic, Severity};
 use arrolio::facade;
-use arrolio::render_pdf::PdfConformance;
+use arrolio::render_pdf::{PageRange, PdfConformance};
 
 const PROGRAM: &str = "arrolio";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -54,7 +54,7 @@ Run `arrolio <command> --help` for command-specific usage.
 
 const RENDER_HELP: &str = "\
 Usage: arrolio render --flavor <dir> <input.xml> [-o out.pdf]
-                      [--format pdf|svg|html|epub]
+                      [--format pdf|svg|html|epub] [--pages <range>]
                       [--strict] [--conformance <profile>] [--metadata key=value]...
 
 Render flavor XML input to PDF (default), SVG preview pages, fixed-layout
@@ -68,6 +68,8 @@ Options:
   --flavor <dir>        Flavor directory (layout_spec, adapter_rules, flow_rules)
   --format <fmt>        Output format: pdf (default), svg, html or epub
   -o, --output <path>   Write the rendered output to <path> instead of stdout
+  --pages <range>       Render only this page range: N, N-M, N- or -M
+                        (1-based, inclusive; --format pdf or svg)
   --strict              Enable strict font registration
   --conformance <p>     PDF conformance profile: pdfa4, pdfa4f, pdfa4e, pdfua2
                         (--format pdf only)
@@ -580,7 +582,14 @@ fn print_command_help(topic: &str) -> Result<(), CliError> {
 fn cmd_render(args: &[String]) -> Result<(), CliError> {
     let parsed = parse_options(
         args,
-        &["--flavor", "-o", "--format", "--conformance", "--metadata"],
+        &[
+            "--flavor",
+            "-o",
+            "--format",
+            "--conformance",
+            "--metadata",
+            "--pages",
+        ],
         &["--strict"],
     )?;
     if parsed.help {
@@ -592,17 +601,33 @@ fn cmd_render(args: &[String]) -> Result<(), CliError> {
     let metadata = metadata_from(&parsed)?;
     let conformance = conformance_from(&parsed)?;
     let format = render_format_from(&parsed)?;
+    let page_range = parsed
+        .last("--pages")
+        .map(PageRange::parse)
+        .transpose()
+        .map_err(|error| CliError::usage(error.to_string()))?;
     if format != RenderFormat::Pdf && conformance != PdfConformance::None {
         return Err(CliError::usage(
             "--conformance is only supported with --format pdf",
+        ));
+    }
+    if page_range.is_some() && !matches!(format, RenderFormat::Pdf | RenderFormat::Svg) {
+        return Err(CliError::usage(
+            "--pages is only supported with --format pdf or svg",
         ));
     }
     let xml = read_text(&input)?;
     let pipeline = load_pipeline(&flavor, parsed.flag("--strict"))?;
     match format {
         RenderFormat::Pdf => {
-            let report = facade::render_pdf_report(&xml, &pipeline, &metadata, conformance)
-                .map_err(|error| CliError::runtime(error.to_string()))?;
+            let report = facade::render_pdf_report_for_pages(
+                &xml,
+                &pipeline,
+                &metadata,
+                conformance,
+                page_range,
+            )
+            .map_err(|error| CliError::runtime(error.to_string()))?;
             print_diagnostics_summary(&report.diagnostics);
             write_bytes(output_path.as_deref(), &report.bytes)
         }
@@ -611,7 +636,11 @@ fn cmd_render(args: &[String]) -> Result<(), CliError> {
                 .map_err(|error| CliError::runtime(error.to_string()))?;
             print_diagnostics_summary(&layout.psm.diagnostics);
             let documents = facade::render_svg_pages(&layout);
-            write_svg_pages(output_path.as_deref(), &layout, &documents)
+            let indices = page_range
+                .map(|range| range.indices(layout.pps.len()))
+                .transpose()
+                .map_err(|error| CliError::validation(error.to_string()))?;
+            write_svg_pages(output_path.as_deref(), &layout, &documents, indices)
         }
         RenderFormat::Html => {
             let layout = facade::layout_flavor(&xml, &pipeline, &metadata)
@@ -635,22 +664,36 @@ fn write_svg_pages(
     output_path: Option<&str>,
     layout: &facade::PipelineOutput,
     documents: &[String],
+    indices: Option<(usize, usize)>,
 ) -> Result<(), CliError> {
+    let selected: Vec<(u32, &String)> = layout
+        .pps
+        .iter()
+        .zip(documents)
+        .enumerate()
+        .filter(|(index, _)| indices.is_none_or(|(start, end)| *index >= start && *index < end))
+        .map(|(_, (page, document))| (page.page.number, document))
+        .collect();
     match output_path {
         None => {
-            for document in documents {
+            for (_, document) in &selected {
                 write_stdout(document.as_bytes())?;
             }
             Ok(())
         }
-        Some(path) if documents.len() > 1 => {
-            for (page, document) in layout.pps.iter().zip(documents) {
-                let page_path = format!("{path}.p{}.svg", page.page.number);
+        Some(path) if selected.len() > 1 => {
+            for (page, document) in &selected {
+                let page_path = format!("{path}.p{page}.svg");
                 write_text(Some(&page_path), document)?;
             }
             Ok(())
         }
-        Some(path) => write_text(Some(path), documents.first().map_or("", String::as_str)),
+        Some(path) => write_text(
+            Some(path),
+            selected
+                .first()
+                .map_or("", |(_, document)| document.as_str()),
+        ),
     }
 }
 
