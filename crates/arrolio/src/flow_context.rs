@@ -38,6 +38,24 @@ impl HeadingEntry {
     }
 }
 
+/// A CSS running element (`position: running(<name>)`) value for one name
+/// on one page: assignments are recorded in document order as the engine
+/// lays out the flow, and `content: element(<name> [, policy])` margin
+/// boxes select the first/last registered value on or before the page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RunningElementValue {
+    /// First assignment on this page, or the value carried in from the
+    /// previous page when the name is not assigned here.
+    pub first: String,
+    /// Last assignment on or before this page.
+    pub last: String,
+    /// Value in effect at the start of the page (the last assignment on
+    /// an earlier page; empty when there is none).
+    pub start: String,
+    /// True when the name was assigned on this page.
+    pub assigned_on_page: bool,
+}
+
 /// Per-page page furniture computed at finalize time: the active page
 /// sequence role, formatted header/footer text, resolved alignments and
 /// the page title template. Mirrors the header/footer/title fields of
@@ -56,6 +74,9 @@ pub struct PageFurniture {
     /// Resolved `generated.counters` values on this page (`name ->
     /// formatted value`).
     pub counters: BTreeMap<String, String>,
+    /// Active CSS running element values on this page
+    /// (`name -> value`), from `position: running(<name>)` flowables.
+    pub running_elements: BTreeMap<String, RunningElementValue>,
 }
 
 /// Layout-pass state: page number/count, first-seen citation pages,

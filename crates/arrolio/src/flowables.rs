@@ -84,6 +84,10 @@ pub struct TextStyle {
     /// a page break when the current page already carries content. `None`
     /// keeps the active named page (CSS `page` is inherited).
     pub page: Option<String>,
+    /// Running element name (`position: running(<name>)`): the flowable is
+    /// lifted out of the body flow and registers its text on the current
+    /// page for `content: element(<name>)` margin boxes.
+    pub running: Option<String>,
     pub line_break: LineBreak,
     /// Writing mode: `LrTb` (default) or a vertical mode (`TbRl` /
     /// `TbLr`) that lays the text out in columns.
@@ -140,6 +144,7 @@ impl Default for TextStyle {
             page_break_before: false,
             page_break_after: false,
             page: None,
+            running: None,
             line_break: LineBreak::Greedy,
             writing_mode: WritingMode::LrTb,
             text_orientation: TextOrientation::Mixed,
@@ -217,6 +222,7 @@ impl From<&crate::style::Definition> for TextStyle {
             page_break_before: definition.page_break_before,
             page_break_after: definition.page_break_after,
             page: definition.page.clone(),
+            running: definition.running.clone(),
             line_break: LineBreak::from_name(&definition.line_break),
             writing_mode: definition.writing_mode.unwrap_or(WritingMode::LrTb),
             text_orientation: definition
@@ -537,7 +543,9 @@ fn contains_math_operator(text: &str) -> bool {
 pub enum PlacedBox {
     Text(PlacedTextBlock),
     Image(PlacedImage),
-    RotatedText(PlacedRotatedText),
+    /// Boxed: a rotated text box carries a full `TextStyle`, which would
+    /// otherwise dominate the size of this enum.
+    RotatedText(Box<PlacedRotatedText>),
     Rect(PlacedRect),
 }
 
@@ -2437,7 +2445,7 @@ impl RotatedText {
             line_height: line_h,
             style: self.style.clone(),
         };
-        (vec![PlacedBox::RotatedText(placed)], 0.0)
+        (vec![PlacedBox::RotatedText(Box::new(placed))], 0.0)
     }
 
     pub fn splittable(&self) -> bool {
@@ -2758,6 +2766,31 @@ impl Flowable {
             }
         };
         style.page.as_deref()
+    }
+
+    /// The flowable's running element name (`position: running(<name>)`),
+    /// when the flowable is lifted out of flow into a running header or
+    /// footer.
+    pub fn running_element(&self) -> Option<&str> {
+        let style = match self {
+            Flowable::Text(flowable) => &flowable.style,
+            Flowable::Heading(heading) => heading.style(),
+            Flowable::FootnoteMarker(marker) => &marker.style,
+            Flowable::List(list) => &list.style,
+            Flowable::Note(note) => &note.style,
+            Flowable::Group(group) => &group.style,
+            Flowable::Figure(figure) => &figure.style,
+            Flowable::RotatedText(rotated) => &rotated.style,
+            Flowable::PositionedBlock(positioned) => &positioned.style,
+            Flowable::TwoColumnBlock(block) => &block.style,
+            Flowable::Table(table) => &table.style,
+            Flowable::TocLine(line) => &line.style,
+            Flowable::Image(image) => &image.style,
+            Flowable::Spacer(_) | Flowable::PageBreak(_) | Flowable::PageSequence(_) => {
+                return None
+            }
+        };
+        style.running.as_deref()
     }
 
     /// Clone with the flowable's leading margin (`space_before`) cleared.

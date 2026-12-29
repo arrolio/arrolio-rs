@@ -919,6 +919,10 @@ struct Compiler {
     target_keys: BTreeSet<String>,
     bookmarks: BTreeMap<String, BookmarkState>,
     streams: BTreeMap<String, StreamSpec>,
+    /// Running element names declared by `position: running(<name>)`
+    /// rules; `content: element(<name>)` references are validated
+    /// against this set at finalize time.
+    running_names: BTreeSet<String>,
 }
 
 impl Compiler {
@@ -1225,6 +1229,11 @@ impl Compiler {
         match parse_style_property(property, value) {
             Ok(parsed) => {
                 for (slot, slot_value) in parsed {
+                    if slot == "running" {
+                        if let SlotValue::Text(name) = &slot_value {
+                            self.running_names.insert(name.clone());
+                        }
+                    }
                     declarations.push(ParsedDeclaration {
                         slot,
                         value: slot_value,
@@ -1769,6 +1778,28 @@ fn parse_column_rule_shorthand(
     Some((width, style, color))
 }
 
+/// Parses the CSS `position` property: `running(<name>)` declares a
+/// running element (`running` slot); every other position value is
+/// unsupported. A malformed `running()` argument is invalid.
+fn parse_position_property(value: &str) -> Result<Vec<(String, SlotValue)>, PropertyProblem> {
+    let trimmed = value.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"running(") {
+        if bytes.len() < 9 || bytes[bytes.len() - 1] != b')' {
+            return Err(PropertyProblem::Invalid);
+        }
+        let name = trimmed[8..trimmed.len() - 1].trim();
+        if is_ident(name) {
+            return Ok(vec![(
+                "running".to_string(),
+                SlotValue::Text(name.to_string()),
+            )]);
+        }
+        return Err(PropertyProblem::Invalid);
+    }
+    Err(PropertyProblem::Unsupported)
+}
+
 fn parse_style_property(
     property: &str,
     value: &str,
@@ -1970,6 +2001,7 @@ fn parse_style_property(
                 Err(PropertyProblem::Invalid)
             }
         }
+        "position" => parse_position_property(trimmed),
         "float" => match trimmed.to_ascii_lowercase().as_str() {
             "footnote" | "top" | "bottom" | "left" | "right" | "inside" | "outside"
             | "inline-start" | "inline-end" | "none" => {
@@ -2470,6 +2502,24 @@ fn parse_content_function(
             }
             object.insert("kind".to_string(), Value::String("leader".to_string()));
             object.insert("value".to_string(), Value::String(value.trim().to_string()));
+        }
+        "element" => {
+            let parts = split_top_level(args, ',');
+            let raw_name = parts.first().map(|part| unquote(part)).unwrap_or_default();
+            let name = raw_name.trim();
+            if !is_ident(name) {
+                return Err("element() requires a custom identifier".to_string());
+            }
+            object.insert("kind".to_string(), Value::String("element".to_string()));
+            object.insert("name".to_string(), Value::String(name.to_string()));
+            if let Some(policy) = parts.get(1).map(|part| unquote(part)) {
+                if !policy.trim().is_empty() {
+                    object.insert(
+                        "policy".to_string(),
+                        Value::String(policy.trim().to_string()),
+                    );
+                }
+            }
         }
         "attr" => {
             let value = unquote(args);
@@ -3857,6 +3907,27 @@ impl Compiler {
                 faces.push(Value::Object(object));
             }
             generated_extra.insert("font_faces".to_string(), Value::Array(faces));
+        }
+        // Every `element(<name>)` margin-box reference must name a running
+        // element declared by some `position: running(<name>)` rule.
+        let referenced_running: BTreeSet<String> = running_extra
+            .values()
+            .filter_map(Value::as_object)
+            .flat_map(|regions| regions.values())
+            .filter_map(|entry| entry.get("parts").and_then(Value::as_array))
+            .flatten()
+            .filter(|part| part.get("kind").and_then(Value::as_str) == Some("element"))
+            .filter_map(|part| part.get("name").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        for name in referenced_running {
+            if !self.running_names.contains(&name) {
+                self.diag(
+                    "ARO-CSS-004",
+                    format!(
+                        "Running element `{name}` referenced by element({name}) is not declared by any position: running({name}) rule"
+                    ),
+                );
+            }
         }
         if !running_extra.is_empty() {
             generated_extra.insert("running_content".to_string(), Value::Object(running_extra));

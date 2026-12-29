@@ -11,7 +11,7 @@ use crate::common::{
 use crate::diagnostics::{
     Diagnostic, DiagnosticSource, DiagnosticSourceObject, DiagnosticStage, Severity,
 };
-use crate::flow_context::{FlowContext, HeadingEntry, PageFurniture};
+use crate::flow_context::{FlowContext, HeadingEntry, PageFurniture, RunningElementValue};
 use crate::flowables::{
     margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, ImageFlowable, ListFlowable,
     ListMarker, NoteFlowable, NoteLabelMode, PageSequenceStart, PlacedBox, PlacedRect,
@@ -132,6 +132,7 @@ impl PageBuilder {
             title_text: self.title_template.clone(),
             strings,
             counters,
+            running_elements: BTreeMap::new(),
         }
     }
 }
@@ -348,6 +349,22 @@ pub fn layout_flowables_with_context_and_options(
             _ => {}
         }
 
+        if let Some(name) = flowable.running_element() {
+            if let Some(text) = flowable_running_text(flowable) {
+                // A running element is lifted out of the body flow: its
+                // text registers on the page the flow has reached. When the
+                // current page is already full, the value belongs to the
+                // next page (where the following content would continue).
+                if state.current.remaining(state.flow_body.y) <= 0.5
+                    && !state.current.items.is_empty()
+                {
+                    state.next_frame();
+                }
+                state.register_running_element(name, text);
+                context.page_number = state.page_number;
+                continue;
+            }
+        }
         if let Some(named) = flowable.named_page() {
             if state.page_name.as_deref() != Some(named) {
                 state.switch_named_page(named);
@@ -390,7 +407,8 @@ pub fn layout_flowables_with_context_and_options(
     }
 
     let page_number = state.page_number;
-    let pages = state.into_pages();
+    let (pages, running_assignments) = state.into_pages();
+    let page_running = resolve_running_elements(&running_assignments, pages.len());
     let generated = layout_spec.and_then(|spec| spec.generated.as_ref());
     let page_strings =
         crate::resolver::resolve_page_strings(generated, &context.heading_entries, pages.len());
@@ -399,7 +417,7 @@ pub fn layout_flowables_with_context_and_options(
         &context.heading_entries,
         pages.len(),
     );
-    let furniture: Vec<PageFurniture> = pages
+    let mut furniture: Vec<PageFurniture> = pages
         .iter()
         .enumerate()
         .map(|(index, page)| {
@@ -409,6 +427,9 @@ pub fn layout_flowables_with_context_and_options(
             )
         })
         .collect();
+    for (index, page_furniture) in furniture.iter_mut().enumerate() {
+        page_furniture.running_elements = page_running.get(index).cloned().unwrap_or_default();
+    }
     context.page_number = page_number;
     context.page_count = Some(u32::try_from(pages.len()).unwrap_or(u32::MAX));
     context.pages = furniture.clone();
@@ -817,6 +838,17 @@ struct PagedState<'a> {
     /// Active named page master (CSS `page: <name>`); `None` selects the
     /// base page master.
     page_name: Option<String>,
+    /// Lifted `position: running(<name>)` flowables in document order.
+    running: Vec<RunningElementAssignment>,
+}
+
+/// A `position: running(<name>)` flowable lifted out of the body flow: its
+/// text registers on `page` and feeds `content: element(<name>)` margin
+/// boxes on that page and following pages.
+struct RunningElementAssignment {
+    page: u32,
+    name: String,
+    text: String,
 }
 
 impl<'a> PagedState<'a> {
@@ -860,6 +892,7 @@ impl<'a> PagedState<'a> {
             columns_enabled,
             column_top: false,
             page_name: None,
+            running: Vec::new(),
         }
     }
 
@@ -1015,9 +1048,20 @@ impl<'a> PagedState<'a> {
         self.current.previous_space_after = 0.0;
     }
 
-    fn into_pages(mut self) -> Vec<PageBuilder> {
+    fn into_pages(mut self) -> (Vec<PageBuilder>, Vec<RunningElementAssignment>) {
         self.pages.push(self.current);
-        self.pages
+        (self.pages, self.running)
+    }
+
+    /// Registers a running element (`position: running(<name>)` flowable)
+    /// on the current page.
+    fn register_running_element(&mut self, name: &str, text: String) {
+        let page = self.page_number;
+        self.running.push(RunningElementAssignment {
+            page,
+            name: name.to_string(),
+            text,
+        });
     }
 
     /// Keep-together: an atomic flowable taller than the page remainder
@@ -3229,6 +3273,78 @@ fn infer_writing_mode(flowables: &[Flowable]) -> Option<WritingMode> {
         .find(|mode| mode.vertical())
 }
 
+/// Text a `position: running(<name>)` flowable registers: the paragraph
+/// runs of text and headings, a ToC line's title, and the concatenated
+/// parts of group/figure composites. Other flowable kinds register no text
+/// and stay in the body flow.
+fn flowable_running_text(flowable: &Flowable) -> Option<String> {
+    match flowable {
+        Flowable::Text(text) => Some(
+            text.runs
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>(),
+        ),
+        Flowable::Heading(heading) => Some(heading.full_text()),
+        Flowable::TocLine(line) => Some(line.title.clone()),
+        Flowable::Group(group) => flowable_parts_running_text(&group.parts),
+        Flowable::Figure(figure) => flowable_parts_running_text(figure.parts()),
+        _ => None,
+    }
+}
+
+fn flowable_parts_running_text(parts: &[Flowable]) -> Option<String> {
+    let texts: Vec<String> = parts
+        .iter()
+        .filter_map(flowable_running_text)
+        .filter(|text| !text.is_empty())
+        .collect();
+    (!texts.is_empty()).then(|| texts.join(" "))
+}
+
+/// Resolves running element assignments (recorded in document order) into
+/// per-page values. A page carries the last assignment from earlier pages
+/// until a new assignment replaces it; `first` is the first assignment on
+/// the page (or the carried value), `last` the last assignment on or before
+/// the page, and `start` the value in effect at the start of the page.
+fn resolve_running_elements(
+    assignments: &[RunningElementAssignment],
+    page_count: usize,
+) -> Vec<BTreeMap<String, RunningElementValue>> {
+    let mut pages = vec![BTreeMap::new(); page_count];
+    let mut carried: BTreeMap<String, String> = BTreeMap::new();
+    for (index, page) in pages.iter_mut().enumerate() {
+        let page_number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        let start = carried.clone();
+        for assignment in assignments.iter().filter(|item| item.page == page_number) {
+            let entry =
+                page.entry(assignment.name.clone())
+                    .or_insert_with(|| RunningElementValue {
+                        first: assignment.text.clone(),
+                        last: assignment.text.clone(),
+                        start: start.get(&assignment.name).cloned().unwrap_or_default(),
+                        assigned_on_page: true,
+                    });
+            entry.last = assignment.text.clone();
+            carried.insert(assignment.name.clone(), assignment.text.clone());
+        }
+        for (name, value) in &carried {
+            if !page.contains_key(name) {
+                page.insert(
+                    name.clone(),
+                    RunningElementValue {
+                        first: value.clone(),
+                        last: value.clone(),
+                        start: value.clone(),
+                        assigned_on_page: false,
+                    },
+                );
+            }
+        }
+    }
+    pages
+}
+
 fn flowable_writing_mode(flowable: &Flowable) -> Option<WritingMode> {
     match flowable {
         Flowable::Text(text) => Some(text.style.writing_mode),
@@ -3282,6 +3398,7 @@ fn build_document(
     let mut header_fragments = Vec::new();
     let mut footer_fragments = Vec::new();
     let mut diagnostics = Vec::new();
+    let mut reported_missing_running: BTreeSet<String> = BTreeSet::new();
     for (builder, page_furniture) in pages.into_iter().zip(furniture.iter()) {
         let PageBuilder {
             number,
@@ -3450,6 +3567,8 @@ fn build_document(
         if let Some(generated) = layout_spec.and_then(|spec| spec.generated.as_ref()) {
             append_margin_box_regions(
                 &mut regions,
+                &mut diagnostics,
+                &mut reported_missing_running,
                 number,
                 page_furniture,
                 generated,
@@ -4099,6 +4218,7 @@ fn evaluate_margin_box_parts(
     strings: &BTreeMap<String, String>,
     counters: &BTreeMap<String, String>,
     targets: &BTreeMap<String, u32>,
+    running_elements: &BTreeMap<String, RunningElementValue>,
 ) -> String {
     let mut text = String::new();
     for part in parts {
@@ -4124,6 +4244,27 @@ fn evaluate_margin_box_parts(
             "counter" | "counters" => {
                 if let Some(value) = name.and_then(|name| counters.get(name)) {
                     text.push_str(value);
+                }
+            }
+            "element" => {
+                if let Some(value) = name.and_then(|name| running_elements.get(name)) {
+                    let policy = object
+                        .get("policy")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("first");
+                    let selected = match policy {
+                        "last" => value.last.as_str(),
+                        "start" => value.start.as_str(),
+                        "first-except" => {
+                            if value.assigned_on_page {
+                                ""
+                            } else {
+                                value.first.as_str()
+                            }
+                        }
+                        _ => value.first.as_str(),
+                    };
+                    text.push_str(selected);
                 }
             }
             "target-counter" => {
@@ -4186,6 +4327,8 @@ fn margin_box_text_style(style: Option<&Style>, align: Alignment) -> TextStyle {
 #[allow(clippy::too_many_arguments)]
 fn append_margin_box_regions(
     regions: &mut Vec<Region>,
+    diagnostics: &mut Vec<Diagnostic>,
+    reported_missing_running: &mut BTreeSet<String>,
     page_number: u32,
     page_furniture: &PageFurniture,
     generated: &crate::layoutspec::Generated,
@@ -4235,11 +4378,45 @@ fn append_margin_box_regions(
         let Some(parts) = value.get("parts").and_then(serde_json::Value::as_array) else {
             continue;
         };
+        for part in parts {
+            if part.get("kind").and_then(serde_json::Value::as_str) != Some("element") {
+                continue;
+            }
+            let Some(element) = part.get("name").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            if page_furniture.running_elements.contains_key(element)
+                || !reported_missing_running.insert(element.to_string())
+            {
+                continue;
+            }
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "running_element".to_string(),
+                serde_json::Value::String(element.to_string()),
+            );
+            extra.insert(
+                "region".to_string(),
+                serde_json::Value::String(name.clone()),
+            );
+            push_diagnostic(
+                diagnostics,
+                "ARO-ENGINE-007",
+                Severity::Warning,
+                DiagnosticStage::Engine,
+                Some(page_number),
+                format!(
+                    "unknown running element `{element}` in element(); the margin box is empty"
+                ),
+                extra,
+            );
+        }
         let text = evaluate_margin_box_parts(
             parts,
             &page_furniture.strings,
             &page_furniture.counters,
             targets,
+            &page_furniture.running_elements,
         );
         if text.is_empty() {
             continue;

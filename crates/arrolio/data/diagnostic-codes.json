@@ -271,6 +271,14 @@
         "07-css-paged-media-evaluator.md"
       ]
     },
+    "ARO-CSS-004": {
+      "severity": "warning",
+      "stage": "frontend-css",
+      "summary": "Running element referenced by element() is not declared by any position: running() rule.",
+      "docs": [
+        "07-css-paged-media-evaluator.md"
+      ]
+    },
     "ARO-ENGINE-001": {
       "severity": "error",
       "stage": "engine",
@@ -315,6 +323,14 @@
       "severity": "warning",
       "stage": "engine",
       "summary": "Unknown named page master; the base page master is used instead.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
+    },
+    "ARO-ENGINE-007": {
+      "severity": "warning",
+      "stage": "engine",
+      "summary": "Running element referenced by element() has no registered value; the margin box is empty.",
       "docs": [
         "03-paged-stream-model.md"
       ]

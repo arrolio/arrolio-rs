@@ -2213,6 +2213,11 @@ fn apply_common_style(target: &mut TextStyle, style: &CommonStyle) {
             target.page = Some(page.to_string());
         }
     }
+    if let Some(running) = style.extra.get("running").and_then(|value| value.as_str()) {
+        if !running.trim().is_empty() {
+            target.running = Some(running.trim().to_string());
+        }
+    }
     if let Some(space) = &style.space {
         if let Some(before) = space.before.as_ref().and_then(length_to_pt) {
             target.margin_top = before;
