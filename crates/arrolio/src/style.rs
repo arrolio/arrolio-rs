@@ -302,6 +302,9 @@ pub struct Definition {
     /// (`hyphenation_lang` / `hyphenation-lang`), e.g. `en`. `None` when
     /// unset; no built-in dictionaries are registered by default.
     pub hyphenation_lang: Option<String>,
+    /// Named page (`page: <name>`): the named page master this style's
+    /// flowables switch to. `None` when unset or `auto`.
+    pub page: Option<String>,
     pub text_transform: Option<StyleValue>,
 }
 
@@ -346,6 +349,7 @@ impl Default for Definition {
             font_kerning: false,
             hyphenate: false,
             hyphenation_lang: None,
+            page: None,
             text_transform: None,
         }
     }
@@ -413,6 +417,7 @@ impl Definition {
             font_kerning: font_kerning_value(&get("font_kerning")),
             hyphenate: hyphenate_value(&get("hyphenate")),
             hyphenation_lang: hyphenation_lang_value(&get("hyphenation_lang")),
+            page: page_value(&get("page")),
             text_transform: optional("text_transform"),
         }
     }
@@ -574,6 +579,13 @@ impl Definition {
             },
         );
         map.insert(
+            "page".to_string(),
+            match &self.page {
+                Some(page) => StyleValue::Str(page.clone()),
+                None => StyleValue::Null,
+            },
+        );
+        map.insert(
             "text_transform".to_string(),
             self.text_transform.clone().unwrap_or(StyleValue::Null),
         );
@@ -594,6 +606,7 @@ fn normalized_style_key(key: &str) -> &str {
         "font-kerning" => "font_kerning",
         "hyphens" => "hyphenate",
         "hyphenation-lang" => "hyphenation_lang",
+        "page-name" => "page",
         other => other,
     }
 }
@@ -699,6 +712,22 @@ fn hyphenate_value(value: &StyleValue) -> bool {
 
 /// Normalizes the `hyphenation_lang` style attribute: a non-blank language
 /// tag is kept verbatim; blank and `none`/`false` values yield `None`.
+/// Normalizes the `page` style attribute: a named page master name, or
+/// `None` for unset / `auto`.
+fn page_value(value: &StyleValue) -> Option<String> {
+    match value {
+        StyleValue::Str(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        _ => None,
+    }
+}
+
 fn hyphenation_lang_value(value: &StyleValue) -> Option<String> {
     match value {
         StyleValue::Null => None,

@@ -47,6 +47,7 @@ fn style() -> TextStyle {
         keep_with_next: false,
         page_break_before: false,
         page_break_after: false,
+        page: None,
         line_break: LineBreak::Greedy,
         writing_mode: WritingMode::LrTb,
         text_orientation: Default::default(),
@@ -114,6 +115,7 @@ fn flowable_keep_rules_and_min_keep_height() {
         keep_with_next: true,
         page_break_before: true,
         page_break_after: true,
+        page: None,
         ..style()
     };
     let text_flowable = Flowable::Text(text_flowable_with("one two three", marked_style));

@@ -55,6 +55,7 @@ fn text_style(writing_mode: WritingMode) -> TextStyle {
         keep_with_next: false,
         page_break_before: false,
         page_break_after: false,
+        page: None,
         line_break: arrolio::flowables::LineBreak::Greedy,
         writing_mode,
         text_orientation: Default::default(),

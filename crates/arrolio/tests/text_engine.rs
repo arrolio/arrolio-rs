@@ -341,6 +341,7 @@ fn base_style() -> TextStyle {
         keep_with_next: false,
         page_break_before: false,
         page_break_after: false,
+        page: None,
         line_break: LineBreak::Greedy,
         writing_mode: WritingMode::LrTb,
         text_orientation: Default::default(),

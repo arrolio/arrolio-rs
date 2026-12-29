@@ -68,6 +68,9 @@ struct PageBuilder {
     footer_align: Alignment,
     title_template: Option<String>,
     character_grid: Option<CharacterGrid>,
+    /// Active named page master for this page (CSS `page: <name>`), `None`
+    /// for the base master.
+    page_name: Option<String>,
 }
 
 impl PageBuilder {
@@ -91,6 +94,7 @@ impl PageBuilder {
             footer_align: Alignment::Center,
             title_template: None,
             character_grid: None,
+            page_name: None,
         }
     }
 
@@ -344,6 +348,11 @@ pub fn layout_flowables_with_context_and_options(
             _ => {}
         }
 
+        if let Some(named) = flowable.named_page() {
+            if state.page_name.as_deref() != Some(named) {
+                state.switch_named_page(named);
+            }
+        }
         if flowable.page_break_before() && !state.current.fresh {
             state.open_page();
         }
@@ -603,39 +612,19 @@ fn resolved_target_pages(
     targets
 }
 
-/// Per-page geometry: the base page master's geometry plus any CSS
-/// page-selector masters (`<name>:left`, `<name>:right`, `<name>:nth(n)`,
-/// `<name>:first`) found in `layout_spec.page_masters`. `for_page` picks
-/// the geometry for a page number in the same cascade order the margin-box
-/// running content uses — base, parity, `:nth(n)`, `:first` (later wins).
-struct PageGeometries {
+/// One page master's geometry: the base geometry plus its CSS page
+/// selector pseudo masters (`<name>:left`, `<name>:right`,
+/// `<name>:nth(n)`, `<name>:blank`, `<name>:first`). The cascade is base,
+/// parity, `:nth(n)`, `:blank`, `:first` — later keys win.
+struct PageGeometrySet {
     base: PageGeometry,
     pseudo: BTreeMap<String, PageGeometry>,
 }
 
-impl PageGeometries {
-    fn new(master: &PageMaster, page_master_name: &str, layout_spec: Option<&LayoutSpec>) -> Self {
-        let base = master.geometry(page_master_name);
-        let mut pseudo = BTreeMap::new();
-        if let Some(spec) = layout_spec {
-            let prefix = format!("{page_master_name}:");
-            for (key, page_master) in &spec.page_masters {
-                if let Some(pseudo_class) = key.strip_prefix(&prefix) {
-                    pseudo.insert(pseudo_class.to_string(), page_master.geometry(key));
-                }
-            }
-        }
-        Self { base, pseudo }
-    }
-
-    fn for_page(&self, page_number: u32) -> &PageGeometry {
-        self.for_page_with_blank(page_number, false)
-    }
-
+impl PageGeometrySet {
     /// Resolves the geometry for `page_number`. `blank` marks a page that
     /// ends up with no content (e.g. inserted by `force-page-count`), which
-    /// selects a `:blank` master when one exists; the cascade is base,
-    /// parity, `:nth(n)`, `:blank`, `:first`.
+    /// selects a `:blank` master when one exists.
     fn for_page_with_blank(&self, page_number: u32, blank: bool) -> &PageGeometry {
         let mut chosen = &self.base;
         let parity = if page_number.is_multiple_of(2) {
@@ -660,6 +649,101 @@ impl PageGeometries {
             }
         }
         chosen
+    }
+}
+
+/// Per-page geometry: the base page master's set (the caller-supplied
+/// `page_master_name`) plus every named page master's set found in
+/// `layout_spec.page_masters` (`@page chapter`, `@page chapter:left`, ...).
+/// A page selects a named set through the flow's active CSS named page
+/// (`page: <name>`); within the selected set the pseudo-class cascade
+/// resolves the geometry.
+struct PageGeometries {
+    base_name: String,
+    base: PageGeometrySet,
+    named: BTreeMap<String, PageGeometrySet>,
+}
+
+impl PageGeometries {
+    fn new(master: &PageMaster, page_master_name: &str, layout_spec: Option<&LayoutSpec>) -> Self {
+        let base_geometry = master.geometry(page_master_name);
+        let mut pseudo = BTreeMap::new();
+        let mut named_bases: BTreeMap<String, PageGeometry> = BTreeMap::new();
+        let mut named_pseudo: BTreeMap<String, BTreeMap<String, PageGeometry>> = BTreeMap::new();
+        if let Some(spec) = layout_spec {
+            for (key, page_master) in &spec.page_masters {
+                let (name, pseudo_class) = match key.split_once(':') {
+                    Some((name, rest)) => (name, Some(rest)),
+                    None => (key.as_str(), None),
+                };
+                if name == page_master_name {
+                    if let Some(pseudo_class) = pseudo_class {
+                        pseudo.insert(pseudo_class.to_string(), page_master.geometry(key));
+                    }
+                    continue;
+                }
+                match pseudo_class {
+                    None => {
+                        named_bases.insert(name.to_string(), page_master.geometry(key));
+                    }
+                    Some(rest) => {
+                        named_pseudo
+                            .entry(name.to_string())
+                            .or_default()
+                            .insert(rest.to_string(), page_master.geometry(key));
+                    }
+                }
+            }
+        }
+        let mut named: BTreeMap<String, PageGeometrySet> = BTreeMap::new();
+        for (name, base) in named_bases {
+            let pseudo = named_pseudo.remove(&name).unwrap_or_default();
+            named.insert(name, PageGeometrySet { base, pseudo });
+        }
+        for (name, pseudo) in named_pseudo {
+            named.insert(
+                name,
+                PageGeometrySet {
+                    base: base_geometry.clone(),
+                    pseudo,
+                },
+            );
+        }
+        Self {
+            base_name: page_master_name.to_string(),
+            base: PageGeometrySet {
+                base: base_geometry,
+                pseudo,
+            },
+            named,
+        }
+    }
+
+    /// Whether `name` resolves to a known page master: the base master or
+    /// a named master declared in the layout spec.
+    fn has_named(&self, name: &str) -> bool {
+        name == self.base_name || self.named.contains_key(name)
+    }
+
+    /// The geometry set for the named page `page_name`; `None` selects the
+    /// base master, and unknown names fall back to the base master.
+    fn set(&self, page_name: Option<&str>) -> &PageGeometrySet {
+        match page_name {
+            Some(name) if name != self.base_name => self.named.get(name).unwrap_or(&self.base),
+            _ => &self.base,
+        }
+    }
+
+    /// Resolves the geometry for `page_number` on the named page
+    /// `page_name` (`None` = base master), applying the pseudo-class
+    /// cascade within that named master.
+    fn for_page_named(
+        &self,
+        page_name: Option<&str>,
+        page_number: u32,
+        blank: bool,
+    ) -> &PageGeometry {
+        self.set(page_name).for_page_with_blank(page_number, blank)
     }
 }
 
@@ -730,6 +814,9 @@ struct PagedState<'a> {
     /// True at the top of a new column: the next flowable placed there
     /// drops its space-before, the same way a fresh page does.
     column_top: bool,
+    /// Active named page master (CSS `page: <name>`); `None` selects the
+    /// base page master.
+    page_name: Option<String>,
 }
 
 impl<'a> PagedState<'a> {
@@ -740,7 +827,7 @@ impl<'a> PagedState<'a> {
         columns_enabled: bool,
     ) -> Self {
         let (body, page_height, columns) = {
-            let geometry = geometries.for_page(1);
+            let geometry = geometries.for_page_named(None, 1, false);
             let body = *geometry.body().expect("body region");
             (
                 body,
@@ -772,29 +859,20 @@ impl<'a> PagedState<'a> {
             columns,
             columns_enabled,
             column_top: false,
+            page_name: None,
         }
     }
 
     fn open_page(&mut self) {
         self.page_number += 1;
-        let (body, page_height, columns) = {
-            let geometry = self.geometries.for_page(self.page_number);
-            let body = *geometry.body().expect("body region");
-            (
-                body,
-                geometry.media_box.height,
-                self.columns_enabled
-                    .then(|| geometry.columns.clone())
-                    .flatten()
-                    .map(|columns| ColumnFlow::new(columns, body)),
-            )
-        };
+        let (body, page_height, columns) = self.named_page_geometry();
         self.body = body;
         self.page_height = page_height;
         self.page_top = body.y + body.height;
         let mut next = PageBuilder::new(self.page_number, self.page_top);
         next.character_grid = self.character_grid;
         next.discard_leading_space = true;
+        next.page_name = self.page_name.clone();
         self.sequence.apply(&mut next);
         let previous = std::mem::replace(&mut self.current, next);
         self.pages.push(previous);
@@ -804,6 +882,65 @@ impl<'a> PagedState<'a> {
             .columns
             .as_ref()
             .map_or(self.body, ColumnFlow::column_rect);
+    }
+
+    /// Body rect, media-box height and column flow for the active page
+    /// number on the active named page.
+    fn named_page_geometry(&self) -> (Rect, f64, Option<ColumnFlow>) {
+        let geometry =
+            self.geometries
+                .for_page_named(self.page_name.as_deref(), self.page_number, false);
+        let body = *geometry.body().expect("body region");
+        let columns = self
+            .columns_enabled
+            .then(|| geometry.columns.clone())
+            .flatten()
+            .map(|columns| ColumnFlow::new(columns, body));
+        (body, geometry.media_box.height, columns)
+    }
+
+    /// Switches the active named page (CSS `page: <name>`). A page that
+    /// already carries content is closed and the next page opens with the
+    /// named master; an empty page adopts the new master in place so no
+    /// blank page is inserted. Unknown names record `ARO-ENGINE-006` and
+    /// keep the base master geometry.
+    fn switch_named_page(&mut self, name: &str) {
+        if !self.geometries.has_named(name) {
+            let page = self.page_number;
+            let mut extra = serde_json::Map::new();
+            extra.insert(
+                "page".to_string(),
+                serde_json::Value::String(name.to_string()),
+            );
+            push_diagnostic(
+                &mut self.current.diagnostics,
+                "ARO-ENGINE-006",
+                Severity::Warning,
+                DiagnosticStage::Engine,
+                Some(page),
+                format!("unknown named page `{name}`; using the base page master"),
+                extra,
+            );
+        }
+        self.page_name = Some(name.to_string());
+        if self.current.items.is_empty() {
+            let (body, page_height, columns) = self.named_page_geometry();
+            self.body = body;
+            self.page_height = page_height;
+            self.page_top = body.y + body.height;
+            self.columns = columns;
+            self.column_top = false;
+            self.flow_body = self
+                .columns
+                .as_ref()
+                .map_or(self.body, ColumnFlow::column_rect);
+            self.current.page_name = Some(name.to_string());
+            self.current.cursor = self.page_top;
+            self.current.previous_space_after = 0.0;
+            self.current.fresh = true;
+        } else {
+            self.open_page();
+        }
     }
 
     /// Opens the next flow frame: the next column on the current page when
@@ -3155,11 +3292,23 @@ fn build_document(
             footnotes,
             diagnostics: page_diagnostics,
             character_grid,
+            page_name,
             ..
         } = builder;
         diagnostics.extend(page_diagnostics);
         let blank_page = items.is_empty();
-        let geometry = geometries.for_page_with_blank(number, blank_page);
+        let page_master_key = match page_name.as_deref() {
+            Some(name) if geometries.has_named(name) => name,
+            _ => page_master_name,
+        };
+        // Named page masters (`@page chapter`) supply their own margins,
+        // media box, margin-box running content and furniture; the base
+        // `master` stays the fallback when the layout spec carries no
+        // master for the active named page.
+        let active_master = layout_spec
+            .and_then(|spec| spec.page_masters.get(page_master_key))
+            .unwrap_or(master);
+        let geometry = geometries.for_page_named(page_name.as_deref(), number, blank_page);
         let page_width = geometry.media_box.width;
         let page_height = geometry.media_box.height;
         let body = *geometry.body().expect("body region");
@@ -3199,7 +3348,7 @@ fn build_document(
             }
             body_items.push(box_item);
         }
-        if let Some(classical) = master.furniture.as_ref() {
+        if let Some(classical) = active_master.furniture.as_ref() {
             let writing_mode = classical
                 .writing_mode
                 .or(inferred_writing_mode)
@@ -3208,7 +3357,7 @@ fn build_document(
                 number,
                 page_height,
                 body_canonical,
-                master,
+                active_master,
                 writing_mode,
                 &document.title,
                 character_grid,
@@ -3305,9 +3454,9 @@ fn build_document(
                 page_furniture,
                 generated,
                 geometry,
-                page_master_name,
+                page_master_key,
                 blank_page,
-                master,
+                active_master,
                 targets,
                 character_grid,
             );
@@ -3451,7 +3600,7 @@ fn build_document(
         psm_pages.push(Page {
             id: Some(format!("pg{number}")),
             number,
-            page_master: page_master_name.to_string(),
+            page_master: page_master_key.to_string(),
             media_box: Rect {
                 x: 0.0,
                 y: 0.0,

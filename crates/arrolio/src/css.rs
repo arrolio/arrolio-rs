@@ -1961,7 +1961,10 @@ fn parse_style_property(
             Err(_) => Err(PropertyProblem::Invalid),
         },
         "page" => {
-            if is_ident(trimmed) {
+            if trimmed.eq_ignore_ascii_case("auto") {
+                // `page: auto` is the initial value: no named page.
+                Ok(Vec::new())
+            } else if is_ident(trimmed) {
                 single("page", SlotValue::Text(trimmed.to_string()))
             } else {
                 Err(PropertyProblem::Invalid)
