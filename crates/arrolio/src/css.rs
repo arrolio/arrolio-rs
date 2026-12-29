@@ -2490,6 +2490,7 @@ fn parse_page_selector(input: &str) -> Result<PageSelectorKey, ()> {
             "first" => PagePseudo::First,
             "left" => PagePseudo::Left,
             "right" => PagePseudo::Right,
+            "blank" => PagePseudo::Blank,
             other => {
                 let inner = other
                     .strip_prefix("nth(")

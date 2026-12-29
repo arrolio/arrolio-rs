@@ -6,7 +6,7 @@
 use arrolio::common::{Alignment, Direction};
 use arrolio::css::compile;
 use arrolio::engine::{layout_flowables, Flowable};
-use arrolio::flowables::{HeadingFlowable, PageBreak, TextFlowable, TextStyle};
+use arrolio::flowables::{HeadingFlowable, PageBreak, PageSequenceStart, TextFlowable, TextStyle};
 use arrolio::psm::{BoxItem, DocumentInfo, Page, Run};
 use arrolio::textlayout::ParagraphRun;
 
@@ -384,5 +384,92 @@ fn css_page_selector_masters_switch_geometry_per_page() {
         (third_body.rect.width - (third.media_box.width - 2.0 * margin)).abs() < 0.01,
         "{:?}",
         third_body.rect
+    );
+}
+
+#[test]
+fn css_blank_page_pseudo_class_matches_content_less_pages() {
+    use std::str::FromStr;
+
+    use arrolio::layoutspec::{PagePseudo, Selector};
+
+    // Selector parse/print round-trip.
+    let selector = Selector::from_str("body:blank").expect("blank selector parses");
+    assert_eq!(selector.to_string(), "body:blank");
+    assert_eq!(selector.items[0].pseudos, vec![PagePseudo::Blank]);
+
+    let compiled = compile(
+        r#"
+        @page { size: A4; margin: 20mm; @top-center { content: "Body"; } }
+        @page :blank {
+            margin: 30mm;
+            @top-center { content: "This page is intentionally blank"; }
+        }
+        "#,
+    );
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "unexpected diagnostics: {:?}",
+        compiled.diagnostics
+    );
+    assert!(compiled.layout_spec.page_masters.contains_key("body:blank"));
+    let master = compiled
+        .layout_spec
+        .page_masters
+        .get("body")
+        .expect("body master");
+    let flowables = vec![
+        Flowable::from(PageSequenceStart::new("main").with_force_page_count("end-on-even")),
+        text("Page one"),
+        Flowable::from(PageSequenceStart::new("next")),
+        text("After the blank page"),
+    ];
+    let document = layout_flowables(
+        master,
+        "body",
+        &flowables,
+        document_info(),
+        Some(&compiled.layout_spec),
+    );
+    assert_eq!(
+        document.pages.len(),
+        3,
+        "force-page-count inserts a blank page"
+    );
+    assert_eq!(
+        region_text(&document.pages[0], "top-center").as_deref(),
+        Some("Body")
+    );
+    assert_eq!(
+        region_text(&document.pages[1], "top-center").as_deref(),
+        Some("This page is intentionally blank")
+    );
+    assert_eq!(
+        region_text(&document.pages[2], "top-center").as_deref(),
+        Some("Body")
+    );
+
+    // The `:blank` master's margins apply to the blank page only.
+    let margin = 20.0 * 2.83464567;
+    let blank_margin = 30.0 * 2.83464567;
+    let content_body = document.pages[0]
+        .regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region");
+    assert!(
+        (content_body.rect.x - margin).abs() < 0.01,
+        "{:?}",
+        content_body.rect
+    );
+    let blank_body = document.pages[1]
+        .regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region");
+    assert!(
+        (blank_body.rect.x - blank_margin).abs() < 0.01,
+        "{:?}",
+        blank_body.rect
     );
 }

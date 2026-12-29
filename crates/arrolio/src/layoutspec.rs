@@ -360,6 +360,7 @@ pub enum PagePseudo {
     First,
     Left,
     Right,
+    Blank,
     Nth(u32),
 }
 
@@ -377,6 +378,7 @@ impl fmt::Display for PagePseudo {
             PagePseudo::First => f.write_str("first"),
             PagePseudo::Left => f.write_str("left"),
             PagePseudo::Right => f.write_str("right"),
+            PagePseudo::Blank => f.write_str("blank"),
             PagePseudo::Nth(n) => write!(f, "nth({n})"),
         }
     }
@@ -469,6 +471,7 @@ fn parse_selector_item(input: &str, index: &mut usize) -> Result<SelectorItem, M
             "first" => PagePseudo::First,
             "left" => PagePseudo::Left,
             "right" => PagePseudo::Right,
+            "blank" => PagePseudo::Blank,
             other => match other
                 .strip_prefix("nth(")
                 .and_then(|rest| rest.strip_suffix(')'))
