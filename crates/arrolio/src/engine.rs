@@ -381,7 +381,11 @@ pub fn layout_flowables_with_context_and_options(
     let generated = layout_spec.and_then(|spec| spec.generated.as_ref());
     let page_strings =
         crate::resolver::resolve_page_strings(generated, &context.heading_entries, pages.len());
-    let page_counters = crate::resolver::resolve_page_counters(generated, pages.len());
+    let page_counters = crate::resolver::resolve_page_counters_with_headings(
+        generated,
+        &context.heading_entries,
+        pages.len(),
+    );
     let furniture: Vec<PageFurniture> = pages
         .iter()
         .enumerate()
@@ -396,6 +400,8 @@ pub fn layout_flowables_with_context_and_options(
     context.page_count = Some(u32::try_from(pages.len()).unwrap_or(u32::MAX));
     context.pages = furniture.clone();
 
+    let targets = preliminary_target_pages(generated, &context.heading_entries);
+
     let document = build_document(
         pages,
         &furniture,
@@ -406,9 +412,29 @@ pub fn layout_flowables_with_context_and_options(
         layout_spec,
         master,
         inferred_writing_mode,
+        &targets,
     );
     context.target_pages = resolved_target_pages(&document, &context.heading_entries, generated);
     document
+}
+
+/// Heading targets resolved before the PSM document exists: heading ids and
+/// named `generated.targets`, enough to format CSS `target-counter()` page
+/// margin-box content during document emission.
+fn preliminary_target_pages(
+    generated: Option<&crate::layoutspec::Generated>,
+    headings: &[HeadingEntry],
+) -> BTreeMap<String, u32> {
+    let mut targets = BTreeMap::new();
+    for heading in headings {
+        if let Some(id) = &heading.id {
+            targets.entry(id.clone()).or_insert(heading.page_number);
+        }
+    }
+    for (name, page) in crate::resolver::resolve_named_targets(generated, headings) {
+        targets.entry(name).or_insert(page);
+    }
+    targets
 }
 
 /// Overlays table-of-contents lines on an already laid-out PSM page without
@@ -2918,6 +2944,7 @@ fn build_document(
     layout_spec: Option<&LayoutSpec>,
     master: &PageMaster,
     inferred_writing_mode: Option<WritingMode>,
+    targets: &BTreeMap<String, u32>,
 ) -> LayoutDocument {
     let page_width = geometry.media_box.width;
     let page_height = geometry.media_box.height;
@@ -3068,6 +3095,20 @@ fn build_document(
                     });
                 }
             }
+        }
+
+        if let Some(generated) = layout_spec.and_then(|spec| spec.generated.as_ref()) {
+            append_margin_box_regions(
+                &mut regions,
+                number,
+                page_furniture,
+                generated,
+                geometry,
+                page_master_name,
+                master,
+                targets,
+                character_grid,
+            );
         }
 
         if !footnotes.is_empty() {
@@ -3436,6 +3477,351 @@ fn furniture_text_block(
         )
         .0
     })
+}
+
+/// CSS page-master keys in cascade order for `page_number`: the base
+/// master, the matching parity pseudo-class (`:left` on even pages,
+/// `:right` on odd pages), `:nth(n)`, and `:first` on page 1 — later keys
+/// win.
+fn css_master_keys(base: &str, page_number: u32) -> Vec<String> {
+    let parity = if page_number.is_multiple_of(2) {
+        "left"
+    } else {
+        "right"
+    };
+    let mut keys = vec![base.to_string(), format!("{base}:{parity}")];
+    keys.push(format!("{base}:nth({page_number})"));
+    if page_number == 1 {
+        keys.push(format!("{base}:first"));
+    }
+    keys
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MarginBoxVertical {
+    Top,
+    Middle,
+    Bottom,
+}
+
+struct MarginBoxPlacement {
+    rect: Rect,
+    align: Alignment,
+    vertical: MarginBoxVertical,
+}
+
+/// Resolves a CSS margin box name to its page-margin rectangle (PDF
+/// bottom-left coordinates), default text alignment and vertical
+/// alignment. The 16 margin boxes sit in the page margin bands: the four
+/// corners in the corner squares, `top-*`/`bottom-*` across the body
+/// width, `left-*`/`right-*` down the side bands. A `RegionSpec.alignment`
+/// overrides the default (horizontal on top/bottom boxes, vertical on
+/// side boxes).
+fn margin_box_placement(
+    name: &str,
+    geometry: &PageGeometry,
+    region: Option<&crate::layoutspec::RegionSpec>,
+) -> Option<MarginBoxPlacement> {
+    let media = geometry.media_box;
+    let margins = &geometry.margins;
+    let inner_width = (media.width - margins.left - margins.right).max(0.0);
+    let inner_height = (media.height - margins.top - margins.bottom).max(0.0);
+    let top_band = Rect {
+        x: margins.left,
+        y: media.height - margins.top,
+        width: inner_width,
+        height: margins.top,
+    };
+    let bottom_band = Rect {
+        x: margins.left,
+        y: 0.0,
+        width: inner_width,
+        height: margins.bottom,
+    };
+    let left_band = Rect {
+        x: 0.0,
+        y: margins.bottom,
+        width: margins.left,
+        height: inner_height,
+    };
+    let right_band = Rect {
+        x: media.width - margins.right,
+        y: margins.bottom,
+        width: margins.right,
+        height: inner_height,
+    };
+    let top_left_corner = Rect {
+        x: 0.0,
+        y: media.height - margins.top,
+        width: margins.left,
+        height: margins.top,
+    };
+    let top_right_corner = Rect {
+        x: media.width - margins.right,
+        y: media.height - margins.top,
+        width: margins.right,
+        height: margins.top,
+    };
+    let bottom_left_corner = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: margins.left,
+        height: margins.bottom,
+    };
+    let bottom_right_corner = Rect {
+        x: media.width - margins.right,
+        y: 0.0,
+        width: margins.right,
+        height: margins.bottom,
+    };
+    let (rect, default_align, default_vertical) = match name {
+        "top-left-corner" => (
+            top_left_corner,
+            Alignment::Center,
+            MarginBoxVertical::Middle,
+        ),
+        "top-left" => (top_band, Alignment::Left, MarginBoxVertical::Middle),
+        "top-center" => (top_band, Alignment::Center, MarginBoxVertical::Middle),
+        "top-right" => (top_band, Alignment::Right, MarginBoxVertical::Middle),
+        "top-right-corner" => (
+            top_right_corner,
+            Alignment::Center,
+            MarginBoxVertical::Middle,
+        ),
+        "bottom-left-corner" => (
+            bottom_left_corner,
+            Alignment::Center,
+            MarginBoxVertical::Middle,
+        ),
+        "bottom-left" => (bottom_band, Alignment::Left, MarginBoxVertical::Middle),
+        "bottom-center" => (bottom_band, Alignment::Center, MarginBoxVertical::Middle),
+        "bottom-right" => (bottom_band, Alignment::Right, MarginBoxVertical::Middle),
+        "bottom-right-corner" => (
+            bottom_right_corner,
+            Alignment::Center,
+            MarginBoxVertical::Middle,
+        ),
+        "left-top" => (left_band, Alignment::Center, MarginBoxVertical::Top),
+        "left-middle" => (left_band, Alignment::Center, MarginBoxVertical::Middle),
+        "left-bottom" => (left_band, Alignment::Center, MarginBoxVertical::Bottom),
+        "right-top" => (right_band, Alignment::Center, MarginBoxVertical::Top),
+        "right-middle" => (right_band, Alignment::Center, MarginBoxVertical::Middle),
+        "right-bottom" => (right_band, Alignment::Center, MarginBoxVertical::Bottom),
+        _ => return None,
+    };
+    let mut align = default_align;
+    let mut vertical = default_vertical;
+    if let Some(region) = region {
+        if let Some(alignment) = region.alignment {
+            match alignment {
+                Alignment::Left
+                | Alignment::Center
+                | Alignment::Right
+                | Alignment::Justify
+                | Alignment::Start
+                | Alignment::End => align = alignment,
+                Alignment::Top => vertical = MarginBoxVertical::Top,
+                Alignment::Bottom => vertical = MarginBoxVertical::Bottom,
+            }
+        }
+    }
+    Some(MarginBoxPlacement {
+        rect,
+        align,
+        vertical,
+    })
+}
+
+/// Evaluates a margin box's compiled `content` parts into its text line:
+/// literals, `string(name)` from the page's active strings, `counter(name)`
+/// / `counters(name)` from the resolved page counters, and
+/// `target-counter(attr(name), counter)` from the resolved target pages.
+/// `leader()`, `content()`, `attr()` and `url()` need an element or
+/// fill context that a page margin box does not have and contribute
+/// nothing.
+fn evaluate_margin_box_parts(
+    parts: &[serde_json::Value],
+    strings: &BTreeMap<String, String>,
+    counters: &BTreeMap<String, String>,
+    targets: &BTreeMap<String, u32>,
+) -> String {
+    let mut text = String::new();
+    for part in parts {
+        let Some(object) = part.as_object() else {
+            continue;
+        };
+        let kind = object
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let name = object.get("name").and_then(serde_json::Value::as_str);
+        match kind {
+            "text" => {
+                if let Some(value) = object.get("value").and_then(serde_json::Value::as_str) {
+                    text.push_str(value);
+                }
+            }
+            "string" => {
+                if let Some(value) = name.and_then(|name| strings.get(name)) {
+                    text.push_str(value);
+                }
+            }
+            "counter" | "counters" => {
+                if let Some(value) = name.and_then(|name| counters.get(name)) {
+                    text.push_str(value);
+                }
+            }
+            "target-counter" => {
+                let attribute = object.get("attribute").and_then(serde_json::Value::as_str);
+                if let Some(page) = attribute.and_then(|attribute| targets.get(attribute)) {
+                    let style = object.get("style").and_then(serde_json::Value::as_str);
+                    text.push_str(&crate::resolver::format_counter(i64::from(*page), style));
+                }
+            }
+            _ => {}
+        }
+    }
+    text
+}
+
+/// Margin-box text style from the compiled `margin_box_styles` entry:
+/// font, fallbacks, size, colour, alignment and writing mode when
+/// declared; the engine's header/footer defaults otherwise.
+fn margin_box_text_style(style: Option<&Style>, align: Alignment) -> TextStyle {
+    let mut text_style = TextStyle {
+        font_name: HEADER_FOOTER_FONT_NAME.to_string(),
+        font_size: HEADER_FOOTER_FONT_SIZE,
+        align,
+        ..TextStyle::default()
+    };
+    let Some(style) = style else {
+        return text_style;
+    };
+    if let Some(font) = &style.font {
+        text_style.font_name = font.clone();
+    }
+    if let Some(fallbacks) = &style.font_fallbacks {
+        text_style.font_fallbacks = fallbacks.clone();
+    }
+    if let Some(size) = &style.size {
+        if let Some(points) = crate::geometry::length_to_pt(size) {
+            text_style.font_size = points;
+        }
+    }
+    if let Some(color) = &style.color {
+        text_style.fill_color = Some(color.clone());
+    }
+    if let Some(align) = style.align {
+        text_style.align = align;
+    }
+    if let Some(writing_mode) = style.writing_mode {
+        text_style.writing_mode = writing_mode;
+    }
+    text_style
+}
+
+/// Emits the compiled CSS margin boxes for one page as PSM `Region`s.
+///
+/// `generated.extra["running_content"]` carries `master -> region ->
+/// { raw, parts }` and `generated.extra["margin_box_styles"]` carries
+/// `master -> region -> Style`. The masters matching `page_number` (base
+/// plus `:left`/`:right`, `:nth(n)` and `:first`) are merged in cascade
+/// order; each margin box with non-empty evaluated text becomes a region
+/// named after the box holding one `TextBlock`.
+#[allow(clippy::too_many_arguments)]
+fn append_margin_box_regions(
+    regions: &mut Vec<Region>,
+    page_number: u32,
+    page_furniture: &PageFurniture,
+    generated: &crate::layoutspec::Generated,
+    geometry: &PageGeometry,
+    page_master_name: &str,
+    master: &PageMaster,
+    targets: &BTreeMap<String, u32>,
+    character_grid: Option<CharacterGrid>,
+) {
+    let Some(running_content) = generated
+        .extra
+        .get("running_content")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return;
+    };
+    let styles = generated
+        .extra
+        .get("margin_box_styles")
+        .and_then(serde_json::Value::as_object);
+    let keys = css_master_keys(page_master_name, page_number);
+    let mut content: BTreeMap<String, &serde_json::Value> = BTreeMap::new();
+    let mut region_styles: BTreeMap<String, Style> = BTreeMap::new();
+    for key in &keys {
+        if let Some(master_content) = running_content
+            .get(key)
+            .and_then(serde_json::Value::as_object)
+        {
+            for (region, value) in master_content {
+                content.insert(region.clone(), value);
+            }
+        }
+        if let Some(style_map) = styles
+            .and_then(|styles| styles.get(key))
+            .and_then(serde_json::Value::as_object)
+        {
+            for (region, value) in style_map {
+                if let Ok(style) = serde_json::from_value::<Style>(value.clone()) {
+                    region_styles.insert(region.clone(), style);
+                }
+            }
+        }
+    }
+    let page_height = geometry.media_box.height;
+    for (name, value) in content {
+        let Some(parts) = value.get("parts").and_then(serde_json::Value::as_array) else {
+            continue;
+        };
+        let text = evaluate_margin_box_parts(
+            parts,
+            &page_furniture.strings,
+            &page_furniture.counters,
+            targets,
+        );
+        if text.is_empty() {
+            continue;
+        }
+        let Some(placement) = margin_box_placement(&name, geometry, master.regions.get(&name))
+        else {
+            continue;
+        };
+        let style = margin_box_text_style(region_styles.get(&name), placement.align);
+        let run = style.run(text);
+        let flowable = TextFlowable::new(vec![run], style.clone());
+        let line_height = flowable.height(placement.rect.width);
+        let y = match placement.vertical {
+            MarginBoxVertical::Top => placement.rect.y + placement.rect.height,
+            MarginBoxVertical::Middle => {
+                placement.rect.y + (placement.rect.height + line_height) / 2.0
+            }
+            MarginBoxVertical::Bottom => placement.rect.y + line_height,
+        };
+        let (block, _) = flowable.emit(placement.rect.x, y, placement.rect.width);
+        let box_id = format!("pg{page_number}-margin-{name}-b0");
+        let Some(block) = block else {
+            continue;
+        };
+        let (text_block, _) = to_psm_block(
+            &block,
+            &style,
+            &box_id,
+            page_number,
+            page_height,
+            character_grid,
+        );
+        regions.push(Region {
+            name,
+            rect: canonical_rect(&placement.rect, page_height),
+            items: vec![BoxItem::TextBlock(text_block)],
+        });
+    }
 }
 
 fn union_rect(boxes: &[PlacedTextBlock], page_height: f64) -> Rect {
