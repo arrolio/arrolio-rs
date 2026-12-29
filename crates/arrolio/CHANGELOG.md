@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.25 by @[object]
+- Apply bookmark-level and bookmark-label to the outline headings by @[object]
+
+
+### Other
+
 - Apply bookmark-level and bookmark-label to the outline headings by @[object]
 
 
