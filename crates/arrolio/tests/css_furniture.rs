@@ -276,3 +276,113 @@ fn css_margin_box_regions_use_the_page_margin_geometry() {
     assert!(block.rect.y >= -0.01);
     assert!(block.rect.y + block.rect.height <= margin + 0.01);
 }
+
+#[test]
+fn css_page_selector_masters_switch_geometry_per_page() {
+    let compiled = compile(
+        r#"
+        @page { size: A4; margin: 20mm; }
+        @page :first { size: A5; margin: 0; }
+        @page :left { margin-left: 30mm; }
+        "#,
+    );
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "unexpected diagnostics: {:?}",
+        compiled.diagnostics
+    );
+    let master = compiled
+        .layout_spec
+        .page_masters
+        .get("body")
+        .expect("body master");
+    let flowables = vec![
+        text("Page one"),
+        Flowable::PageBreak(PageBreak::new()),
+        text("Page two"),
+        Flowable::PageBreak(PageBreak::new()),
+        text("Page three"),
+    ];
+    let document = layout_flowables(
+        master,
+        "body",
+        &flowables,
+        document_info(),
+        Some(&compiled.layout_spec),
+    );
+    assert_eq!(document.pages.len(), 3);
+    let margin = 20.0 * 2.83464567;
+    let left_override = 30.0 * 2.83464567;
+
+    // Page 1 uses the `:first` master: an A5 page with zero margins.
+    let first = &document.pages[0];
+    assert!((first.media_box.width - 148.0 * 2.83464567).abs() < 0.01);
+    assert!((first.media_box.height - 210.0 * 2.83464567).abs() < 0.01);
+    let first_body = first
+        .regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region");
+    assert!(
+        (first_body.rect.x - 0.0).abs() < 0.01,
+        "{:?}",
+        first_body.rect
+    );
+    assert!(
+        (first_body.rect.y - 0.0).abs() < 0.01,
+        "{:?}",
+        first_body.rect
+    );
+    assert!(
+        (first_body.rect.width - first.media_box.width).abs() < 0.01,
+        "{:?}",
+        first_body.rect
+    );
+    assert!(
+        (first_body.rect.height - first.media_box.height).abs() < 0.01,
+        "{:?}",
+        first_body.rect
+    );
+
+    // Page 2 is a left page: margin-left 30mm replaces the base 20mm.
+    let second = &document.pages[1];
+    assert!((second.media_box.width - 595.276).abs() < 0.01);
+    let second_body = second
+        .regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region");
+    assert!(
+        (second_body.rect.x - left_override).abs() < 0.01,
+        "{:?}",
+        second_body.rect
+    );
+    assert!(
+        (second_body.rect.width - (second.media_box.width - left_override - margin)).abs() < 0.01,
+        "{:?}",
+        second_body.rect
+    );
+    assert!(
+        (second_body.rect.y - margin).abs() < 0.01,
+        "{:?}",
+        second_body.rect
+    );
+
+    // Page 3 is a right page: the base master's margins.
+    let third = &document.pages[2];
+    let third_body = third
+        .regions
+        .iter()
+        .find(|region| region.name == "body")
+        .expect("body region");
+    assert!(
+        (third_body.rect.x - margin).abs() < 0.01,
+        "{:?}",
+        third_body.rect
+    );
+    assert!(
+        (third_body.rect.width - (third.media_box.width - 2.0 * margin)).abs() < 0.01,
+        "{:?}",
+        third_body.rect
+    );
+}

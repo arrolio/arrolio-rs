@@ -310,12 +310,10 @@ pub fn layout_flowables_with_context_and_options(
         }
         None => flowables,
     };
-    let geometry = master.geometry(page_master_name);
-    let body = *geometry.body().expect("body region");
-    let page_height = geometry.media_box.height;
+    let geometries = PageGeometries::new(master, page_master_name, layout_spec);
     let inferred_writing_mode = infer_writing_mode(flowables);
 
-    let mut state = PagedState::new(body, page_height, character_grid, options);
+    let mut state = PagedState::new(&geometries, character_grid, options);
     context.page_number = state.page_number;
 
     for (index, flowable) in flowables.iter().enumerate() {
@@ -406,8 +404,7 @@ pub fn layout_flowables_with_context_and_options(
         pages,
         &furniture,
         page_master_name,
-        body,
-        &geometry,
+        &geometries,
         document,
         layout_spec,
         master,
@@ -600,9 +597,56 @@ fn resolved_target_pages(
     targets
 }
 
+/// Per-page geometry: the base page master's geometry plus any CSS
+/// page-selector masters (`<name>:left`, `<name>:right`, `<name>:nth(n)`,
+/// `<name>:first`) found in `layout_spec.page_masters`. `for_page` picks
+/// the geometry for a page number in the same cascade order the margin-box
+/// running content uses — base, parity, `:nth(n)`, `:first` (later wins).
+struct PageGeometries {
+    base: PageGeometry,
+    pseudo: BTreeMap<String, PageGeometry>,
+}
+
+impl PageGeometries {
+    fn new(master: &PageMaster, page_master_name: &str, layout_spec: Option<&LayoutSpec>) -> Self {
+        let base = master.geometry(page_master_name);
+        let mut pseudo = BTreeMap::new();
+        if let Some(spec) = layout_spec {
+            let prefix = format!("{page_master_name}:");
+            for (key, page_master) in &spec.page_masters {
+                if let Some(pseudo_class) = key.strip_prefix(&prefix) {
+                    pseudo.insert(pseudo_class.to_string(), page_master.geometry(key));
+                }
+            }
+        }
+        Self { base, pseudo }
+    }
+
+    fn for_page(&self, page_number: u32) -> &PageGeometry {
+        let mut chosen = &self.base;
+        let parity = if page_number.is_multiple_of(2) {
+            "left"
+        } else {
+            "right"
+        };
+        if let Some(geometry) = self.pseudo.get(parity) {
+            chosen = geometry;
+        }
+        if let Some(geometry) = self.pseudo.get(&format!("nth({page_number})")) {
+            chosen = geometry;
+        }
+        if page_number == 1 {
+            if let Some(geometry) = self.pseudo.get("first") {
+                chosen = geometry;
+            }
+        }
+        chosen
+    }
+}
+
 /// Page-flow state for one layout pass: the current page builder, the
 /// finished pages, the body geometry and the active page sequence.
-struct PagedState {
+struct PagedState<'a> {
     pages: Vec<PageBuilder>,
     current: PageBuilder,
     page_number: u32,
@@ -616,15 +660,22 @@ struct PagedState {
     sequence: SequenceState,
     character_grid: Option<CharacterGrid>,
     options: LayoutOptions,
+    geometries: &'a PageGeometries,
 }
 
-impl PagedState {
+impl<'a> PagedState<'a> {
     fn new(
-        body: Rect,
-        page_height: f64,
+        geometries: &'a PageGeometries,
         character_grid: Option<CharacterGrid>,
         options: LayoutOptions,
     ) -> Self {
+        let (body, page_height) = {
+            let geometry = geometries.for_page(1);
+            (
+                *geometry.body().expect("body region"),
+                geometry.media_box.height,
+            )
+        };
         let page_top = body.y + body.height;
         let sequence = SequenceState::default();
         let mut current = PageBuilder::new(1, page_top);
@@ -641,11 +692,22 @@ impl PagedState {
             sequence,
             character_grid,
             options,
+            geometries,
         }
     }
 
     fn open_page(&mut self) {
         self.page_number += 1;
+        let (body, page_height) = {
+            let geometry = self.geometries.for_page(self.page_number);
+            (
+                *geometry.body().expect("body region"),
+                geometry.media_box.height,
+            )
+        };
+        self.body = body;
+        self.page_height = page_height;
+        self.page_top = body.y + body.height;
         let mut next = PageBuilder::new(self.page_number, self.page_top);
         next.character_grid = self.character_grid;
         next.discard_leading_space = true;
@@ -2939,22 +3001,13 @@ fn build_document(
     pages: Vec<PageBuilder>,
     furniture: &[PageFurniture],
     page_master_name: &str,
-    body: Rect,
-    geometry: &PageGeometry,
+    geometries: &PageGeometries,
     document: DocumentInfo,
     layout_spec: Option<&LayoutSpec>,
     master: &PageMaster,
     inferred_writing_mode: Option<WritingMode>,
     targets: &BTreeMap<String, u32>,
 ) -> LayoutDocument {
-    let page_width = geometry.media_box.width;
-    let page_height = geometry.media_box.height;
-    let body_canonical = Rect {
-        x: body.x,
-        y: page_height - (body.y + body.height),
-        width: body.width,
-        height: body.height,
-    };
     let footnote_style = FootnoteMarkerFlowable::footnote_style(layout_spec);
     let mut anchors = Vec::new();
     let mut annotations = Vec::new();
@@ -2980,6 +3033,16 @@ fn build_document(
             ..
         } = builder;
         diagnostics.extend(page_diagnostics);
+        let geometry = geometries.for_page(number);
+        let page_width = geometry.media_box.width;
+        let page_height = geometry.media_box.height;
+        let body = *geometry.body().expect("body region");
+        let body_canonical = Rect {
+            x: body.x,
+            y: page_height - (body.y + body.height),
+            width: body.width,
+            height: body.height,
+        };
         let item_count = items.len() as u32;
         let mut body_items = Vec::with_capacity(items.len());
         for item in items {
