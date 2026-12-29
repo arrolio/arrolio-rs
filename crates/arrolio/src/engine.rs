@@ -415,6 +415,7 @@ pub fn layout_flowables_with_context_and_options(
         &targets,
     );
     context.target_pages = resolved_target_pages(&document, &context.heading_entries, generated);
+    context.heading_entries = crate::resolver::apply_bookmarks(generated, &context.heading_entries);
     document
 }
 

@@ -333,6 +333,52 @@ pub fn resolve_named_targets(
     targets
 }
 
+/// Applies the compiled CSS `bookmark-level` / `bookmark-label`
+/// declarations (`generated.bookmarks`) to the recorded heading entries.
+///
+/// A bookmark spec matches a heading through the same selector rules as
+/// [`resolve_page_strings`] (first matching spec wins). A spec with a
+/// `level` overrides the heading's outline level; a literal `label`
+/// replaces the outline title (the `content()` / `content` keywords keep
+/// the heading text); a spec without a level (`bookmark-level: none`)
+/// removes the heading from the outline. Headings no spec matches keep
+/// their recorded level and title.
+pub fn apply_bookmarks(
+    generated: Option<&Generated>,
+    headings: &[HeadingEntry],
+) -> Vec<HeadingEntry> {
+    let Some(specs) = generated.and_then(|spec| spec.bookmarks.as_deref()) else {
+        return headings.to_vec();
+    };
+    if specs.is_empty() {
+        return headings.to_vec();
+    }
+    let mut bookmarks = Vec::with_capacity(headings.len());
+    for heading in headings {
+        let Some(spec) = specs
+            .iter()
+            .find(|spec| selector_matches_heading(&spec.selector, heading))
+        else {
+            bookmarks.push(heading.clone());
+            continue;
+        };
+        let Some(level) = spec.level else {
+            continue;
+        };
+        let mut adjusted = heading.clone();
+        adjusted.level = level;
+        if let Some(label) = spec.label.as_deref() {
+            let label = label.trim();
+            if !label.is_empty() && label != "content()" && label != "content" {
+                adjusted.title = label.to_string();
+                adjusted.number = None;
+            }
+        }
+        bookmarks.push(adjusted);
+    }
+    bookmarks
+}
+
 /// Resolves `generated.counters` per page (`page index -> name ->
 /// formatted value`).
 ///
