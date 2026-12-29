@@ -2,6 +2,11 @@
 
 ### Other
 
+- Release v0.1.26 by @[object]
+
+
+### Other
+
 - Update Cargo.toml dependencies by @[object]
 
 
