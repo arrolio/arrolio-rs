@@ -303,6 +303,14 @@
         "03-paged-stream-model.md"
       ]
     },
+    "ARO-ENGINE-005": {
+      "severity": "warning",
+      "stage": "engine",
+      "summary": "Unsupported column-rule-style; the column rule is drawn as a solid stroke.",
+      "docs": [
+        "03-paged-stream-model.md"
+      ]
+    },
     "ARO-PSM-001": {
       "severity": "error",
       "stage": "psm",

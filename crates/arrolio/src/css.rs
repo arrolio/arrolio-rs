@@ -1725,6 +1725,50 @@ impl PropertyProblem {
     }
 }
 
+/// Parses the `column-rule` shorthand (`width || style || color`, in any
+/// order) into its three longhand values — width in points, the style
+/// keyword and the colour token. Returns `None` when a token is not a
+/// length, a supported style keyword or a colour token.
+fn parse_column_rule_shorthand(
+    value: &str,
+) -> Option<(Option<f64>, Option<String>, Option<String>)> {
+    let tokens = split_whitespace_top_level(value);
+    if tokens.is_empty() {
+        return None;
+    }
+    let mut width = None;
+    let mut style = None;
+    let mut color = None;
+    for token in tokens {
+        let lower = token.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "solid" | "dashed" | "dotted" | "double" | "none"
+        ) {
+            if style.is_some() {
+                return None;
+            }
+            style = Some(lower);
+        } else if let Some(length) = length_pt(&token) {
+            if width.is_some() {
+                return None;
+            }
+            width = Some(length);
+        } else if token.starts_with('#')
+            || token.contains('(')
+            || (!token.is_empty() && token.chars().all(|c| c.is_ascii_alphabetic() || c == '-'))
+        {
+            if color.is_some() {
+                return None;
+            }
+            color = Some(token);
+        } else {
+            return None;
+        }
+    }
+    Some((width, style, color))
+}
+
 fn parse_style_property(
     property: &str,
     value: &str,
@@ -2097,6 +2141,22 @@ fn parse_style_property(
                 SlotValue::Text(trimmed.to_ascii_lowercase()),
             ),
             _ => Err(PropertyProblem::Invalid),
+        },
+        "column-rule" => match parse_column_rule_shorthand(trimmed) {
+            Some((width, style, color)) => {
+                let mut slots = Vec::new();
+                if let Some(width) = width {
+                    slots.push(("column_rule_width".to_string(), SlotValue::LengthPt(width)));
+                }
+                if let Some(style) = style {
+                    slots.push(("column_rule_style".to_string(), SlotValue::Text(style)));
+                }
+                if let Some(color) = color {
+                    slots.push(("column_rule_color".to_string(), SlotValue::Text(color)));
+                }
+                Ok(slots)
+            }
+            None => Err(PropertyProblem::Invalid),
         },
         _ => Err(PropertyProblem::Unsupported),
     }
@@ -2787,6 +2847,23 @@ impl Compiler {
                 _ => self.diag(
                     "ARO-CSS-001",
                     format!("Unsupported CSS property column-rule-style={value} in @page"),
+                ),
+            },
+            "column-rule" => match parse_column_rule_shorthand(value) {
+                Some((width, style, color)) => {
+                    if let Some(width) = width {
+                        accumulator.column_rule_width = Some(length_value(width));
+                    }
+                    if let Some(style) = style {
+                        accumulator.column_rule_style = Some(style);
+                    }
+                    if let Some(color) = color {
+                        accumulator.column_rule_color = Some(color);
+                    }
+                }
+                None => self.diag(
+                    "ARO-CSS-001",
+                    format!("Unsupported CSS property column-rule={value} in @page"),
                 ),
             },
             other => self.diag(

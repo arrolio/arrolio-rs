@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 
 use crate::common::{Length, LengthUnit, Rect};
 use crate::error::{ModelError, Result};
-use crate::layoutspec::{LayoutSpec, Margins, PageMaster, PageSize, PageSizeName, RegionSide};
+use crate::layoutspec::{
+    ColumnRule, Columns, LayoutSpec, Margins, PageMaster, PageSize, PageSizeName, RegionSide,
+};
 
 const MM_TO_PT: f64 = 2.83464567;
 const CM_TO_PT: f64 = 28.3464567;
@@ -14,6 +16,10 @@ const IN_TO_PT: f64 = 72.0;
 const PC_TO_PT: f64 = 12.0;
 const DEFAULT_MARGIN: f64 = 72.0;
 const LETTER: (f64, f64) = (612.0, 792.0);
+/// Gap between body columns when `column-count` is declared without
+/// `column-gap`: CSS `column-gap: normal` is one em of the default font
+/// size (12pt).
+const DEFAULT_COLUMN_GAP: f64 = 12.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarginsGeometry {
@@ -40,6 +46,49 @@ pub struct PageGeometry {
     pub margins: MarginsGeometry,
     pub region_extents: RegionExtents,
     pub regions: BTreeMap<String, Rect>,
+    /// Multi-column division of the body region, when the page master
+    /// declares `column-count` greater than one. `None` means single-column
+    /// body flow.
+    pub columns: Option<ColumnGeometry>,
+}
+
+/// Resolved multi-column body geometry: the body is divided into `count`
+/// equal columns of `width` points separated by `gap` points (per
+/// `ColumnSet`). `rule` carries the CSS `column-rule-*` declaration the
+/// engine draws in the gaps between columns, when present.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnGeometry {
+    pub count: u32,
+    pub gap: f64,
+    pub width: f64,
+    pub rule: Option<ColumnRule>,
+}
+
+/// Resolves `PageMaster::columns` against the body width: `count` columns
+/// divided as `(body width - gaps) / count`. Returns `None` for a
+/// single-column declaration or when the gaps leave no usable column
+/// width. `column-width` does not participate in the division — the body
+/// is split equally among the declared `count` columns.
+fn column_geometry(columns: &Columns, body_width: f64) -> Option<ColumnGeometry> {
+    if columns.count < 2 || body_width <= 0.0 {
+        return None;
+    }
+    let gap = columns
+        .gap
+        .as_ref()
+        .and_then(length_to_pt)
+        .filter(|gap| gap.is_finite() && *gap >= 0.0)
+        .unwrap_or(DEFAULT_COLUMN_GAP);
+    let width = (body_width - gap * f64::from(columns.count - 1)) / f64::from(columns.count);
+    if width.is_nan() || width <= 0.0 {
+        return None;
+    }
+    Some(ColumnGeometry {
+        count: columns.count,
+        gap,
+        width,
+        rule: columns.rule.clone(),
+    })
 }
 
 impl PageGeometry {
@@ -206,6 +255,10 @@ impl PageMaster {
                 height: inner_h,
             },
         );
+        let columns = self
+            .columns
+            .as_ref()
+            .and_then(|columns| column_geometry(columns, inner_w));
         PageGeometry {
             page_master: name.to_string(),
             media_box: Rect {
@@ -217,6 +270,7 @@ impl PageMaster {
             margins,
             region_extents: extents,
             regions,
+            columns,
         }
     }
 }

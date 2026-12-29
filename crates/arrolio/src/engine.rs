@@ -19,7 +19,7 @@ use crate::flowables::{
     BLOCK_LABEL_GAP,
 };
 use crate::fontmetrics::GlyphMeasurer;
-use crate::geometry::PageGeometry;
+use crate::geometry::{ColumnGeometry, PageGeometry};
 use crate::layoutspec::{Flow, LaneKind, LayoutSpec, PageMaster};
 use crate::psm::{
     Anchor, AnchorKind, AnchorSource, BoxItem, BoxRef, BreakKind, DecorationSide, DocumentInfo,
@@ -343,7 +343,7 @@ pub fn layout_flowables_with_context_and_options(
             state.open_page();
         }
         let adjusted;
-        let flowable = if state.current.fresh && state.current.discard_leading_space {
+        let flowable = if state.discards_leading_space() {
             adjusted = flowable.without_space_before();
             &adjusted
         } else {
@@ -352,7 +352,7 @@ pub fn layout_flowables_with_context_and_options(
         state.whole_move_page(flowable);
         state.keep_with_next_page(flowable, &flowables[index + 1..]);
         let adjusted_after;
-        let placed = if state.current.fresh && state.current.discard_leading_space {
+        let placed = if state.discards_leading_space() {
             adjusted_after = flowable.without_space_before();
             &adjusted_after
         } else {
@@ -371,6 +371,7 @@ pub fn layout_flowables_with_context_and_options(
         }
 
         state.place(placed, false);
+        state.column_top = false;
         context.page_number = state.page_number;
     }
 
@@ -657,6 +658,46 @@ impl PageGeometries {
     }
 }
 
+/// Active multi-column body flow: the page's resolved column geometry,
+/// the vertical strip every column spans (the body, shrunk by footnote
+/// reservations on this page) and the index of the active column.
+struct ColumnFlow {
+    geometry: ColumnGeometry,
+    area: Rect,
+    index: u32,
+}
+
+impl ColumnFlow {
+    fn new(geometry: ColumnGeometry, body: Rect) -> Self {
+        Self {
+            geometry,
+            area: body,
+            index: 0,
+        }
+    }
+
+    /// Rectangle of the active column in PDF (bottom-left) coordinates.
+    fn column_rect(&self) -> Rect {
+        let offset = f64::from(self.index) * (self.geometry.width + self.geometry.gap);
+        Rect {
+            x: self.area.x + offset,
+            y: self.area.y,
+            width: self.geometry.width,
+            height: self.area.height,
+        }
+    }
+
+    /// Advances to the next column; `false` when the active column is the
+    /// last one on the page.
+    fn advance(&mut self) -> bool {
+        if self.index + 1 >= self.geometry.count {
+            return false;
+        }
+        self.index += 1;
+        true
+    }
+}
+
 /// Page-flow state for one layout pass: the current page builder, the
 /// finished pages, the body geometry and the active page sequence.
 struct PagedState<'a> {
@@ -674,6 +715,12 @@ struct PagedState<'a> {
     character_grid: Option<CharacterGrid>,
     options: LayoutOptions,
     geometries: &'a PageGeometries,
+    /// Multi-column body flow for the active page, when its page master
+    /// declares more than one body column.
+    columns: Option<ColumnFlow>,
+    /// True at the top of a new column: the next flowable placed there
+    /// drops its space-before, the same way a fresh page does.
+    column_top: bool,
 }
 
 impl<'a> PagedState<'a> {
@@ -682,11 +729,16 @@ impl<'a> PagedState<'a> {
         character_grid: Option<CharacterGrid>,
         options: LayoutOptions,
     ) -> Self {
-        let (body, page_height) = {
+        let (body, page_height, columns) = {
             let geometry = geometries.for_page(1);
+            let body = *geometry.body().expect("body region");
             (
-                *geometry.body().expect("body region"),
+                body,
                 geometry.media_box.height,
+                geometry
+                    .columns
+                    .clone()
+                    .map(|columns| ColumnFlow::new(columns, body)),
             )
         };
         let page_top = body.y + body.height;
@@ -694,28 +746,36 @@ impl<'a> PagedState<'a> {
         let mut current = PageBuilder::new(1, page_top);
         current.character_grid = character_grid;
         sequence.apply(&mut current);
+        let flow_body = columns.as_ref().map_or(body, ColumnFlow::column_rect);
         Self {
             pages: Vec::new(),
             current,
             page_number: 1,
             page_top,
             body,
-            flow_body: body,
+            flow_body,
             page_height,
             sequence,
             character_grid,
             options,
             geometries,
+            columns,
+            column_top: false,
         }
     }
 
     fn open_page(&mut self) {
         self.page_number += 1;
-        let (body, page_height) = {
+        let (body, page_height, columns) = {
             let geometry = self.geometries.for_page(self.page_number);
+            let body = *geometry.body().expect("body region");
             (
-                *geometry.body().expect("body region"),
+                body,
                 geometry.media_box.height,
+                geometry
+                    .columns
+                    .clone()
+                    .map(|columns| ColumnFlow::new(columns, body)),
             )
         };
         self.body = body;
@@ -727,7 +787,42 @@ impl<'a> PagedState<'a> {
         self.sequence.apply(&mut next);
         let previous = std::mem::replace(&mut self.current, next);
         self.pages.push(previous);
-        self.flow_body = self.body;
+        self.columns = columns;
+        self.column_top = false;
+        self.flow_body = self
+            .columns
+            .as_ref()
+            .map_or(self.body, ColumnFlow::column_rect);
+    }
+
+    /// Opens the next flow frame: the next column on the current page when
+    /// the body is divided into columns and a column remains, otherwise a
+    /// new page. Returns `true` when the page changed.
+    fn next_frame(&mut self) -> bool {
+        if let Some(columns) = self.columns.as_mut() {
+            if columns.advance() {
+                self.flow_body = columns.column_rect();
+                self.current.cursor = self.flow_body.y + self.flow_body.height;
+                self.current.previous_space_after = 0.0;
+                self.column_top = true;
+                return false;
+            }
+        }
+        self.open_page();
+        true
+    }
+
+    /// Whether the next flowable placed here sits at the top of a flow
+    /// frame: a fresh page or a column opened by [`PagedState::next_frame`].
+    fn at_frame_top(&self) -> bool {
+        self.current.fresh || self.column_top
+    }
+
+    /// Whether the next flowable placed here drops its space-before: the
+    /// page master requested it for opened pages and the position is the
+    /// top of a frame.
+    fn discards_leading_space(&self) -> bool {
+        self.at_frame_top() && self.current.discard_leading_space
     }
 
     /// Switches the active page sequence: opens a new page when the
@@ -786,7 +881,7 @@ impl<'a> PagedState<'a> {
         let natural = flowable.height(self.flow_body.width);
         let remaining = self.current.remaining(self.flow_body.y);
         if natural > remaining + 1e-9 && natural <= self.flow_body.height + 1e-9 {
-            self.open_page();
+            self.next_frame();
         } else if natural > self.flow_body.height + 1e-9 && flowable.splittable() {
             // The keep-together constraint cannot be honoured: no page can
             // hold the whole flowable, so the engine relaxes it and splits.
@@ -840,14 +935,14 @@ impl<'a> PagedState<'a> {
             };
             if chain_h > remaining + 1e-9 {
                 if chain_h > self.flow_body.height + 1e-9 {
-                    // No page can hold the whole chain: the constraint is
-                    // relaxed. Moving to another fresh page cannot help.
+                    // No frame can hold the whole chain: the constraint is
+                    // relaxed. Moving to another fresh frame cannot help.
                     self.record_keep_relaxed(flowable, "keep-with-next");
-                    if self.current.fresh {
+                    if self.at_frame_top() {
                         return;
                     }
                 }
-                self.open_page();
+                self.next_frame();
                 return;
             }
             if !next_flowable.keep_with_next() {
@@ -895,7 +990,7 @@ impl<'a> PagedState<'a> {
         // (`remaining_height <= 0.5`): a full page opens a fresh page
         // before the next flowable is measured or split.
         if self.current.remaining(self.flow_body.y) <= 0.5 && !self.current.items.is_empty() {
-            self.open_page();
+            self.next_frame();
         }
         if let Some(text) = vertical_text(flowable) {
             self.place_vertical(flowable, text);
@@ -910,13 +1005,13 @@ impl<'a> PagedState<'a> {
             return;
         }
         if !flowable.splittable() {
-            if self.current.fresh {
+            if self.at_frame_top() {
                 self.emit_checked(flowable, "ARO-ENGINE-002");
                 return;
             }
-            self.open_page();
+            self.next_frame();
             let adjusted;
-            let next = if self.current.discard_leading_space {
+            let next = if self.discards_leading_space() {
                 adjusted = flowable.without_space_before();
                 &adjusted
             } else {
@@ -930,8 +1025,9 @@ impl<'a> PagedState<'a> {
             self.emit_split_head(&head);
             if let Some(tail) = tail {
                 if !self.options.retry_split_tail {
-                    self.open_page();
-                    self.current.continues_from_previous = true;
+                    if self.next_frame() {
+                        self.current.continues_from_previous = true;
+                    }
                     self.place(&tail, true);
                 } else {
                     // Ruby queues the split tail in `pending` and retries it on
@@ -945,8 +1041,9 @@ impl<'a> PagedState<'a> {
                     if matches!(tail, Flowable::List(_))
                         && !tail_fits_remaining(&tail, width, tail_remaining)
                     {
-                        self.open_page();
-                        self.current.continues_from_previous = true;
+                        if self.next_frame() {
+                            self.current.continues_from_previous = true;
+                        }
                         self.place(&tail, false);
                     } else {
                         let page_number = self.page_number;
@@ -959,17 +1056,17 @@ impl<'a> PagedState<'a> {
             }
             return;
         }
-        if moved_page || self.current.fresh {
-            // Already on a fresh page and still no fitting head — draw
+        if moved_page || self.at_frame_top() {
+            // Already on a fresh frame and still no fitting head — draw
             // the flowable overflowing rather than looping.
             self.emit_checked(flowable, "ARO-ENGINE-001");
             return;
         }
         // The flowable's first chunk does not fit the remainder; retry
-        // on a fresh page where it can split properly.
-        self.open_page();
+        // on a fresh frame where it can split properly.
+        self.next_frame();
         let adjusted;
-        let next = if self.current.discard_leading_space {
+        let next = if self.discards_leading_space() {
             adjusted = flowable.without_space_before();
             &adjusted
         } else {
@@ -1102,6 +1199,10 @@ impl<'a> PagedState<'a> {
         let reserved = height.min(self.flow_body.height).max(0.0);
         self.flow_body.y += reserved;
         self.flow_body.height = (self.flow_body.height - reserved).max(0.0);
+        if let Some(columns) = self.columns.as_mut() {
+            columns.area.y += reserved;
+            columns.area.height = (columns.area.height - reserved).max(0.0);
+        }
     }
 
     fn shrink_flow_body(&mut self, writing_mode: WritingMode, consumed_width: f64) {
@@ -3102,6 +3203,17 @@ fn build_document(
                 character_grid,
             ));
         }
+        if !blank_page {
+            if let Some(columns) = geometry.columns.as_ref() {
+                append_column_rules(
+                    &mut body_items,
+                    &mut diagnostics,
+                    number,
+                    body_canonical,
+                    columns,
+                );
+            }
+        }
         anchors.extend(page_anchors);
         let mut regions = vec![Region {
             name: "body".to_string(),
@@ -3414,6 +3526,107 @@ fn build_document(
     let psm_diagnostics = crate::psm::validate_psm(&document);
     document.diagnostics.extend(psm_diagnostics);
     document
+}
+
+const DEFAULT_COLUMN_RULE_WIDTH: f64 = 0.5;
+const DEFAULT_COLUMN_RULE_COLOR: &str = "#000000";
+
+/// Draws the body's column rules in the gaps between columns as PSM path
+/// boxes: one vertical stroke along each column boundary, centred in the
+/// gap. `solid` (and an absent style) draws the stroke; `none` draws
+/// nothing; any other `column-rule-style` draws a solid stroke and records
+/// an `ARO-ENGINE-005` diagnostic because the PSM path model carries no
+/// dash pattern.
+fn append_column_rules(
+    items: &mut Vec<BoxItem>,
+    diagnostics: &mut Vec<Diagnostic>,
+    page_number: u32,
+    body: Rect,
+    columns: &ColumnGeometry,
+) {
+    let Some(rule) = columns.rule.as_ref() else {
+        return;
+    };
+    let style = rule
+        .style
+        .as_deref()
+        .map(|style| style.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| "solid".to_string());
+    if style == "none" {
+        return;
+    }
+    if style != "solid" {
+        let mut extra = serde_json::Map::new();
+        extra.insert(
+            "column_rule_style".to_string(),
+            serde_json::Value::from(style.clone()),
+        );
+        extra.insert(
+            "region".to_string(),
+            serde_json::Value::String("body".to_string()),
+        );
+        push_diagnostic(
+            diagnostics,
+            "ARO-ENGINE-005",
+            Severity::Warning,
+            DiagnosticStage::Engine,
+            Some(page_number),
+            format!("unsupported column-rule-style `{style}`; column rule drawn as solid"),
+            extra,
+        );
+    }
+    let stroke_width = rule
+        .width
+        .as_ref()
+        .and_then(crate::geometry::length_to_pt)
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .unwrap_or(DEFAULT_COLUMN_RULE_WIDTH);
+    let color = rule
+        .color
+        .clone()
+        .filter(|color| !color.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_COLUMN_RULE_COLOR.to_string());
+    let top = body.y;
+    let bottom = body.y + body.height;
+    for boundary in 1..columns.count {
+        let x = body.x
+            + f64::from(boundary) * columns.width
+            + f64::from(boundary - 1) * columns.gap
+            + columns.gap / 2.0;
+        let mut extra = serde_json::Map::new();
+        extra.insert(
+            "stroke_color".to_string(),
+            serde_json::Value::from(color.clone()),
+        );
+        extra.insert(
+            "stroke_width".to_string(),
+            serde_json::Value::from(stroke_width),
+        );
+        items.push(BoxItem::Path(Path {
+            id: format!("pg{page_number}-column-rule-{boundary}"),
+            role: Some("column-rule".to_string()),
+            rect: Some(Rect {
+                x,
+                y: top,
+                width: 0.0,
+                height: body.height,
+            }),
+            path: vec![
+                PathCommand {
+                    op: PathOp::M,
+                    points: Some(vec![[x, top]]),
+                },
+                PathCommand {
+                    op: PathOp::L,
+                    points: Some(vec![[x, bottom]]),
+                },
+            ],
+            style: Some(Style {
+                extra,
+                ..Style::default()
+            }),
+        }));
+    }
 }
 
 /// Assigns each fragment's `break` as the break that ends it: the next
