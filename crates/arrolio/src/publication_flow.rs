@@ -2208,6 +2208,11 @@ fn apply_common_style(target: &mut TextStyle, style: &CommonStyle) {
     if let Some(lang) = &style.hyphenation_lang {
         target.hyphenation_lang = Some(lang.clone());
     }
+    if let Some(page) = style.extra.get("page").and_then(|value| value.as_str()) {
+        if !page.trim().is_empty() && !page.eq_ignore_ascii_case("auto") {
+            target.page = Some(page.to_string());
+        }
+    }
     if let Some(space) = &style.space {
         if let Some(before) = space.before.as_ref().and_then(length_to_pt) {
             target.margin_top = before;

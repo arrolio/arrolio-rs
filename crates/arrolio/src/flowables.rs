@@ -79,6 +79,11 @@ pub struct TextStyle {
     pub keep_with_next: bool,
     pub page_break_before: bool,
     pub page_break_after: bool,
+    /// Named page (`page: <name>`): switches the flow to the CSS named page
+    /// master `<name>` when it differs from the active page's name, forcing
+    /// a page break when the current page already carries content. `None`
+    /// keeps the active named page (CSS `page` is inherited).
+    pub page: Option<String>,
     pub line_break: LineBreak,
     /// Writing mode: `LrTb` (default) or a vertical mode (`TbRl` /
     /// `TbLr`) that lays the text out in columns.
@@ -134,6 +139,7 @@ impl Default for TextStyle {
             keep_with_next: false,
             page_break_before: false,
             page_break_after: false,
+            page: None,
             line_break: LineBreak::Greedy,
             writing_mode: WritingMode::LrTb,
             text_orientation: TextOrientation::Mixed,
@@ -210,6 +216,7 @@ impl From<&crate::style::Definition> for TextStyle {
             keep_with_next: definition.keep_with_next,
             page_break_before: definition.page_break_before,
             page_break_after: definition.page_break_after,
+            page: definition.page.clone(),
             line_break: LineBreak::from_name(&definition.line_break),
             writing_mode: definition.writing_mode.unwrap_or(WritingMode::LrTb),
             text_orientation: definition
@@ -2727,6 +2734,30 @@ impl Flowable {
             Flowable::Spacer(_) | Flowable::PageBreak(_) => false,
             Flowable::PageSequence(_) => false,
         }
+    }
+
+    /// The flowable's named page (`page: <name>`), when it requests a
+    /// named page master.
+    pub fn named_page(&self) -> Option<&str> {
+        let style = match self {
+            Flowable::Text(flowable) => &flowable.style,
+            Flowable::Heading(heading) => heading.style(),
+            Flowable::FootnoteMarker(marker) => &marker.style,
+            Flowable::List(list) => &list.style,
+            Flowable::Note(note) => &note.style,
+            Flowable::Group(group) => &group.style,
+            Flowable::Figure(figure) => &figure.style,
+            Flowable::RotatedText(rotated) => &rotated.style,
+            Flowable::PositionedBlock(positioned) => &positioned.style,
+            Flowable::TwoColumnBlock(block) => &block.style,
+            Flowable::Table(table) => &table.style,
+            Flowable::TocLine(line) => &line.style,
+            Flowable::Image(image) => &image.style,
+            Flowable::Spacer(_) | Flowable::PageBreak(_) | Flowable::PageSequence(_) => {
+                return None
+            }
+        };
+        style.page.as_deref()
     }
 
     /// Clone with the flowable's leading margin (`space_before`) cleared.
