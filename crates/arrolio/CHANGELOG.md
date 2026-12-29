@@ -2,6 +2,14 @@
 
 ### Other
 
+- CSS running elements (position: running + content: element) by @[object]
+- Named page selection (page: <name>) switches the page master by @[object]
+- Gate multicol body flow to horizontal writing by @[object]
+- Multicol body columns with column rules by @[object]
+
+
+### Other
+
 - :blank page pseudo-class (selector, geometry and margin-box cascade) by @[object]
 - Page-range rendering (--pages) and per-page PDF emit by @[object]
 - Per-page geometry from CSS page-selector masters (:first/:left/:right/:nth) by @[object]
