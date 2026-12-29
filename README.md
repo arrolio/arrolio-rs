@@ -12,7 +12,7 @@ SVG (via eikogram), HTML/EPUB, or IDML export.
 - Rust API reference (docs.rs): https://docs.rs/arrolio
 - Ruby reference implementation / oracle: https://github.com/arrolio/arrolio-ruby
 - Runtimes: Ruby gem (https://github.com/arrolio/arrolio), Python
-  (https://github.com/arrolio/arrolio-python), TypeScript
+  (https://github.com/arrolio/arrolio-py), TypeScript
   (https://github.com/arrolio/arrolio-ts)
 - Website: https://www.arrolio.org
 
@@ -194,7 +194,7 @@ performance page on https://www.arrolio.org/performance/ cites the command.
   feature adds wasm-bindgen exports bundled into the bare `arrolio` npm package.
 - `crates/arrolio-ffi` builds the `libarrolio` C ABI cdylib with
   `include/arrolio.h` (one-shot functions and an opaque `ArrolioPipeline`
-  session handle); `arrolio/arrolio-python` wraps it through ctypes.
+  session handle); `arrolio/arrolio-py` wraps it through ctypes.
 - `release-binary.yml` attaches the CLI, cdylib and header per platform to
   `arrolio-v*` releases; `wasm-publish.yml` builds and smokes wasm for the `arrolio` npm package;
   `release-plz.toml` opens release PRs on `main`. The `arrolio` binary is

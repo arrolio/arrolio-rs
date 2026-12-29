@@ -38,7 +38,7 @@ https://www.arrolio.org/docs/.
 - **Release artifacts**: a GitHub release tagged `arrolio-v<version>` (from
   release-plz) fires `release-binary.yml` (CLI + C ABI cdylib + header) and
   `wasm-publish.yml` builds and smokes wasm for the combined `arrolio` npm package.
-  The Python runtime (`arrolio/arrolio-python`), the TypeScript runtime
+  The Python runtime (`arrolio/arrolio-py`), the TypeScript runtime
   (`arrolio/arrolio-ts`) and the Ruby gem (`arrolio/arrolio`) each live in
   their own repository with their own build/publish workflows; the single bare-name
   `arrolio` npm package (TypeScript wrapper plus bundled wasm) is published from
@@ -52,7 +52,7 @@ https://www.arrolio.org/docs/.
 - **Other runtimes**: the Ruby gem lives in `arrolio/arrolio`
   (`.github/workflows/gem-build.yml` / `release.yml`, `oxidize-rb/cross-gem`
   with `.github/scripts/build-libleptris-static.sh` as the container
-  `pre-script`); Python wheels in `arrolio/arrolio-python`; the TypeScript
+  `pre-script`); Python wheels in `arrolio/arrolio-py`; the TypeScript
   package in `arrolio/arrolio-ts`. The C ABI (`arrolio-ffi`) and the raw WASM
   bindings stay in this repository; the npm package (`arrolio`) combines them
   with the TypeScript wrapper in `arrolio/arrolio-ts`.
