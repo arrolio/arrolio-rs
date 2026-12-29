@@ -2,6 +2,11 @@
 
 ### Other
 
+- Update Cargo.toml dependencies by @[object]
+
+
+### Other
+
 - Apply bookmark-level and bookmark-label to the outline headings by @[object]
 
 
