@@ -2,6 +2,11 @@
 
 ### Other
 
+- Measure mixed-font runs with their own font in break widths by @[object]
+
+
+### Other
+
 - Streamed output surface: Web Publication manifest, reflowable HTML/EPUB and CSS compile over FFI/wasm by @[object]
 
 
