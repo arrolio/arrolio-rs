@@ -2,6 +2,13 @@
 
 ### Other
 
+- :blank page pseudo-class (selector, geometry and margin-box cascade) by @[object]
+- Page-range rendering (--pages) and per-page PDF emit by @[object]
+- Per-page geometry from CSS page-selector masters (:first/:left/:right/:nth) by @[object]
+
+
+### Other
+
 - Update Cargo.toml dependencies by @[object]
 
 
