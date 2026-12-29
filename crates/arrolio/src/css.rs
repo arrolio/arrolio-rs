@@ -3807,20 +3807,15 @@ impl Compiler {
             let Some(selector) = Selector::from_str(key).ok() else {
                 continue;
             };
-            let mut suppressed = false;
+            // `bookmark-level: none` is kept as a spec without a level so
+            // the engine can suppress matching headings from the outline.
+            let suppressed = matches!(&state.level, Some((_, None)));
             let level = match &state.level {
                 Some((_, Some(level))) => Some(*level),
-                Some((_, None)) => {
-                    suppressed = true;
-                    None
-                }
-                None => None,
+                _ => None,
             };
-            if suppressed {
-                continue;
-            }
             let label = state.label.as_ref().map(|(_, label)| label.clone());
-            if level.is_none() && label.is_none() {
+            if !suppressed && level.is_none() && label.is_none() {
                 continue;
             }
             bookmarks.push(BookmarkSpec {
