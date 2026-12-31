@@ -38,6 +38,7 @@ impl VerificationResult {
 }
 
 /// Pure-Rust SHA-256 (FIPS 180-4).
+#[allow(clippy::chunks_exact_to_as_chunks)]
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
@@ -117,7 +118,10 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    sha256(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    sha256(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn canonical(value: &Value) -> String {
@@ -165,9 +169,7 @@ pub fn build_manifest(config: &ProvenanceConfig, asset_hash: &str, ingredients: 
         json!({"label": "c2pa.actions", "data": {"actions": actions}}),
         json!({"label": "c2pa.hash.data", "data": {"alg": "sha256", "hash": asset_hash}}),
     ];
-    let ingredients_empty = ingredients
-        .as_object()
-        .map_or(true, |map| map.is_empty());
+    let ingredients_empty = ingredients.as_object().is_none_or(|map| map.is_empty());
     if !ingredients_empty {
         assertions.push(json!({"label": "arrolio.ingredients", "data": ingredients}));
     }
@@ -202,8 +204,12 @@ pub fn extract_manifest(pdf: &[u8]) -> Result<Value, String> {
         };
         let body = body_start[..end].trim_end_matches(['\r', '\n']);
         if body.contains("\"claim_generator\"") {
-            let from = body.find('{').ok_or_else(|| "malformed provenance manifest".to_string())?;
-            let to = body.rfind('}').ok_or_else(|| "malformed provenance manifest".to_string())?;
+            let from = body
+                .find('{')
+                .ok_or_else(|| "malformed provenance manifest".to_string())?;
+            let to = body
+                .rfind('}')
+                .ok_or_else(|| "malformed provenance manifest".to_string())?;
             if let Ok(manifest) = serde_json::from_str::<Value>(&body[from..=to]) {
                 return Ok(manifest);
             }
