@@ -5,8 +5,7 @@ use arrolio::common::{Point, Style};
 use arrolio::contrast::{audit, contrast_ratio, relative_luminance};
 use arrolio::pps::{GlyphRun, Op, PagePresentation, PageRef, Resources};
 use arrolio::provenance::{
-    build_manifest, canonical_json, extract_manifest, sha256_hex, verify_manifest,
-    ProvenanceConfig,
+    build_manifest, canonical_json, extract_manifest, sha256_hex, verify_manifest, ProvenanceConfig,
 };
 use arrolio::psm::{Orientation, TextDirection};
 use serde_json::json;
@@ -89,7 +88,10 @@ fn contrast_audit_flags_low_contrast_and_accepts_large_text() {
     assert_eq!(heading.required, 3.0);
     assert!(heading.passed);
     assert_eq!(report.machine_checks[0].failed, 1);
-    assert!(report.manual_checks.iter().any(|check| check.id == "pdfua2-reading-order"));
+    assert!(report
+        .manual_checks
+        .iter()
+        .any(|check| check.id == "pdfua2-reading-order"));
 }
 
 #[test]
@@ -131,7 +133,10 @@ fn provenance_manifest_is_deterministic_and_verifiable() {
     assert!(verification.manifest_id_valid);
     assert!(!verification.signed);
     assert!(!verification.valid());
-    assert!(verification.errors.iter().any(|error| error.contains("unsigned")));
+    assert!(verification
+        .errors
+        .iter()
+        .any(|error| error.contains("unsigned")));
 
     let mut tampered = extracted.clone();
     tampered["issuer"] = json!("attacker");

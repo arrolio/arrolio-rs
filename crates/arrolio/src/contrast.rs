@@ -96,7 +96,11 @@ fn evaluate(
 ) -> ContrastResult {
     let ratio = contrast_ratio(foreground, background).unwrap_or(0.0);
     let large = large_text(font_size, bold);
-    let required = if large { LARGE_REQUIRED } else { NORMAL_REQUIRED };
+    let required = if large {
+        LARGE_REQUIRED
+    } else {
+        NORMAL_REQUIRED
+    };
     let passed = ratio + 1e-9 >= required;
     let message = if passed {
         format!("contrast {ratio:.2}:1 (required {required:.2}:1)")
@@ -125,10 +129,7 @@ pub fn audit(pages: &[PagePresentation], background: &str) -> ContrastReport {
         for op in &page.ops {
             if let Op::GlyphText { run } = op {
                 let style = run.style.clone().unwrap_or_default();
-                let foreground = style
-                    .color
-                    .clone()
-                    .unwrap_or_else(|| "black".to_string());
+                let foreground = style.color.clone().unwrap_or_else(|| "black".to_string());
                 let page_background = style
                     .background_color
                     .clone()
@@ -179,28 +180,36 @@ pub fn audit(pages: &[PagePresentation], background: &str) -> ContrastReport {
             ManualCheck {
                 id: "wcag-1.1.1-non-text-content".to_string(),
                 category: "manual".to_string(),
-                description: "Verify alt text is meaningful for every figure and image.".to_string(),
+                description: "Verify alt text is meaningful for every figure and image."
+                    .to_string(),
                 status: "manual".to_string(),
             },
             ManualCheck {
                 id: "wcag-1.3.1-info-and-relationships".to_string(),
                 category: "manual".to_string(),
-                description: "Verify structure tree reading order with a screen reader.".to_string(),
+                description: "Verify structure tree reading order with a screen reader."
+                    .to_string(),
                 status: "manual".to_string(),
             },
             ManualCheck {
                 id: "pdfua2-reading-order".to_string(),
                 category: "manual".to_string(),
-                description: "Verify PDF/UA-2 tags, form labels and ActualText with assistive technology.".to_string(),
+                description:
+                    "Verify PDF/UA-2 tags, form labels and ActualText with assistive technology."
+                        .to_string(),
                 status: "manual".to_string(),
             },
         ],
     };
     ContrastReport {
-        machine_checks: report.machine_checks.into_iter().map(|mut check| {
-            check.total = report.results.len();
-            check
-        }).collect(),
+        machine_checks: report
+            .machine_checks
+            .into_iter()
+            .map(|mut check| {
+                check.total = report.results.len();
+                check
+            })
+            .collect(),
         ..report
     }
 }

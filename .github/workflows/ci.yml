@@ -280,6 +280,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: arrolio/arrolio
+          # Pinned to the Ruby golden snapshot matching the Rust fixtures
+          # (before the line-box model change in Ruby #185).
+          ref: d2dd2b323e25fb7b236988b599774322c537d24b
           path: ruby-reference
 
       - name: Setup Ruby
