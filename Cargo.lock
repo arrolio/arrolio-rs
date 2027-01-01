@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "arrolio"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "console_error_panic_hook",
  "eikogram-pdf",
@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "arrolio-ffi"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "arrolio",
  "serde_json",
