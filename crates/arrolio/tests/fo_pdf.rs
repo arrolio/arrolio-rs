@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use arrolio::fo::{compile_with_options, FoCompileOptions};
+use arrolio::fo_manifest::normalized_manifest_json;
 use arrolio::fo_pdf::{render_pdf, FoOutputProfile, FoRenderOptions, DEFAULT_METADATA_DATE};
 use arrolio::render_pdf::DocumentMetadata;
 use arrolio::stream::EventEnvelope;
@@ -203,4 +204,58 @@ fn fo_output_profile_names_parse_and_reject_unknown() {
     );
     assert_eq!(FoOutputProfile::WtpdfAccessibility.name(), "wtpdf1a");
     assert!(FoOutputProfile::from_name("bogus").is_err());
+}
+
+#[test]
+fn normalized_manifest_reports_pdf_fonts_boxes_text_and_digest() {
+    let options = FoRenderOptions {
+        metadata: DocumentMetadata {
+            title: Some("Manifest sample".to_string()),
+            lang: Some("en".to_string()),
+            ..DocumentMetadata::default()
+        },
+        ..FoRenderOptions::default()
+    };
+    let report = render_pdf(SIMPLE_FO, &options).expect("renders");
+    let text =
+        normalized_manifest_json(SIMPLE_FO, "simple-a4.fo", &options, &report).expect("manifest");
+    let manifest: serde_json::Value = serde_json::from_str(&text).expect("manifest JSON");
+    assert_eq!(manifest["fixture"], "simple-a4.fo");
+    assert_eq!(manifest["pdf"]["pages"], 1);
+    assert_eq!(manifest["pdf"]["geometry_boxes"][0]["page"], 1);
+    assert_eq!(
+        manifest["pdf"]["geometry_boxes"][0]["media_box"][0].as_f64(),
+        Some(0.0)
+    );
+    assert_eq!(
+        manifest["pdf"]["page_texts_sha256_by_page"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(manifest["pdf"]["fonts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|font| font["name"] == "Times-Roman"
+            && font["embedded"] == false
+            && font["subset"] == false
+            && font["type"] == "Type1"));
+    assert_eq!(manifest["pdf"]["profile"]["name"], "pdf");
+    assert_eq!(manifest["pdf"]["profile"]["conformance"], "none");
+    assert!(
+        manifest["pdf"]["profile"]["xmp_sha"]
+            .as_str()
+            .unwrap()
+            .len()
+            == 64
+    );
+    assert_eq!(manifest["pdf"]["structure_tags"], serde_json::json!(["P"]));
+    assert!(manifest["diagnostics"].is_array());
+    assert_eq!(
+        manifest["deterministic_run_sha256"].as_str().unwrap(),
+        arrolio::provenance::sha256_hex(&report.bytes)
+    );
+    assert_eq!(manifest["tool"]["name"], "arrolio");
 }

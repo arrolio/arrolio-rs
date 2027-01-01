@@ -168,6 +168,7 @@ Usage: arrolio fo-pdf <input.fo> [-o out.pdf]
                        [--page-master <name>] [--metadata key=value]...
                        [--icc-profile <icc>] [--output-condition <id>]
                        [--metadata-date <xmp-date>] [--events <jsonl>]
+                       [--manifest <json>]
 
 Render XSL-FO 1.1 XML directly to PDF in pure Rust (no JVM): compile,
 lay out, lower to PSM/PPS and render with eikogram-pdf. Diagnostics are
@@ -187,6 +188,7 @@ Options:
   --output-condition <id>    PDF/X output condition (FOGRA39, Custom, ...)
   --metadata-date <date>     XMP metadata date for prepress profiles
   --events <path>            Write arrolio.layout_stream v1 JSON Lines
+  --manifest <path>          Write the normalized PDF golden manifest JSON
   -h, --help                 Show this help
 ";
 
@@ -939,6 +941,7 @@ fn cmd_fo_pdf(args: &[String]) -> Result<(), CliError> {
             "--output-condition",
             "--metadata-date",
             "--events",
+            "--manifest",
         ],
         &[],
     )?;
@@ -1008,8 +1011,18 @@ fn cmd_fo_pdf(args: &[String]) -> Result<(), CliError> {
         ));
     }
     if let Some(path) = parsed.last("--events") {
-        let events = report.layout_stream_jsonl.unwrap_or_default();
+        let events = report.layout_stream_jsonl.clone().unwrap_or_default();
         write_text(Some(path), &events)?;
+    }
+    if let Some(path) = parsed.last("--manifest") {
+        let fixture = std::path::Path::new(&input)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| input.clone());
+        let manifest =
+            arrolio::fo_manifest::normalized_manifest_json(&source, &fixture, &options, &report)
+                .map_err(|error| CliError::validation(error.to_string()))?;
+        write_text(Some(path), &manifest)?;
     }
     write_bytes(output_path.as_deref(), &report.bytes)
 }
