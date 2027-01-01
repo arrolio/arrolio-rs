@@ -114,10 +114,11 @@ fn fo_render_can_emit_layout_stream_events() {
 
 #[test]
 fn fo_base_dir_resolves_relative_image_sources() {
+    let base = std::path::PathBuf::from("fo-base");
     let compiled = compile_with_options(
         IMAGE_FO,
         &FoCompileOptions {
-            base_dir: Some(std::path::PathBuf::from("/tmp/fo-base")),
+            base_dir: Some(base.clone()),
         },
     )
     .expect("compiles");
@@ -129,7 +130,8 @@ fn fo_base_dir_resolves_relative_image_sources() {
             _ => None,
         })
         .collect();
-    assert_eq!(sources, vec!["/tmp/fo-base/assets/logo.png".to_string()]);
+    let expected = base.join("assets").join("logo.png");
+    assert_eq!(sources, vec![expected.to_string_lossy().into_owned()]);
 }
 
 #[test]
