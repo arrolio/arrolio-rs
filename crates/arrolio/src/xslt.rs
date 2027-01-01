@@ -186,6 +186,378 @@ fn normalize_static_evaluate(stylesheet: &str) -> String {
     out
 }
 
+/// Rewrites `<xsl:variable name="x"><xsl:number .../></xsl:variable>`
+/// into an equivalent `select` count expression.
+///
+/// libleptris's `xsl:number` instruction writes to the template output
+/// stream but produces nothing when it is the content of a variable, so
+/// numbering variables (such as the document ordinal `$num` in the
+/// Metanorma stylesheets) evaluate to an empty string. Simple `level` /
+/// `count` forms are translated to `count(...)` expressions; other forms
+/// are left untouched.
+fn normalize_number_variables(stylesheet: &str) -> String {
+    const OPEN: &str = "<xsl:variable";
+    const CLOSE: &str = "</xsl:variable>";
+    if !stylesheet.contains("<xsl:number") {
+        return stylesheet.to_string();
+    }
+    let mut out = String::with_capacity(stylesheet.len());
+    let mut cursor = 0;
+    while let Some(rel) = stylesheet[cursor..].find(OPEN) {
+        let start = cursor + rel;
+        let after_name = start + OPEN.len();
+        let boundary = stylesheet[after_name..].chars().next();
+        if !matches!(boundary, Some(c) if c.is_whitespace() || c == '>') {
+            out.push_str(&stylesheet[cursor..after_name]);
+            cursor = after_name;
+            continue;
+        }
+        let Some(tag_rel) = stylesheet[after_name..].find('>') else {
+            break;
+        };
+        let attr_text = &stylesheet[after_name..after_name + tag_rel];
+        let open_tag = &stylesheet[start..after_name + tag_rel + 1];
+        out.push_str(&stylesheet[cursor..start]);
+        if attr_text.trim_end().ends_with('/') || attr_text.contains("select") {
+            out.push_str(open_tag);
+            cursor = after_name + tag_rel + 1;
+            continue;
+        }
+        let content_start = after_name + tag_rel + 1;
+        let Some(close_rel) = stylesheet[content_start..].find(CLOSE) else {
+            out.push_str(open_tag);
+            cursor = content_start;
+            continue;
+        };
+        let content = stylesheet[content_start..content_start + close_rel].trim();
+        let number_attrs = content
+            .strip_prefix("<xsl:number")
+            .and_then(|rest| rest.strip_suffix("/>"))
+            .filter(|attrs| {
+                !attrs.contains("from=")
+                    && !attrs.contains("value=")
+                    && !attrs.contains('&')
+                    && !attrs.contains('"')
+            })
+            .filter(|_| attr_text.contains("name="));
+        let expression = number_attrs.and_then(|attrs| {
+            let count = attribute_value(attrs, "count")?;
+            let level = attribute_value(attrs, "level").unwrap_or_else(|| "single".to_string());
+            match level.as_str() {
+                "any" => Some(format!(
+                    "count(preceding::{count} | ancestor-or-self::{count})"
+                )),
+                "single" => Some(format!("count(preceding-sibling::{count}) + 1")),
+                _ => None,
+            }
+        });
+        if let Some(expression) = expression {
+            out.push_str(&open_tag[..open_tag.len() - 1]);
+            out.push_str(&format!(" select=\"{}\"/>", expression));
+            cursor = content_start + close_rel + CLOSE.len();
+        } else {
+            out.push_str(open_tag);
+            cursor = content_start;
+        }
+    }
+    out.push_str(&stylesheet[cursor..]);
+    out
+}
+
+fn find_tag_end_from(stylesheet: &str, lt: usize) -> Option<usize> {
+    let bytes = stylesheet.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = lt + 1;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if b == b'\'' || b == b'"' {
+                    quote = Some(b);
+                } else if b == b'>' {
+                    return Some(i);
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn skip_markup_like(stylesheet: &str, lt: usize) -> Option<usize> {
+    if stylesheet[lt..].starts_with("<!--") {
+        return stylesheet[lt + 4..].find("-->").map(|r| lt + 4 + r + 3);
+    }
+    if stylesheet[lt..].starts_with("<![CDATA[") {
+        return stylesheet[lt + 9..].find("]]>").map(|r| lt + 9 + r + 3);
+    }
+    if stylesheet[lt..].starts_with("<?") {
+        return stylesheet[lt + 2..].find("?>").map(|r| lt + 2 + r + 2);
+    }
+    None
+}
+
+fn scan_element_end(stylesheet: &str, start: usize) -> Option<usize> {
+    let mut pos = start;
+    let mut depth = 0usize;
+    loop {
+        let lt = pos + stylesheet[pos..].find('<')?;
+        if let Some(after) = skip_markup_like(stylesheet, lt) {
+            pos = after;
+            continue;
+        }
+        let gt = find_tag_end_from(stylesheet, lt)?;
+        let inner = stylesheet[lt + 1..gt].trim_end();
+        if inner.starts_with('/') {
+            depth = depth.checked_sub(1)?;
+            if depth == 0 {
+                return Some(gt + 1);
+            }
+        } else if inner.ends_with('/') {
+            if depth == 0 {
+                return Some(gt + 1);
+            }
+        } else {
+            depth += 1;
+        }
+        pos = gt + 1;
+    }
+}
+
+struct TopLevelElement {
+    start: usize,
+    end: usize,
+    is_global: bool,
+}
+
+struct GlobalVariable {
+    text: String,
+    name: String,
+    simple: bool,
+}
+
+fn global_body_is_simple(body: &str, has_select: bool) -> bool {
+    if has_select {
+        return true;
+    }
+    if !body.contains('<') {
+        return true;
+    }
+    let mut pos = 0;
+    while let Some(rel) = body[pos..].find('<') {
+        let lt = pos + rel;
+        if let Some(after) = skip_markup_like(body, lt) {
+            pos = after;
+            continue;
+        }
+        let Some(gt) = find_tag_end_from(body, lt) else {
+            return false;
+        };
+        let inner = body[lt + 1..gt].trim();
+        let local = inner.strip_prefix('/').unwrap_or(inner).trim_start();
+        let tag = local
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or("");
+        if !matches!(tag, "xsl:value-of" | "xsl:text") {
+            return false;
+        }
+        pos = gt + 1;
+    }
+    true
+}
+
+fn variable_references(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut refs = Vec::new();
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'$' {
+            let start = i + 1;
+            let first = bytes[start];
+            if first.is_ascii_alphabetic() || first == b'_' {
+                let mut end = start + 1;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric()
+                        || matches!(bytes[end], b'_' | b'-' | b'.'))
+                {
+                    end += 1;
+                }
+                refs.push(text[start..end].to_string());
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    refs
+}
+
+/// Reorders top-level stylesheet variables and parameters so that
+/// dependencies evaluate before their users.
+///
+/// libleptris evaluates global variables sequentially in document order and
+/// pre-binds later globals with an empty placeholder, so a forward reference
+/// silently yields an empty value. The Metanorma stylesheet set declares
+/// constants after the large intermediate-tree globals that consume them
+/// (directly or through called templates). Scalar/constant globals are moved
+/// before tree-building globals, with dependency edges breaking ties;
+/// XSLT declares no observable global evaluation order, so the rewrite is
+/// semantically neutral. The source stylesheet is not modified.
+fn normalize_global_order(stylesheet: &str) -> String {
+    let root_tag = if stylesheet.contains("<xsl:stylesheet") {
+        "xsl:stylesheet"
+    } else if stylesheet.contains("<xsl:transform") {
+        "xsl:transform"
+    } else {
+        return stylesheet.to_string();
+    };
+    let open_needle = format!("<{root_tag}");
+    let close_needle = format!("</{root_tag}>");
+    let Some(root_start) = stylesheet.find(&open_needle) else {
+        return stylesheet.to_string();
+    };
+    let Some(root_open_end) = find_tag_end_from(stylesheet, root_start).map(|idx| idx + 1) else {
+        return stylesheet.to_string();
+    };
+    let Some(root_close) = stylesheet.rfind(&close_needle) else {
+        return stylesheet.to_string();
+    };
+    if root_close < root_open_end {
+        return stylesheet.to_string();
+    }
+    let mut elements = Vec::new();
+    let mut globals: Vec<GlobalVariable> = Vec::new();
+    let mut pos = root_open_end;
+    while pos < root_close {
+        let Some(rel) = stylesheet[pos..root_close].find('<') else {
+            break;
+        };
+        let lt = pos + rel;
+        if let Some(after) = skip_markup_like(stylesheet, lt) {
+            pos = after;
+            continue;
+        }
+        let Some(gt) = find_tag_end_from(stylesheet, lt) else {
+            break;
+        };
+        if stylesheet[lt + 1..].starts_with('/') {
+            break;
+        }
+        let Some(end) = scan_element_end(stylesheet, lt) else {
+            break;
+        };
+        let inner = stylesheet[lt + 1..gt].trim_start();
+        let tag = inner
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or("");
+        let attributes = &stylesheet[lt + 1..gt];
+        let is_global = matches!(tag, "xsl:variable" | "xsl:param")
+            && attribute_value(attributes, "name").is_some();
+        if is_global {
+            let name = attribute_value(attributes, "name").unwrap_or_default();
+            let has_select = attributes.contains("select=");
+            let body = if gt + 1 <= end {
+                let close_marker = format!("</{tag}>");
+                let content_end = stylesheet[end.saturating_sub(close_marker.len())..end]
+                    .starts_with(&close_marker)
+                    .then_some(end - close_marker.len())
+                    .unwrap_or(end);
+                if gt + 1 <= content_end {
+                    &stylesheet[gt + 1..content_end]
+                } else {
+                    ""
+                }
+            } else {
+                ""
+            };
+            globals.push(GlobalVariable {
+                text: stylesheet[lt..end].to_string(),
+                name,
+                simple: global_body_is_simple(body, has_select),
+            });
+        }
+        elements.push(TopLevelElement {
+            start: lt,
+            end,
+            is_global,
+        });
+        pos = end;
+    }
+    if globals.len() < 2 {
+        return stylesheet.to_string();
+    }
+    let name_to_index: HashMap<&str, usize> = globals
+        .iter()
+        .enumerate()
+        .map(|(index, global)| (global.name.as_str(), index))
+        .collect();
+    let count = globals.len();
+    let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut indegree = vec![0usize; count];
+    for (index, global) in globals.iter().enumerate() {
+        for reference in variable_references(&global.text) {
+            if let Some(&dependency) = name_to_index.get(reference.as_str()) {
+                if dependency != index && !adjacency[dependency].contains(&index) {
+                    adjacency[dependency].push(index);
+                    indegree[index] += 1;
+                }
+            }
+        }
+    }
+    let priority = |index: usize| (u8::from(!globals[index].simple), index);
+    let mut remaining = vec![true; count];
+    let mut order = Vec::with_capacity(count);
+    while order.len() < count {
+        let ready = (0..count)
+            .filter(|&index| remaining[index] && indegree[index] == 0)
+            .min_by_key(|&index| priority(index))
+            .or_else(|| {
+                (0..count)
+                    .filter(|&index| remaining[index])
+                    .min_by_key(|&index| priority(index))
+            });
+        let Some(pick) = ready else {
+            break;
+        };
+        remaining[pick] = false;
+        for &dependent in &adjacency[pick] {
+            if remaining[dependent] {
+                indegree[dependent] = indegree[dependent].saturating_sub(1);
+            }
+        }
+        order.push(pick);
+    }
+    if order.len() != count {
+        return stylesheet.to_string();
+    }
+    let mut out = String::with_capacity(stylesheet.len());
+    let mut cursor = 0;
+    let mut slot = 0;
+    for element in &elements {
+        out.push_str(&stylesheet[cursor..element.start]);
+        if element.is_global {
+            if let Some(&global_index) = order.get(slot) {
+                out.push_str(&globals[global_index].text);
+            } else {
+                out.push_str(&stylesheet[element.start..element.end]);
+            }
+            slot += 1;
+        } else {
+            out.push_str(&stylesheet[element.start..element.end]);
+        }
+        cursor = element.end;
+    }
+    out.push_str(&stylesheet[cursor..]);
+    out
+}
+
 /// Rewrites `document($path)` reads of temporary files written through
 /// Xalan's `<redirect:write file="{$path}">` extension into direct
 /// node-set references to the written variable.
@@ -264,8 +636,10 @@ fn normalize_redirect_documents(stylesheet: &str) -> String {
 /// in-memory shim applied at compile time.
 pub fn normalize_stylesheet(stylesheet: &str) -> String {
     let mut out = normalize_content_params(stylesheet);
+    out = normalize_number_variables(&out);
     out = normalize_static_evaluate(&out);
     out = normalize_redirect_documents(&out);
+    out = normalize_global_order(&out);
     if out.contains("xalan:") {
         out = out
             .replace("xalan:nodeset", "exsl:node-set")
