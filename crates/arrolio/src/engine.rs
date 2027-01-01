@@ -1052,7 +1052,9 @@ impl<'a> PagedState<'a> {
             force_page_count: sequence.force_page_count.clone(),
             page_number_format: sequence.page_number_format.clone(),
         };
-        if !(self.current.fresh && self.current.items.is_empty()) {
+        let reuse_opening_page =
+            self.pages.is_empty() && self.current.fresh && self.current.items.is_empty();
+        if !reuse_opening_page {
             self.open_page();
         }
         if let Some(initial) = sequence.initial_page_number {
