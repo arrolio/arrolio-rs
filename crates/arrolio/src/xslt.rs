@@ -751,7 +751,16 @@ pub fn transform(
         crate::xslt_shim::register_wasm_functions(&mut sheet).map_err(|error| {
             ModelError::Validation(format!("XSLT extension registration failed: {error}"))
         })?;
-        let pairs: Vec<(&str, &str)> = params
+        // The engine treats parameter values as XPath expressions
+        // (libxslt convention); quote every value as a string literal.
+        let quoted: Vec<(String, String)> = params
+            .iter()
+            .map(|(name, value)| {
+                let escaped = value.replace('\'', "'\\''");
+                (name.clone(), format!("'{escaped}'"))
+            })
+            .collect();
+        let pairs: Vec<(&str, &str)> = quoted
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
