@@ -610,15 +610,25 @@ pub fn validate_table_spans(table: &Table) -> Result<Vec<Vec<bool>>> {
                     table.id
                 )));
             }
-            for r in row_index..row_index + row_span {
-                for c in column..column + column_span {
-                    if occupancy[r][c] {
+            for (r, occupied_row) in occupancy
+                .iter_mut()
+                .enumerate()
+                .skip(row_index)
+                .take(row_span)
+            {
+                for (c, occupied) in occupied_row
+                    .iter_mut()
+                    .enumerate()
+                    .skip(column)
+                    .take(column_span)
+                {
+                    if *occupied {
                         return Err(ModelError::Validation(format!(
                             "table `{}` has overlapping cells at row {r}, column {c}",
                             table.id
                         )));
                     }
-                    occupancy[r][c] = true;
+                    *occupied = true;
                 }
             }
             column += column_span;
