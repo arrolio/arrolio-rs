@@ -20,6 +20,42 @@ pub struct XsltTransform {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// Normalizes legacy Xalan/EXSLT aliases used by Metanorma flavor XSLs to
+/// the EXSLT functions libleptris implements natively.
+///
+/// The stylesheet source files remain untouched; this is a deterministic
+/// in-memory shim applied at compile time.
+pub fn normalize_stylesheet(stylesheet: &str) -> String {
+    if !stylesheet.contains("xalan:") {
+        return stylesheet.to_string();
+    }
+    let mut out = stylesheet
+        .replace("xalan:nodeset", "exsl:node-set")
+        .replace("xalan:tokenize", "str:tokenize");
+    let mut additions = Vec::new();
+    if out.contains("exsl:node-set") && !out.contains("xmlns:exsl=") {
+        additions.push("xmlns:exsl=\"http://exslt.org/common\"");
+    }
+    if out.contains("str:tokenize") && !out.contains("xmlns:str=") {
+        additions.push("xmlns:str=\"http://exslt.org/strings\"");
+    }
+    if additions.is_empty() {
+        return out;
+    }
+    for tag in ["<xsl:stylesheet", "<xsl:transform"] {
+        if let Some(start) = out.find(tag) {
+            let rest = &out[start..];
+            if let Some(end) = rest.find('>') {
+                let insert_at = start + end;
+                let attrs = format!(" {}", additions.join(" "));
+                out.insert_str(insert_at, &attrs);
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// Transforms an XML source document with an XSLT stylesheet via moxml /
 /// libleptris and returns the serialized output (typically XSL-FO).
 pub fn transform(
@@ -30,7 +66,8 @@ pub fn transform(
     let document = moxml::document::Document::parse(xml.as_bytes()).map_err(|error| {
         ModelError::Validation(format!("XSLT source XML parse failed: {error}"))
     })?;
-    let sheet = moxml::xslt::Stylesheet::compile(stylesheet).map_err(|error| {
+    let normalized = normalize_stylesheet(stylesheet);
+    let sheet = moxml::xslt::Stylesheet::compile(&normalized).map_err(|error| {
         ModelError::Validation(format!("XSLT stylesheet compile failed: {error}"))
     })?;
     let parameter_map: HashMap<String, String> = params

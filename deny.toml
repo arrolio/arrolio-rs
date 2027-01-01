@@ -2,7 +2,12 @@
 version = 2
 # RUSTSEC-2026-0192: ttf-parser is flagged unmaintained (no vulnerability).
 # It only parses local font files; migrating to skrifa is a follow-up.
-ignore = ["RUSTSEC-2026-0192"]
+# RUSTSEC-2026-0387: crypto-bigint 0.5.5 timing variability via moxml's
+# elliptic-curve 0.13 signature verification (p256/p384/p521). The affected
+# operations are only used on public inputs for signature verification, not
+# secret keys; the patched 0.7.x line is semver-incompatible with
+# elliptic-curve 0.13 until moxml updates its signature dependencies.
+ignore = ["RUSTSEC-2026-0192", "RUSTSEC-2026-0387"]
 
 [licenses]
 version = 2

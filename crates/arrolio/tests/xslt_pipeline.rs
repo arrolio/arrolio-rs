@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use arrolio::fo_pdf::FoRenderOptions;
-use arrolio::xslt::{render_xslt_pdf, transform};
+use arrolio::xslt::{normalize_stylesheet, render_xslt_pdf, transform};
 
 const SOURCE: &str = r#"<?xml version="1.0"?>
 <doc><title>XSLT sample</title><body>Hello from XML</body></doc>
@@ -67,4 +67,25 @@ fn xslt_transforms_xml_to_fo_and_renders_pdf() {
 fn xslt_reports_typed_errors() {
     assert!(transform(SOURCE, "<not-a-stylesheet>", &BTreeMap::new()).is_err());
     assert!(transform("<broken", STYLESHEET, &BTreeMap::new()).is_err());
+}
+
+#[test]
+fn legacy_xalan_nodeset_stylesheets_are_normalized_to_exslt() {
+    let source = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:xalan="http://xml.apache.org/xalan">
+  <xsl:template match="/">
+    <out><xsl:variable name="rtf"><a>hello</a></xsl:variable>
+      <xsl:value-of select="xalan:nodeset($rtf)/a"/></out>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let normalized = normalize_stylesheet(source);
+    assert!(normalized.contains("exsl:node-set"));
+    assert!(normalized.contains("xmlns:exsl=\"http://exslt.org/common\""));
+    let transformed = transform("<doc/>", source, &BTreeMap::new()).expect("xalan shim transforms");
+    assert!(
+        transformed.output.contains("hello"),
+        "{}",
+        transformed.output
+    );
 }
