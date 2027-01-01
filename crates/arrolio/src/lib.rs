@@ -67,6 +67,7 @@ pub mod render_pdf;
 pub mod render_svg;
 pub mod resolver;
 pub mod signature_config;
+pub mod stream;
 pub mod style;
 pub mod table;
 pub mod text_direction;
