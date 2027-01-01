@@ -240,7 +240,7 @@ fn glyph_name_char(name: &str) -> Option<char> {
         "periodcentered" => '\u{00b7}',
         "cedilla" => '\u{00b8}',
         "onesuperior" => '\u{00b9}',
-        "ordmasculine" => '\u{00ba}',
+        "ordmasculine" => 'º',
         "guillemotright" => '\u{00bb}',
         "onequarter" => '\u{00bc}',
         "onehalf" => '\u{00bd}',
