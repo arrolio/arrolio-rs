@@ -372,11 +372,11 @@ fn inline_runs_links_and_style_properties() {
     assert!(first.style.underline);
 
     let joined: String = first.runs.iter().map(|run| run.text.as_str()).collect();
-    assert_eq!(joined, "Lead up link ext");
+    assert_eq!(joined, "LEAD UP LINK EXT");
     let up = first
         .runs
         .iter()
-        .find(|run| run.text == "up")
+        .find(|run| run.text == "UP")
         .expect("inline run");
     assert_eq!(up.font_size, 8.0);
     assert_eq!(up.font.as_deref(), Some("Times-Roman"));
@@ -389,13 +389,13 @@ fn inline_runs_links_and_style_properties() {
     let link = first
         .runs
         .iter()
-        .find(|run| run.text == "link")
+        .find(|run| run.text == "LINK")
         .expect("link run");
     assert_eq!(link.href.as_deref(), Some("#target-1"));
     let external = first
         .runs
         .iter()
-        .find(|run| run.text == "ext")
+        .find(|run| run.text == "EXT")
         .expect("external run");
     assert_eq!(external.href.as_deref(), Some("https://example.org/x"));
 

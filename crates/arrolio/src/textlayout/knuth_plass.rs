@@ -21,12 +21,18 @@ use crate::psm::Orientation;
 /// Penalty attached to a hyphen break.
 const HYPHEN_PENALTY: f64 = 50.0;
 /// Lines with an adjustment ratio outside `[-1, TOLERANCE]` are
-/// infeasible (forced breaks are always accepted).
-const TOLERANCE: f64 = 2.5;
+/// infeasible in the relaxed pass (forced breaks are always accepted).
+const TOLERANCE: f64 = 5.0;
+/// Strict first-pass stretch limit (Apache FOP `maxAdjustment = 1`).
+const STRICT_TOLERANCE: f64 = 1.0;
 /// Stretch added to every line during the emergency pass.
 const EMERGENCY_STRETCH: f64 = 20.0;
-/// Extra demerits for a flagged (hyphen) break.
-const FLAGGED_PENALTY: f64 = 3000.0;
+/// Extra demerits for a flagged (hyphen) break (FOP
+/// `KnuthPenalty.FLAGGED_PENALTY = 50`).
+const FLAGGED_PENALTY: f64 = 50.0;
+/// Demerit added when two consecutive lines fall into incompatible fitness
+/// classes (FOP `incompatibleFitnessDemerit = 50`).
+const INCOMPATIBLE_FITNESS_DEMERIT: f64 = 50.0;
 /// Last-resort demerits for a forced break landing on an overfull line.
 const OVERFULL_FORCED_PENALTY: f64 = 1_000_000_000.0;
 
@@ -183,6 +189,7 @@ struct Node {
     position: isize,
     line: usize,
     total_demerits: f64,
+    fitness: i32,
     previous: Option<usize>,
 }
 
@@ -231,8 +238,22 @@ pub(crate) fn knuth_plass_layout_with_measure(
     direction: Option<RunDirection>,
     measure: &dyn InlineMeasure,
 ) -> Vec<Line> {
+    knuth_plass_layout_with_measure_widths(runs, measurer, width, width, align, direction, measure)
+}
+
+/// Knuth-Plass layout where the first line has available width `first_width`
+/// (XSL-FO `text-indent`) and subsequent lines use `width`.
+pub(crate) fn knuth_plass_layout_with_measure_widths(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    width: f64,
+    first_width: f64,
+    align: Alignment,
+    direction: Option<RunDirection>,
+    measure: &dyn InlineMeasure,
+) -> Vec<Line> {
     let items = build_items(runs, measurer, measure);
-    let line_widths = [width];
+    let line_widths = [first_width, width];
     let breaker = Breaker::new(&items, &line_widths, runs, align);
     super::bidi::reorder_lines_with_measure(breaker.layout(), runs, measurer, direction, measure)
 }
@@ -332,7 +353,11 @@ fn build_items_for_run(
         return;
     }
     let run_measurer = measurer_for(run, fallback);
-    if run.text.contains('\n') {
+    if run
+        .text
+        .chars()
+        .any(|character| character == '\n' || character == '\u{2028}')
+    {
         build_newline_items(
             run,
             run_index,
@@ -368,7 +393,7 @@ fn build_newline_items(
     measure: &dyn InlineMeasure,
     items: &mut Vec<Item>,
 ) {
-    let segments: Vec<&str> = text.split('\n').collect();
+    let segments: Vec<&str> = text.split(['\n', '\u{2028}']).collect();
     let mut base = 0usize;
     for (index, segment) in segments.iter().enumerate() {
         let is_last = index + 1 == segments.len();
@@ -669,6 +694,18 @@ fn build_hyphenated_word(
     }
 }
 
+fn fitness_class(ratio: f64) -> i32 {
+    if ratio < -0.5 {
+        0
+    } else if ratio <= 0.5 {
+        1
+    } else if ratio <= 1.0 {
+        2
+    } else {
+        3
+    }
+}
+
 struct Breaker<'a> {
     items: &'a [Item],
     line_widths: &'a [f64],
@@ -722,11 +759,16 @@ impl<'a> Breaker<'a> {
     }
 
     fn layout(&self) -> Vec<Line> {
-        let first = self.solve(0.0, TOLERANCE);
-        let solution = if self.feasible(first.as_ref()) {
-            first
+        let strict = self.solve(0.0, STRICT_TOLERANCE);
+        let solution = if self.feasible(strict.as_ref(), STRICT_TOLERANCE) {
+            strict
         } else {
-            self.solve(EMERGENCY_STRETCH, f64::INFINITY)
+            let relaxed = self.solve(0.0, TOLERANCE);
+            if self.feasible(relaxed.as_ref(), TOLERANCE) {
+                relaxed
+            } else {
+                self.solve(EMERGENCY_STRETCH, f64::INFINITY)
+            }
         };
         let Some(solution) = solution else {
             return Vec::new();
@@ -740,6 +782,7 @@ impl<'a> Breaker<'a> {
             position: -1,
             line: 0,
             total_demerits: 0.0,
+            fitness: 1,
             previous: None,
         }];
         let mut active: Vec<usize> = vec![0];
@@ -799,7 +842,7 @@ impl<'a> Breaker<'a> {
 
     /// True when the solution contains no line whose adjustment ratio
     /// escaped `TOLERANCE` via a forced break.
-    fn feasible(&self, solution: Option<&Solution>) -> bool {
+    fn feasible(&self, solution: Option<&Solution>, limit: f64) -> bool {
         let Some(solution) = solution else {
             return false;
         };
@@ -813,7 +856,11 @@ impl<'a> Breaker<'a> {
                 break_pos,
                 0.0,
             );
-            if ratio.abs() > TOLERANCE {
+            let is_forced = matches!(
+                self.items[break_pos],
+                Item::Penalty { penalty, .. } if penalty == f64::NEG_INFINITY
+            );
+            if ratio < -1.0 || (!is_forced && ratio > limit) {
                 return false;
             }
             previous_item = break_pos;
@@ -871,18 +918,27 @@ impl<'a> Breaker<'a> {
         );
         let mut ratio =
             self.adjustment_ratio(line_width, width, line_start, break_pos, emergency_stretch);
-        if !is_forced && (ratio > stretch_limit || ratio < -1.0) {
+        let force_mode = stretch_limit.is_infinite();
+        // Forced breaks may end underfull lines even when there is no
+        // stretchable glue (ratio +infinity); an overfull forced line is
+        // only accepted in the forced fallback pass.
+        let exceeds = ratio < -1.0 || (!is_forced && ratio > stretch_limit);
+        if exceeds && !(force_mode && is_forced) {
             return None;
         }
         // A forced break on an overfull line keeps its overfull penalty even
         // when the adjustment ratio is negative infinity (no shrinkable
         // glue, e.g. an unbroken CJK run); otherwise it would be mistaken
         // for a perfectly fitting line.
-        let overfull = is_forced && ratio < -1.0;
+        let overfull = force_mode && is_forced && ratio < -1.0;
         if ratio.is_infinite() {
             ratio = 0.0;
         }
+        let fitness = fitness_class(ratio);
         let mut demerits = self.demerits_for(ratio, break_pos);
+        if (fitness - node.fitness).abs() > 1 {
+            demerits += INCOMPATIBLE_FITNESS_DEMERIT;
+        }
         if overfull {
             demerits += OVERFULL_FORCED_PENALTY;
         }
@@ -891,6 +947,7 @@ impl<'a> Breaker<'a> {
             position: break_pos as isize,
             line: node.line + 1,
             total_demerits: total,
+            fitness,
             previous: Some(node_index),
         })
     }
@@ -925,28 +982,32 @@ impl<'a> Breaker<'a> {
     }
 
     fn demerits_for(&self, ratio: f64, break_pos: usize) -> f64 {
-        let penalty = match &self.items[break_pos] {
-            Item::Penalty { penalty, .. } => *penalty,
-            _ => 0.0,
+        // FOP `BreakingAlgorithm.computeDemerits`: f = 1 + 100*|r|^3.
+        let f_base = 1.0 + 100.0 * ratio.abs().powi(3);
+        let (penalty, flagged) = match &self.items[break_pos] {
+            Item::Penalty {
+                penalty, flagged, ..
+            } => (*penalty, *flagged),
+            _ => (0.0, false),
         };
-        // Shrink (ratio < 0) is free; stretch badness is cubic and capped.
-        let badness = if ratio < 0.0 {
-            0.0
-        } else {
-            (100.0 * ratio.powi(3)).clamp(0.0, 10_000.0).trunc()
-        };
-        let base = if penalty.is_infinite() {
-            (1.0 + badness).powi(2)
+        let mut demerits = if penalty == f64::NEG_INFINITY {
+            f_base * f_base
         } else if penalty >= 0.0 {
-            (1.0 + badness + penalty).powi(2)
+            let f = f_base + penalty;
+            f * f
         } else {
-            (1.0 + badness).powi(2) - penalty.powi(2)
+            f_base * f_base - penalty * penalty
         };
-        let flagged = match &self.items[break_pos] {
-            Item::Penalty { flagged: true, .. } => FLAGGED_PENALTY,
-            _ => 0.0,
-        };
-        base + flagged
+        if flagged {
+            // Consecutive flagged breaks get the repeated-flag demerit.
+            if matches!(
+                self.items.get(break_pos.wrapping_sub(1)),
+                Some(Item::Penalty { flagged: true, .. })
+            ) {
+                demerits += FLAGGED_PENALTY;
+            }
+        }
+        demerits
     }
 
     /// Sum of widths from `start` to `stop` (exclusive), discarding

@@ -3,6 +3,8 @@
 //! block) and block-margin collapse, mirroring Ruby `Arrolio::Flowables::*`
 //! and `Engine::MarginCollapse`.
 
+use std::collections::BTreeMap;
+
 use crate::common::{Alignment, Rect, TextCombineUpright, TextOrientation, WritingMode};
 use crate::fontmetrics::GlyphMeasurer;
 use crate::layoutspec::LayoutSpec;
@@ -74,6 +76,10 @@ pub struct TextStyle {
     pub margin_top: f64,
     pub margin_bottom: f64,
     pub margin_left: f64,
+    pub margin_right: f64,
+    /// First-line offset (`text-indent` in XSL-FO): positive indents the
+    /// first line, negative outdents it (hanging indent).
+    pub text_indent: f64,
     pub widows: u32,
     pub keep_together: bool,
     pub keep_with_next: bool,
@@ -138,6 +144,8 @@ impl Default for TextStyle {
             margin_top: 0.0,
             margin_bottom: 0.0,
             margin_left: 0.0,
+            margin_right: 0.0,
+            text_indent: 0.0,
             widows: 1,
             keep_together: false,
             keep_with_next: false,
@@ -216,6 +224,8 @@ impl From<&crate::style::Definition> for TextStyle {
             margin_top: definition.margin_top,
             margin_bottom: definition.margin_bottom,
             margin_left: definition.margin_left,
+            margin_right: definition.margin_right,
+            text_indent: 0.0,
             widows: u32::try_from(definition.widows.max(0)).unwrap_or(u32::MAX),
             keep_together: definition.keep_together,
             keep_with_next: definition.keep_with_next,
@@ -247,6 +257,7 @@ pub struct PlacedTextBlock {
     pub lines: Vec<Line>,
     pub line_height: f64,
     pub hanging_indent: f64,
+    pub first_line_indent: f64,
     pub line_heights: Vec<f64>,
     pub anchor_id: Option<String>,
 }
@@ -348,22 +359,25 @@ impl TextFlowable {
 
     pub fn laid_out(&self, width: f64) -> Vec<Line> {
         let effective_width = width - self.hanging_indent;
+        let first_width = effective_width - self.style.text_indent;
         let measure = crate::textlayout::HorizontalMeasure::new(self.style.text_autospace);
         match self.style.line_break {
             LineBreak::KnuthPlass => {
-                crate::textlayout::knuth_plass::knuth_plass_layout_with_measure(
+                crate::textlayout::knuth_plass::knuth_plass_layout_with_measure_widths(
                     &self.runs,
                     &self.measurer,
                     effective_width,
+                    first_width,
                     self.style.align,
                     None,
                     &measure,
                 )
             }
-            LineBreak::Greedy => crate::textlayout::greedy_layout_with_measure(
+            LineBreak::Greedy => crate::textlayout::greedy_layout_with_measure_widths(
                 &self.runs,
                 &self.measurer,
                 effective_width,
+                first_width,
                 self.style.align,
                 None,
                 &measure,
@@ -410,6 +424,7 @@ impl TextFlowable {
             lines,
             line_height,
             hanging_indent: self.hanging_indent,
+            first_line_indent: self.style.text_indent,
             line_heights,
             anchor_id: self.anchor_id.clone(),
         };
@@ -696,6 +711,10 @@ pub struct PageSequenceStart {
     /// Writing mode active for the sequence (page-master `writing-mode`);
     /// absent means horizontal.
     pub writing_mode: Option<WritingMode>,
+    /// Static-content templates keyed by XSL-FO flow name (`header-odd`,
+    /// `footer-even`, …), with their text and alignment. The engine picks
+    /// the template matching the active page master's region name.
+    pub static_content: BTreeMap<String, (String, Option<Alignment>)>,
 }
 
 impl PageSequenceStart {
@@ -711,6 +730,7 @@ impl PageSequenceStart {
             force_page_count: None,
             page_number_format: None,
             writing_mode: None,
+            static_content: BTreeMap::new(),
         }
     }
 
@@ -1068,6 +1088,10 @@ pub struct ImageFlowable {
     pub natural_width: f64,
     pub natural_height: f64,
     pub display_width: Option<f64>,
+    /// Display width as a percentage of the available width (XSL-FO
+    /// `width="100%"` / `content-width="74%"`); takes precedence over
+    /// `display_width`.
+    pub width_percent: Option<f64>,
     pub alt: Option<String>,
     pub style: TextStyle,
 }
@@ -1079,6 +1103,7 @@ impl ImageFlowable {
             natural_width,
             natural_height,
             display_width: None,
+            width_percent: None,
             alt: None,
             style: TextStyle::default(),
         }
@@ -1086,6 +1111,11 @@ impl ImageFlowable {
 
     pub fn with_display_width(mut self, display_width: f64) -> Self {
         self.display_width = Some(display_width);
+        self
+    }
+
+    pub fn with_width_percent(mut self, width_percent: f64) -> Self {
+        self.width_percent = Some(width_percent);
         self
     }
 
@@ -1100,6 +1130,9 @@ impl ImageFlowable {
     }
 
     pub fn actual_width(&self, width: f64) -> f64 {
+        if let Some(percent) = self.width_percent {
+            return (width * percent / 100.0).max(0.0);
+        }
         match self.display_width {
             Some(display_width) if display_width < width => display_width,
             _ => width,
@@ -2659,7 +2692,30 @@ pub enum Flowable {
 }
 
 impl Flowable {
+    /// Left/right horizontal margins carried by this flowable's style.
+    pub fn horizontal_margins(&self) -> (f64, f64) {
+        match self {
+            Flowable::Text(flowable) => (flowable.style.margin_left, flowable.style.margin_right),
+            Flowable::Heading(heading) => {
+                (heading.style().margin_left, heading.style().margin_right)
+            }
+            Flowable::Image(image) => (image.style.margin_left, image.style.margin_right),
+            Flowable::List(list) => (list.style.margin_left, list.style.margin_right),
+            Flowable::Note(note) => (note.style.margin_left, note.style.margin_right),
+            Flowable::Group(group) => (group.style.margin_left, group.style.margin_right),
+            Flowable::Figure(figure) => (figure.style.margin_left, figure.style.margin_right),
+            Flowable::RotatedText(rotated) => {
+                (rotated.style.margin_left, rotated.style.margin_right)
+            }
+            Flowable::TwoColumnBlock(block) => (block.style.margin_left, block.style.margin_right),
+            Flowable::Table(table) => (table.style.margin_left, table.style.margin_right),
+            _ => (0.0, 0.0),
+        }
+    }
+
     pub fn height(&self, width: f64) -> f64 {
+        let (left, right) = self.horizontal_margins();
+        let width = (width - left - right).max(0.0);
         match self {
             Flowable::Text(flowable) => flowable.height(width),
             Flowable::Heading(heading) => heading.height(width),
@@ -2929,17 +2985,22 @@ impl Flowable {
     /// first item for lists, the caption+header+first welded group for
     /// tables, and the whole flowable otherwise.
     pub fn min_keep_height(&self, width: f64) -> f64 {
+        let (left, right) = self.horizontal_margins();
+        let inner_width = (width - left - right).max(0.0);
         match self {
-            Flowable::Text(text) => text.min_keep_height(width),
-            Flowable::Heading(heading) => heading.text().min_keep_height(width),
-            Flowable::List(list) => list.min_keep_height(width),
-            Flowable::Note(note) => note.min_keep_height(width),
-            Flowable::Table(table) => table.min_keep_height(width),
+            Flowable::Text(text) => text.min_keep_height(inner_width),
+            Flowable::Heading(heading) => heading.text().min_keep_height(inner_width),
+            Flowable::List(list) => list.min_keep_height(inner_width),
+            Flowable::Note(note) => note.min_keep_height(inner_width),
+            Flowable::Table(table) => table.min_keep_height(inner_width),
             _ => self.height(width),
         }
     }
 
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        let (left, right) = self.horizontal_margins();
+        let x = x + left;
+        let width = (width - left - right).max(0.0);
         match self {
             Flowable::Text(flowable) => {
                 let (block, consumed) = flowable.emit(x, y, width);
@@ -2967,6 +3028,8 @@ impl Flowable {
     }
 
     pub fn split(&self, width: f64, remaining_height: f64) -> (Option<Flowable>, Option<Flowable>) {
+        let (left, right) = self.horizontal_margins();
+        let width = (width - left - right).max(0.0);
         match self {
             Flowable::Text(flowable) => {
                 let (head, tail) = flowable.split(width, remaining_height);

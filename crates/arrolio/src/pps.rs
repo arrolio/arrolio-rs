@@ -479,11 +479,14 @@ impl LoweringContext {
 
 fn image_resource(resource: &str) -> ImageResource {
     let lower = resource.to_ascii_lowercase();
-    let format = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+    let format = if lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.starts_with("data:image/jpeg")
+    {
         ImageFormat::Jpeg
     } else if lower.ends_with(".jp2") {
         ImageFormat::Jpeg2000
-    } else if lower.ends_with(".svg") {
+    } else if lower.ends_with(".svg") || lower.starts_with("data:image/svg") {
         ImageFormat::Svg
     } else {
         ImageFormat::Png

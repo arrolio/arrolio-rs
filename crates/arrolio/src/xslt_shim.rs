@@ -76,6 +76,14 @@ fn translate_java_regex(pattern: &str) -> String {
                     "[\\n\\x0B\\f\\r]"
                 }),
                 ' ' => out.push(' '),
+                'u' if i + 5 < chars.len()
+                    && chars[i + 2..i + 6].iter().all(char::is_ascii_hexdigit) =>
+                {
+                    let hex: String = chars[i + 2..i + 6].iter().collect();
+                    out.push_str(&format!("\\x{{{hex}}}"));
+                    i += 6;
+                    continue;
+                }
                 other => {
                     let escapable = other.is_ascii_alphanumeric()
                         || matches!(

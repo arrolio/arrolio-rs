@@ -18,6 +18,8 @@ fn style(line_break: LineBreak) -> TextStyle {
         margin_top: 0.0,
         margin_bottom: 0.0,
         margin_left: 0.0,
+        margin_right: 0.0,
+        text_indent: 0.0,
         fill_color: None,
         underline: false,
         overline: false,

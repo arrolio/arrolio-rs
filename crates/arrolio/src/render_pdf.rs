@@ -770,6 +770,15 @@ struct LoadedImage {
 }
 
 fn load_image(resource: &ImageResource) -> Option<LoadedImage> {
+    if let Some((mime, bytes)) = crate::fo::decode_data_uri(&resource.image_ref) {
+        if mime.contains("png") {
+            return load_png_bytes(&bytes);
+        }
+        if mime.contains("jpeg") || mime.contains("jpg") {
+            return load_jpeg_bytes(&bytes, resource);
+        }
+        return None;
+    }
     match resource.format {
         ImageFormat::Png => load_png_image(&resource.image_ref),
         ImageFormat::Jpeg => load_jpeg_image(resource),
@@ -783,7 +792,11 @@ fn load_image(resource: &ImageResource) -> Option<LoadedImage> {
 
 fn load_jpeg_image(resource: &ImageResource) -> Option<LoadedImage> {
     let bytes = std::fs::read(&resource.image_ref).ok()?;
-    let info = parse_jpeg_info(&bytes);
+    load_jpeg_bytes(&bytes, resource)
+}
+
+fn load_jpeg_bytes(bytes: &[u8], resource: &ImageResource) -> Option<LoadedImage> {
+    let info = parse_jpeg_info(bytes);
     let width = info
         .as_ref()
         .map_or(resource.width, |info| Some(info.width))?;
@@ -800,13 +813,17 @@ fn load_jpeg_image(resource: &ImageResource) -> Option<LoadedImage> {
     };
     Some(LoadedImage {
         dict: image_dict(width, height, color_space, "DCTDecode"),
-        bytes,
+        bytes: bytes.to_vec(),
     })
 }
 
 fn load_png_image(path: &str) -> Option<LoadedImage> {
     let bytes = std::fs::read(path).ok()?;
-    let (width, height, color_space, pixels) = decode_png(&bytes)?;
+    load_png_bytes(&bytes)
+}
+
+fn load_png_bytes(bytes: &[u8]) -> Option<LoadedImage> {
+    let (width, height, color_space, pixels) = decode_png(bytes)?;
     if width == 0 || height == 0 {
         return None;
     }

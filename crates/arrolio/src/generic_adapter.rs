@@ -496,7 +496,7 @@ impl<'a> Conversion<'a> {
             let mut next = Vec::new();
             for node in nodes {
                 for child in self.direct_children(node) {
-                    if !name.is_some_and(|name| self.name(child) == name) {
+                    if name.is_none_or(|name| self.name(child) != name) {
                         continue;
                     }
                     if predicates

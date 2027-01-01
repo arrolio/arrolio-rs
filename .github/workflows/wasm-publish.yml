@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  LEPTRIS_REF: v1.10.37
+  LEPTRIS_REF: v1.10.38
 
 jobs:
   wasm:

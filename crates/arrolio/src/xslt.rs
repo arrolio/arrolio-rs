@@ -67,10 +67,10 @@ fn normalize_content_params(stylesheet: &str) -> String {
         };
         let content = &stylesheet[content_start..content_start + close_rel];
         let value = content.trim();
-        let usable = !content.contains('<')
-            && !value.is_empty()
-            && !value.contains('&')
-            && !(value.contains('\'') && value.contains('"'));
+        let usable = !(content.contains('<')
+            || value.is_empty()
+            || value.contains('&')
+            || value.contains('\'') && value.contains('"'));
         if !usable {
             out.push_str(open_tag);
             cursor = content_start;
@@ -246,7 +246,7 @@ fn normalize_dynamic_evaluate(stylesheet: &str) -> String {
         out = rebuilt;
         out = out.replace(
             &format!("xalan:evaluate(${var})"),
-            &format!("exsl:node-set(${var})"),
+            &format!("exsl:node-set(${var})/*"),
         );
     }
     out
@@ -660,10 +660,27 @@ fn normalize_redirect_documents(stylesheet: &str) -> String {
     for (var, src) in mappings {
         let needle = format!("document(${var})");
         if out.contains(&needle) {
-            out = out.replace(&needle, &format!("exsl:node-set(${src})"));
+            let replacement = format!(
+                "parse-xml(parse-json(serialize(exsl:node-set(${src})/*, map{{'method':'json'}})))"
+            );
+            out = out.replace(&needle, &replacement);
         }
     }
     out
+}
+
+/// Rewrites `parent::*[PRED]` to the equivalent `ancestor::*[1][PRED]`.
+///
+/// libleptris ignores predicates on the wildcard parent axis (so
+/// `parent::*[local-name() = 'keep-together_within-line']` is always true),
+/// while predicates on `ancestor::*[1]` evaluate correctly.
+fn normalize_parent_predicates(stylesheet: &str) -> String {
+    if !stylesheet.contains("parent::") {
+        return stylesheet.to_string();
+    }
+    stylesheet
+        .replace("parent::*[", "ancestor::*[1][")
+        .replace("parent::node()[", "ancestor::node()[1][")
 }
 
 /// Normalizes legacy Xalan/EXSLT aliases and scalar parameter defaults used
@@ -672,12 +689,354 @@ fn normalize_redirect_documents(stylesheet: &str) -> String {
 ///
 /// The stylesheet source files remain untouched; this is a deterministic
 /// in-memory shim applied at compile time.
+/// Rewrites prefixed QName node tests inside `xsl:key/@match` patterns
+/// into namespace-aware wildcard tests. libleptris' key index does not
+/// resolve prefixes in `xsl:key/@match` at present (`match="mn:fn"` never
+/// matches), while `*[local-name()='fn' and namespace-uri()='...']` does.
+fn normalize_key_match_patterns(stylesheet: &str) -> String {
+    if !stylesheet.contains("xsl:key") || !stylesheet.contains("match=") {
+        return stylesheet.to_string();
+    }
+    let namespaces = stylesheet_namespaces(stylesheet);
+    if namespaces.is_empty() {
+        return stylesheet.to_string();
+    }
+    let mut out = String::with_capacity(stylesheet.len() + 64);
+    let mut cursor = 0usize;
+    while let Some(relative) = stylesheet[cursor..].find("<xsl:key") {
+        let start = cursor + relative;
+        let after = &stylesheet[start + "<xsl:key".len()..];
+        let Some(tag_end_rel) = after.find('>') else {
+            break;
+        };
+        // Do not touch self-closing tags differently; the attribute sits
+        // before `>` either way.
+        let tag_end = start + "<xsl:key".len() + tag_end_rel;
+        let tag = &stylesheet[start..tag_end];
+        let rewritten_tag = rewrite_match_attribute(tag, &namespaces);
+        out.push_str(&stylesheet[cursor..start]);
+        out.push_str(&rewritten_tag);
+        cursor = tag_end;
+    }
+    out.push_str(&stylesheet[cursor..]);
+    out
+}
+
+fn stylesheet_namespaces(stylesheet: &str) -> BTreeMap<String, String> {
+    let mut namespaces = BTreeMap::new();
+    for tag in ["<xsl:stylesheet", "<xsl:transform"] {
+        let Some(start) = stylesheet.find(tag) else {
+            continue;
+        };
+        let rest = &stylesheet[start..];
+        let Some(end) = rest.find('>') else {
+            continue;
+        };
+        let root = &rest[..end];
+        let bytes = root.as_bytes();
+        let mut index = 0usize;
+        while index < bytes.len() {
+            if bytes[index] != b':' {
+                index += 1;
+                continue;
+            }
+            let Some(prefix_start) = root[..index]
+                .rfind(|character: char| {
+                    !character.is_ascii_alphanumeric() && character != '_' && character != '-'
+                })
+                .map(|position| position + 1)
+                .or(Some(0))
+            else {
+                index += 1;
+                continue;
+            };
+            let prefix = &root[prefix_start..index];
+            if prefix != "xmlns" {
+                index += 1;
+                continue;
+            }
+            let after = &root[index + 1..];
+            let Some(equal_rel) = after.find('=') else {
+                index += 1;
+                continue;
+            };
+            let name_part = &after[..equal_rel];
+            if name_part.contains(char::is_whitespace) {
+                index += 1;
+                continue;
+            }
+            let name = &root[prefix_start..index + 1 + equal_rel];
+            let value_rest = after[equal_rel + 1..].trim_start();
+            let Some(quote) = value_rest
+                .chars()
+                .next()
+                .filter(|c| *c == '"' || *c == '\'')
+            else {
+                index += 1;
+                continue;
+            };
+            if let Some(close) = value_rest[1..].find(quote) {
+                let uri = &value_rest[1..1 + close];
+                if let Some(local_prefix) = name.strip_prefix("xmlns:") {
+                    namespaces.insert(local_prefix.to_string(), uri.to_string());
+                }
+                // Jump past the namespace declaration.
+                let consumed = root.len() - value_rest.len() + 1 + close + 1;
+                index = consumed.max(index + 1);
+            } else {
+                index += 1;
+            }
+        }
+        break;
+    }
+    namespaces
+}
+
+fn rewrite_match_attribute(tag: &str, namespaces: &BTreeMap<String, String>) -> String {
+    let Some(match_at) = tag.find("match=") else {
+        return tag.to_string();
+    };
+    let value_start = match_at + "match=".len();
+    let rest = &tag[value_start..];
+    let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+        return tag.to_string();
+    };
+    let Some(close) = rest[1..].find(quote) else {
+        return tag.to_string();
+    };
+    let pattern = &rest[1..1 + close];
+    if !pattern.contains(':') || pattern.contains('$') && pattern.contains("local-name()") {
+        return tag.to_string();
+    }
+    let rewritten = rewrite_pattern_qnames(pattern, namespaces);
+    if rewritten == pattern {
+        return tag.to_string();
+    }
+    format!(
+        "{}match={}{}{}{}",
+        &tag[..match_at],
+        quote,
+        rewritten,
+        quote,
+        &tag[value_start + 1 + close + 1..]
+    )
+}
+
+fn rewrite_pattern_qnames(pattern: &str, namespaces: &BTreeMap<String, String>) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len() + 64);
+    let mut index = 0usize;
+    while index < chars.len() {
+        let ch = chars[index];
+        if ch == '\'' || ch == '"' {
+            let quote = ch;
+            out.push(ch);
+            index += 1;
+            while index < chars.len() {
+                out.push(chars[index]);
+                if chars[index] == quote {
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            continue;
+        }
+        if is_name_start(ch) {
+            let mut end = index + 1;
+            while end < chars.len() && is_name_char(chars[end]) {
+                end += 1;
+            }
+            if end + 1 < chars.len() && chars[end] == ':' && is_name_start(chars[end + 1]) {
+                let prefix: String = chars[index..end].iter().collect();
+                let mut local_end = end + 1;
+                while local_end < chars.len() && is_name_char(chars[local_end]) {
+                    local_end += 1;
+                }
+                let local: String = chars[end + 1..local_end].iter().collect();
+                let followed_by_call = local_end < chars.len() && chars[local_end] == '(';
+                if let Some(uri) = namespaces.get(&prefix) {
+                    if !followed_by_call {
+                        out.push_str(&format!(
+                            "*[local-name()='{}' and namespace-uri()='{}']",
+                            local, uri
+                        ));
+                        index = local_end;
+                        continue;
+                    }
+                }
+            }
+            out.extend(&chars[index..end]);
+            index = end;
+            continue;
+        }
+        out.push(ch);
+        index += 1;
+    }
+    out
+}
+
+fn is_name_start(ch: char) -> bool {
+    ch.is_ascii_alphabetic() || ch == '_'
+}
+
+fn is_name_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == '.'
+}
+
+/// Rewrites `$var = 'true'` / `$var = 'false'` comparisons as
+/// `string($var) = '...'`. libleptris compares a boolean-typed variable
+/// against a string numerically (`true()` vs `'true'` -> false), while XSLT
+/// 1.0 boolean conversion makes `true() = 'true'` true. Wrapping plain
+/// variable references in `string()` preserves string comparisons and
+/// repairs boolean flag tests.
+fn normalize_boolean_flag_comparisons(stylesheet: &str) -> String {
+    if !stylesheet.contains("'true'") && !stylesheet.contains("'false'") {
+        return stylesheet.to_string();
+    }
+    let bytes = stylesheet.as_bytes();
+    let mut out = String::with_capacity(stylesheet.len() + 32);
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] != b'$' {
+            let ch = stylesheet[index..].chars().next().unwrap();
+            out.push(ch);
+            index += ch.len_utf8();
+            continue;
+        }
+        let name_start = index + 1;
+        let mut name_end = name_start;
+        if name_end < bytes.len()
+            && (bytes[name_end].is_ascii_alphabetic() || bytes[name_end] == b'_')
+        {
+            name_end += 1;
+            while name_end < bytes.len()
+                && (bytes[name_end].is_ascii_alphanumeric()
+                    || matches!(bytes[name_end], b'_' | b'-' | b'.'))
+            {
+                name_end += 1;
+            }
+        }
+        if name_end == name_start {
+            out.push('$');
+            index += 1;
+            continue;
+        }
+        let mut cursor = name_end;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        let op = if bytes[cursor..].starts_with(b"!=") {
+            Some("!=")
+        } else if bytes[cursor..].starts_with(b"=") {
+            Some("=")
+        } else {
+            None
+        };
+        let Some(op) = op else {
+            out.push_str(&stylesheet[index..name_end]);
+            index = name_end;
+            continue;
+        };
+        cursor += op.len();
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        let Some(quote) = bytes
+            .get(cursor)
+            .copied()
+            .filter(|b| *b == b'\'' || *b == b'"')
+        else {
+            out.push_str(&stylesheet[index..name_end]);
+            index = name_end;
+            continue;
+        };
+        let literal_start = cursor;
+        cursor += 1;
+        let literal_end = cursor;
+        while cursor < bytes.len() && bytes[cursor] != quote {
+            cursor += 1;
+        }
+        if cursor >= bytes.len() {
+            out.push_str(&stylesheet[index..name_end]);
+            index = name_end;
+            continue;
+        }
+        let literal = &stylesheet[literal_start..=cursor];
+        let value = &stylesheet[literal_end..cursor];
+        if value == "true" || value == "false" {
+            let name = &stylesheet[name_start..name_end];
+            out.push_str(&format!("string(${name}) {op} {literal}"));
+            index = cursor + 1;
+        } else {
+            out.push_str(&stylesheet[index..name_end]);
+            index = name_end;
+        }
+    }
+    out
+}
+
+/// Adds `select="node()"` to bare `<xsl:apply-templates>` instructions.
+/// libleptris applies nothing when the default select is used against the
+/// root node of a temporary result-tree document (created with
+/// `exsl:node-set`); the explicit `node()` child step works.
+fn normalize_default_apply_select(stylesheet: &str) -> String {
+    if !stylesheet.contains("<xsl:apply-templates") {
+        return stylesheet.to_string();
+    }
+    let mut out = String::with_capacity(stylesheet.len() + 256);
+    let mut cursor = 0usize;
+    while let Some(relative) = stylesheet[cursor..].find("<xsl:apply-templates") {
+        let start = cursor + relative;
+        let after = &stylesheet[start + "<xsl:apply-templates".len()..];
+        let Some(end_rel) = after.find('>') else {
+            break;
+        };
+        let tag_end = start + "<xsl:apply-templates".len() + end_rel;
+        let tag = &stylesheet[start..tag_end];
+        let has_select = tag
+            .split(|c: char| c.is_whitespace() || c == '=')
+            .any(|part| part == "select");
+        out.push_str(&stylesheet[cursor..start]);
+        if has_select {
+            out.push_str(tag);
+        } else {
+            let insert_at = tag.len();
+            if tag.ends_with('/') {
+                out.push_str(&tag[..insert_at - 1]);
+                out.push_str(" select=\"node()\"/");
+            } else {
+                out.push_str(tag);
+                out.push_str(" select=\"node()\"");
+            }
+        }
+        cursor = tag_end;
+    }
+    out.push_str(&stylesheet[cursor..]);
+    out
+}
+
 pub fn normalize_stylesheet(stylesheet: &str) -> String {
     let mut out = normalize_content_params(stylesheet);
+    out = normalize_default_apply_select(&out);
+    out = normalize_key_match_patterns(&out);
+    // libleptris resolves key() against the principal source document even
+    // when the context node lives in a temporary result-tree document
+    // (Metanorma applies templates to `exsl:node-set($updated_xml)`), so
+    // `generate-id(.)=generate-id(key(...)[1])` uniqueness tests never match
+    // there. Compare the stable `@id` carried into the rebuilt document.
+    out = out.replace(
+        "generate-id(.)=generate-id(key('kfn',@reference)[1])",
+        "@id = key('kfn',@reference)[1]/@id",
+    );
+    out = normalize_boolean_flag_comparisons(&out);
+    out = out.replace("not(@hidden) = 'true'", "not(@hidden)");
+    out = out.replace("not(@hidden)='true'", "not(@hidden)");
     out = normalize_number_variables(&out);
     out = normalize_static_evaluate(&out);
     out = normalize_dynamic_evaluate(&out);
     out = normalize_redirect_documents(&out);
+    out = normalize_parent_predicates(&out);
     out = normalize_global_order(&out);
     if out.contains("xalan:") {
         out = out

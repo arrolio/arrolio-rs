@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use crate::common::Alignment;
-use crate::flowables::{PlacedBox, PlacedRect, TextFlowable, TextStyle};
+use crate::flowables::{margin_overlap, Flowable, PlacedBox, PlacedRect, TextFlowable, TextStyle};
 use crate::fontmetrics::GlyphMeasurer;
 use crate::textlayout::ParagraphRun;
 
@@ -48,26 +48,69 @@ impl TableFootnote {
 }
 
 /// One cell of a runtime table. Cell content is a list of paragraphs;
-/// each paragraph contributes a run to the cell's text flowable.
-#[derive(Debug, Clone, PartialEq)]
+/// each paragraph contributes a run to the cell's text flowable. Rich
+/// XSL-FO cells also carry compiled block flowables (nested lists,
+/// tables, styled inline runs) which take precedence when present.
+#[derive(Debug, Clone)]
 pub struct TableCell {
     pub paragraphs: Vec<String>,
+    /// Compiled block-level content for cells with mixed block/inline
+    /// XSL-FO content. When non-empty, layout renders these flowables
+    /// instead of the flattened `paragraphs`.
+    pub blocks: Vec<Flowable>,
     pub colspan: usize,
     pub rowspan: usize,
     pub style_id: String,
     pub align: Option<Alignment>,
     pub valign: Option<VerticalAlign>,
+    pub padding_left: f64,
+    pub padding_right: f64,
+    pub padding_top: f64,
+    pub padding_bottom: f64,
+    pub border_left: f64,
+    pub border_right: f64,
+    pub border_top: f64,
+    pub border_bottom: f64,
+}
+
+impl PartialEq for TableCell {
+    fn eq(&self, other: &Self) -> bool {
+        self.paragraphs == other.paragraphs
+            && self.colspan == other.colspan
+            && self.rowspan == other.rowspan
+            && self.style_id == other.style_id
+            && self.align == other.align
+            && self.valign == other.valign
+            && self.padding_left == other.padding_left
+            && self.padding_right == other.padding_right
+            && self.padding_top == other.padding_top
+            && self.padding_bottom == other.padding_bottom
+            && self.border_left == other.border_left
+            && self.border_right == other.border_right
+            && self.border_top == other.border_top
+            && self.border_bottom == other.border_bottom
+            && format!("{:?}", self.blocks) == format!("{:?}", other.blocks)
+    }
 }
 
 impl TableCell {
     pub fn new(paragraphs: impl IntoIterator<Item = impl Into<String>>) -> Self {
         Self {
             paragraphs: paragraphs.into_iter().map(Into::into).collect(),
+            blocks: Vec::new(),
             colspan: 1,
             rowspan: 1,
             style_id: "table_cell".to_string(),
             align: None,
             valign: None,
+            padding_left: 0.0,
+            padding_right: 0.0,
+            padding_top: 0.0,
+            padding_bottom: 0.0,
+            border_left: 0.0,
+            border_right: 0.0,
+            border_top: 0.0,
+            border_bottom: 0.0,
         }
     }
 
@@ -888,7 +931,21 @@ impl TableFlowable {
     }
 
     pub fn inner_width(&self, cols: &[f64], placement: &Placement) -> f64 {
-        self.column_span_width(cols, placement) - (self.cell_padding * 2.0)
+        let cell = &placement.cell;
+        self.column_span_width(cols, placement)
+            - (self.cell_padding * 2.0)
+            - cell.padding_left
+            - cell.padding_right
+            - cell.border_left
+            - cell.border_right
+    }
+
+    fn cell_vertical_extra(&self, cell: &TableCell) -> f64 {
+        self.vertical_padding()
+            + cell.padding_top
+            + cell.padding_bottom
+            + cell.border_top
+            + cell.border_bottom
     }
 
     /// Row heights: single-row cells drive their row's height; a
@@ -906,14 +963,14 @@ impl TableFlowable {
                     &placement.cell,
                     self.inner_width(cols, placement),
                     self.header_row(placement.row_index),
-                );
+                ) + self.cell_vertical_extra(&placement.cell);
                 *height = (*height).max(content);
             }
         }
         for (row_index, height) in heights.iter_mut().enumerate() {
             let row_min_height = rows.get(row_index).map_or(0.0, |row| row.min_height);
             let floor = self.min_row_height.max(row_min_height);
-            *height = (*height + self.vertical_padding()).max(floor);
+            *height = (*height).max(floor);
         }
         for placement in &self.grid.placements {
             if !placement.spans_multiple_rows() {
@@ -930,7 +987,7 @@ impl TableFlowable {
                 &placement.cell,
                 self.inner_width(cols, placement),
                 self.header_row(start),
-            ) + self.vertical_padding();
+            ) + self.cell_vertical_extra(&placement.cell);
             let deficit = content - spanned_sum;
             if deficit > 0.0 {
                 let share = deficit / placement.rowspan as f64;
@@ -955,23 +1012,158 @@ impl TableFlowable {
     }
 
     pub fn cell_content_height(&self, cell: &TableCell, width: f64, header: bool) -> f64 {
+        if !cell.blocks.is_empty() {
+            let blocks = self.cell_blocks(cell, header);
+            return flowables_height(&blocks, width);
+        }
         let style = self.cell_style(header);
-        let runs = self.cell_paragraph_runs(cell, &style);
+        let runs = self.cell_paragraph_runs(cell, &style, header);
         if runs.is_empty() {
             return 0.0;
         }
         TextFlowable::new(runs, style).height(width)
     }
 
-    pub fn cell_paragraph_runs(&self, cell: &TableCell, style: &TextStyle) -> Vec<ParagraphRun> {
+    /// Returns a cell's compiled blocks with table markers resolved for
+    /// the current fragment. Header markers render empty on the first
+    /// fragment and with their value on continuation fragments.
+    fn cell_blocks(&self, cell: &TableCell, header: bool) -> Vec<Flowable> {
+        if !header {
+            return cell.blocks.clone();
+        }
+        cell.blocks
+            .iter()
+            .map(|flowable| self.resolve_flowable_table_markers(flowable, self.continued))
+            .collect()
+    }
+
+    fn resolve_flowable_table_markers(&self, flowable: &Flowable, active: bool) -> Flowable {
+        let resolve_text = |text: &str| self.resolve_table_markers_active(text, active);
+        match flowable {
+            Flowable::Text(text) => {
+                let mut text = text.clone();
+                for run in &mut text.runs {
+                    run.text = resolve_text(&run.text);
+                }
+                Flowable::Text(text)
+            }
+            Flowable::Heading(heading) => {
+                let mut heading = heading.clone();
+                heading.title = resolve_text(&heading.title);
+                if let Some(number) = &heading.number {
+                    heading.number = Some(resolve_text(number));
+                }
+                Flowable::Heading(heading)
+            }
+            Flowable::Group(group) => {
+                let mut group = group.clone();
+                group.parts = group
+                    .parts
+                    .iter()
+                    .map(|part| self.resolve_flowable_table_markers(part, active))
+                    .collect();
+                Flowable::Group(group)
+            }
+            Flowable::Figure(figure) => {
+                let mut figure = figure.clone();
+                figure.parts = figure
+                    .parts
+                    .iter()
+                    .map(|part| self.resolve_flowable_table_markers(part, active))
+                    .collect();
+                Flowable::Figure(figure)
+            }
+            Flowable::List(list) => {
+                let mut list = list.clone();
+                for item in &mut list.items {
+                    if let crate::flowables::ListMarker::Text(text) = &mut item.marker {
+                        *text = resolve_text(text);
+                    }
+                    item.body = item
+                        .body
+                        .iter()
+                        .map(|part| self.resolve_flowable_table_markers(part, active))
+                        .collect();
+                }
+                Flowable::List(list)
+            }
+            Flowable::Table(table) => {
+                let mut table = table.clone();
+                table.caption_text = table.caption_text.map(|caption| resolve_text(&caption));
+                for row in table
+                    .table
+                    .header
+                    .iter_mut()
+                    .chain(table.table.body.iter_mut())
+                {
+                    for cell in &mut row.cells {
+                        for paragraph in &mut cell.paragraphs {
+                            *paragraph = resolve_text(paragraph);
+                        }
+                        cell.blocks = cell
+                            .blocks
+                            .iter()
+                            .map(|part| self.resolve_flowable_table_markers(part, active))
+                            .collect();
+                    }
+                }
+                Flowable::Table(table)
+            }
+            other => other.clone(),
+        }
+    }
+
+    pub fn cell_paragraph_runs(
+        &self,
+        cell: &TableCell,
+        style: &TextStyle,
+        header: bool,
+    ) -> Vec<ParagraphRun> {
         let mut runs = Vec::new();
         for paragraph in &cell.paragraphs {
-            if paragraph.is_empty() {
+            let paragraph = if header {
+                self.resolve_table_markers(paragraph)
+            } else {
+                paragraph.clone()
+            };
+            if paragraph.trim().is_empty() {
                 continue;
             }
-            runs.push(styled_run(paragraph.clone(), style));
+            runs.push(styled_run(paragraph, style));
         }
         runs
+    }
+
+    /// Substitutes `{{table_marker:<class>:<value>}}` placeholders in table
+    /// header cells. Table markers retrieved from the table header only
+    /// appear on continuation fragments (FOP semantics); on the first
+    /// fragment they render empty.
+    fn resolve_table_markers(&self, text: &str) -> String {
+        self.resolve_table_markers_active(text, self.continued)
+    }
+
+    fn resolve_table_markers_active(&self, text: &str, active: bool) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        const PREFIX: &str = "{{table_marker:";
+        while let Some(start) = rest.find(PREFIX) {
+            out.push_str(&rest[..start]);
+            let after = &rest[start + PREFIX.len()..];
+            let Some(end) = after.find("}}") else {
+                out.push_str(&rest[start..]);
+                return out;
+            };
+            let body = &after[..end];
+            let mut parts = body.splitn(2, ':');
+            let _class = parts.next().unwrap_or("");
+            let value = parts.next().unwrap_or("");
+            if active {
+                out.push_str(value);
+            }
+            rest = &after[end + 2..];
+        }
+        out.push_str(rest);
+        out
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -989,15 +1181,30 @@ impl TableFlowable {
         if let Some(align) = cell.align {
             style.align = align;
         }
-        let runs = self.cell_paragraph_runs(cell, &style);
-        if !runs.is_empty() {
-            let flowable = TextFlowable::new(runs, style);
-            let inner_w = width - (self.cell_padding * 2.0);
-            let content_h = flowable.height(inner_w);
+        let inner_w = width
+            - (self.cell_padding * 2.0)
+            - cell.padding_left
+            - cell.padding_right
+            - cell.border_left
+            - cell.border_right;
+        let content_x = x + self.cell_padding + cell.padding_left + cell.border_left;
+        if !cell.blocks.is_empty() {
+            let blocks = self.cell_blocks(cell, header);
+            let content_h = flowables_height(&blocks, inner_w);
             let text_top = self.text_top_for(cell, y, height, content_h);
-            let (block, _) = flowable.emit(x + self.cell_padding, text_top, inner_w);
-            if let Some(block) = block {
-                boxes.push(PlacedBox::Text(block));
+            let mut block_boxes = Vec::new();
+            emit_flowable_blocks(&blocks, content_x, text_top, inner_w, &mut block_boxes);
+            boxes.extend(block_boxes);
+        } else {
+            let runs = self.cell_paragraph_runs(cell, &style, header);
+            if !runs.is_empty() {
+                let flowable = TextFlowable::new(runs, style);
+                let content_h = flowable.height(inner_w);
+                let text_top = self.text_top_for(cell, y, height, content_h);
+                let (block, _) = flowable.emit(content_x, text_top, inner_w);
+                if let Some(block) = block {
+                    boxes.push(PlacedBox::Text(block));
+                }
             }
         }
         let stroke_width = if header { 0.7 } else { 0.5 };
@@ -1019,7 +1226,7 @@ impl TableFlowable {
             Some(VerticalAlign::Bottom) => slack,
             _ => 0.0,
         };
-        cell_y + cell_h - self.top_padding() - lift
+        cell_y + cell_h - self.top_padding() - cell.padding_top - cell.border_top - lift
     }
 
     pub fn footnote_block_height(&self, width: f64) -> f64 {
@@ -1143,6 +1350,47 @@ impl TableFlowable {
         }
         style
     }
+}
+
+fn flowables_height(blocks: &[Flowable], width: f64) -> f64 {
+    let mut total = 0.0;
+    let mut previous_space_after = 0.0;
+    for (index, flowable) in blocks.iter().enumerate() {
+        let overlap = if index == 0 {
+            0.0
+        } else {
+            margin_overlap(previous_space_after, flowable.space_before())
+        };
+        total += flowable.height(width) - overlap;
+        previous_space_after = flowable.space_after();
+    }
+    total
+}
+
+fn emit_flowable_blocks(
+    blocks: &[Flowable],
+    x: f64,
+    y: f64,
+    width: f64,
+    boxes: &mut Vec<PlacedBox>,
+) -> f64 {
+    let mut cursor = y;
+    let mut consumed = 0.0;
+    let mut previous_space_after = 0.0;
+    for (index, flowable) in blocks.iter().enumerate() {
+        let overlap = if index == 0 {
+            0.0
+        } else {
+            margin_overlap(previous_space_after, flowable.space_before())
+        };
+        let (part_boxes, _) = flowable.emit(x, cursor + overlap, width);
+        boxes.extend(part_boxes);
+        let step = flowable.height(width) - overlap;
+        cursor -= step;
+        consumed += step;
+        previous_space_after = flowable.space_after();
+    }
+    consumed
 }
 
 fn styled_run(text: impl Into<String>, style: &TextStyle) -> ParagraphRun {
