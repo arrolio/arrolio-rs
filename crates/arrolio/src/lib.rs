@@ -13,6 +13,7 @@ pub mod cham_adapter;
 pub mod color;
 pub mod column_set;
 pub mod common;
+pub mod compose;
 pub mod config_driven_pipeline;
 pub mod content;
 pub mod content_bridge;
