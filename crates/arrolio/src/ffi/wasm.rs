@@ -163,6 +163,30 @@ pub fn format_model_language(input: &str) -> Result<String, JsValue> {
 
 /// Runs a streaming layout session from JSON Lines events and returns the
 /// canonical PageEvent JSON Lines.
+/// Parses an IDML package into canonical frame document JSON.
+#[wasm_bindgen]
+pub fn idml_frame_json(bytes: &[u8]) -> Result<String, JsValue> {
+    ffi::idml_frame_json(bytes).map_err(js_error)
+}
+
+/// Exports canonical frame document JSON as deterministic IDML bytes.
+#[wasm_bindgen]
+pub fn idml_frame_export(frame_json: &str) -> Result<Vec<u8>, JsValue> {
+    ffi::idml_frame_export(frame_json).map_err(js_error)
+}
+
+/// Renders an IDML package through the frame layout pipeline to PDF.
+#[wasm_bindgen]
+pub fn idml_frame_pdf(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
+    ffi::idml_frame_pdf(bytes).map_err(js_error)
+}
+
+/// Round-trips frame document JSON through IDML and returns canonical JSON.
+#[wasm_bindgen]
+pub fn idml_frame_roundtrip(frame_json: &str) -> Result<String, JsValue> {
+    ffi::idml_frame_roundtrip(frame_json).map_err(js_error)
+}
+
 #[wasm_bindgen]
 pub fn layout_stream_events(
     events_jsonl: &str,

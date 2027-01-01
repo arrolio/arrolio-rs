@@ -528,6 +528,33 @@ impl LayoutStreamSession {
     }
 }
 
+/// Parses an IDML package into a canonical JSON `FrameDocument`.
+pub fn idml_frame_json(bytes: &[u8]) -> Result<String> {
+    let parsed = crate::idml_frame::parse_idml_frame(bytes)?;
+    let mut text = crate::canonical::canonical_json(&parsed.frame_document)?;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    Ok(text)
+}
+
+/// Exports a canonical JSON `FrameDocument` as a deterministic IDML package.
+pub fn idml_frame_export(frame_json: &str) -> Result<Vec<u8>> {
+    let document = crate::frame_document::FrameDocument::from_json(frame_json)?;
+    crate::idml_frame::to_idml_frame(&document)
+}
+
+/// Renders an IDML package through the frame layout pipeline to PDF bytes.
+pub fn idml_frame_pdf(bytes: &[u8]) -> Result<Vec<u8>> {
+    Ok(crate::idml_frame::render_idml_frame_pdf(bytes)?.bytes)
+}
+
+/// Returns the canonical frame document JSON and IDML package bytes.
+pub fn idml_frame_roundtrip(frame_json: &str) -> Result<String> {
+    let package = idml_frame_export(frame_json)?;
+    idml_frame_json(&package)
+}
+
 /// Runs a streaming layout session from JSON Lines events and returns the
 /// canonical PageEvent JSON Lines (one event per line).
 pub fn layout_stream_events(

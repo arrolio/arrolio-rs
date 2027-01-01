@@ -95,6 +95,13 @@ int arrolio_render_epub_reflowable(const char *xml, const char *flavor_dir,
 int arrolio_render_webpub(const char *xml, const char *flavor_dir,
                           const char *options_json, ArrolioBuffer *out);
 
+/* IDML frame model: package bytes -> canonical frame_document JSON,
+ * canonical frame_document JSON -> deterministic IDML package bytes, and
+ * package bytes -> frame-layout PDF bytes. */
+int arrolio_idml_frame_json(const uint8_t *data, size_t len, ArrolioBuffer *out);
+int arrolio_idml_frame_export(const char *frame_json, ArrolioBuffer *out);
+int arrolio_idml_frame_pdf(const uint8_t *data, size_t len, ArrolioBuffer *out);
+
 /* Streaming layout session (`arrolio.layout_stream` v1): JSON Lines events
  * in -> canonical PageEvent JSON Lines out / PDF bytes. */
 int arrolio_layout_stream_events(const char *events_jsonl,

@@ -95,6 +95,24 @@ fn render_epub(
     Ok(ruby().str_from_slice(&bytes))
 }
 
+fn idml_frame_json(bytes: Vec<u8>) -> Result<String, Error> {
+    ffi::idml_frame_json(&bytes).map_err(runtime_error)
+}
+
+fn idml_frame_export(frame_json: String) -> Result<RString, Error> {
+    let bytes = ffi::idml_frame_export(&frame_json).map_err(runtime_error)?;
+    Ok(ruby().str_from_slice(&bytes))
+}
+
+fn idml_frame_pdf(bytes: Vec<u8>) -> Result<RString, Error> {
+    let output = ffi::idml_frame_pdf(&bytes).map_err(runtime_error)?;
+    Ok(ruby().str_from_slice(&output))
+}
+
+fn idml_frame_roundtrip(frame_json: String) -> Result<String, Error> {
+    ffi::idml_frame_roundtrip(&frame_json).map_err(runtime_error)
+}
+
 fn layout_stream_events(
     events_jsonl: String,
     flavor_dir: String,
@@ -144,6 +162,10 @@ pub fn init(ruby: &Ruby) -> Result<(), Error> {
     native.define_module_function("_render_svg_pages", function!(render_svg_pages, 3))?;
     native.define_module_function("_render_html", function!(render_html, 3))?;
     native.define_module_function("_render_epub", function!(render_epub, 3))?;
+    native.define_module_function("_idml_frame_json", function!(idml_frame_json, 1))?;
+    native.define_module_function("_idml_frame_export", function!(idml_frame_export, 1))?;
+    native.define_module_function("_idml_frame_pdf", function!(idml_frame_pdf, 1))?;
+    native.define_module_function("_idml_frame_roundtrip", function!(idml_frame_roundtrip, 1))?;
     native.define_module_function("_layout_stream_events", function!(layout_stream_events, 3))?;
     native.define_module_function("_layout_stream_pdf", function!(layout_stream_pdf, 3))?;
     native.define_module_function("_validate_json", function!(validate_json, 1))?;
