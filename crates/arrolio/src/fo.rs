@@ -3406,7 +3406,10 @@ impl Context {
                 }
                 "text-autospace" => {
                     let tokens = axf::parse_tokens(raw);
-                    if tokens.iter().any(|token| token == "none" || token == "no-autospace") {
+                    if tokens
+                        .iter()
+                        .any(|token| token == "none" || token == "no-autospace")
+                    {
                         style.text_autospace = Some(false);
                     } else if !tokens.is_empty()
                         && tokens.iter().all(|token| {

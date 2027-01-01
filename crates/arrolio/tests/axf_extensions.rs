@@ -76,7 +76,10 @@ fn catalog_is_complete_and_classified() {
     assert_eq!(orientation.kind, AxfKind::Property);
     assert_eq!(orientation.category, AxfCategory::VerticalCjk);
     assert_eq!(orientation.status, AxfStatus::Mapped);
-    assert_eq!(orientation.target.as_deref(), Some("style.text_orientation"));
+    assert_eq!(
+        orientation.target.as_deref(),
+        Some("style.text_orientation")
+    );
 
     let combine = lookup_local("text-combine-horizontal").expect("lookup by local name");
     assert_eq!(combine.status, AxfStatus::Mapped);
@@ -116,10 +119,7 @@ fn typed_values_and_messages() {
     assert_eq!(typed_value("punctuation-trim", "all"), json!("all"));
     assert_eq!(typed_value("reverse-page-number", "true"), json!(true));
     assert_eq!(typed_value("reverse-page-number", "false"), json!(false));
-    assert_eq!(
-        typed_value("page-number-prefix", " A- "),
-        json!("A-")
-    );
+    assert_eq!(typed_value("page-number-prefix", " A- "), json!("A-"));
     let known = lookup("axf:field-name").expect("field");
     let message = unsupported_message("axf:field-name", Some(known));
     assert!(message.contains("axf:field-name"));
@@ -226,13 +226,15 @@ fn fo_frontend_maps_preserves_and_diagnoses_axf() {
         "unknown extension diagnosed: {messages:?}"
     );
     assert!(
-        messages.iter().any(|(code, message)| *code == "ARO-FO-002"
-            && message.contains("axf:text-autospace")),
+        messages
+            .iter()
+            .any(|(code, message)| *code == "ARO-FO-002" && message.contains("axf:text-autospace")),
         "invalid mapped autospace value diagnosed: {messages:?}"
     );
     assert!(
-        messages.iter().any(|(code, message)| *code == "ARO-FO-002"
-            && message.contains("axf:kerning-mode")),
+        messages
+            .iter()
+            .any(|(code, message)| *code == "ARO-FO-002" && message.contains("axf:kerning-mode")),
         "invalid mapped kerning value diagnosed: {messages:?}"
     );
     for (code, message) in &messages {
