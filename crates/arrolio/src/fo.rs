@@ -52,6 +52,7 @@ use std::str::FromStr;
 use leptris::sax;
 use serde_json::{Map, Value};
 
+use crate::axf;
 use crate::common::{
     Alignment, BoxEdges, BreakValue, Breaks, DecorationKind, FontStyle, FontWeight, Indent, Keep,
     Length, LengthUnit, Size, Space, Style, TextCombineUpright, TextOrientation, WritingMode,
@@ -778,6 +779,8 @@ struct Context {
     pdf_catalog: Map<String, Value>,
     /// Markers defined inside the table currently being compiled.
     table_markers: Option<BTreeMap<String, String>>,
+    /// Page-sequence AXF attributes preserved for downstream consumers.
+    axf_page_sequence: BTreeMap<String, Value>,
 }
 
 impl Context {
@@ -818,17 +821,39 @@ impl Context {
         } else {
             "ARO-FO-001"
         };
-        self.diagnose(code, format!("Unsupported XSL-FO element <{name}>"));
+        let message = if element.prefix == "axf" {
+            axf::unsupported_message(&name, axf::lookup_local(&element.name))
+        } else {
+            format!("Unsupported XSL-FO element <{name}>")
+        };
+        self.diagnose(code, message);
     }
 
     fn check_attributes(&mut self, element: &Element, allowed: &[&str]) {
         for (key, _) in &element.attributes {
-            if let Some((prefix, _)) = key.split_once(':') {
+            if let Some((prefix, local)) = key.split_once(':') {
                 if !prefix.is_empty() && prefix != "fo" {
-                    self.diagnose(
-                        "ARO-FO-003",
-                        format!("Unsupported XSL-FO vendor extension attribute {key}"),
-                    );
+                    if prefix == "axf" {
+                        let message = match axf::lookup_local(local) {
+                            Some(entry) if entry.status == axf::AxfStatus::Unsupported => {
+                                axf::unsupported_message(key, Some(entry))
+                            }
+                            Some(entry) => format!(
+                                "AXF extension {key} ({}, {}) is not mapped on <fo:{}>: {}",
+                                entry.category.as_str(),
+                                entry.status.as_str(),
+                                element.name,
+                                entry.rationale
+                            ),
+                            None => axf::unsupported_message(key, None),
+                        };
+                        self.diagnose("ARO-FO-003", message);
+                    } else {
+                        self.diagnose(
+                            "ARO-FO-003",
+                            format!("Unsupported XSL-FO vendor extension attribute {key}"),
+                        );
+                    }
                 }
                 continue;
             }
@@ -1627,6 +1652,11 @@ impl Context {
                 "format",
             ],
         );
+        for (key, value) in &sequence_style.extra {
+            if key.starts_with("axf_") {
+                self.axf_page_sequence.insert(key.clone(), value.clone());
+            }
+        }
         if let Some(raw) = element.attr("force-page-count") {
             if !matches!(
                 raw.trim(),
@@ -3332,6 +3362,10 @@ impl Context {
                         if prefix == "xml" {
                             continue;
                         }
+                        if prefix == "axf" {
+                            self.apply_axf_attribute(element, &mut style, local, raw_value);
+                            continue;
+                        }
                         self.diagnose(
                             "ARO-FO-003",
                             format!("Unsupported XSL-FO vendor extension attribute {raw_key}"),
@@ -3348,6 +3382,68 @@ impl Context {
             self.apply_property(element, &mut style, key, raw_value);
         }
         style
+    }
+
+    fn apply_axf_attribute(
+        &mut self,
+        element: &Element,
+        style: &mut FoStyle,
+        local: &str,
+        raw: &str,
+    ) {
+        let qualified = format!("axf:{local}");
+        let Some(entry) = axf::lookup_local(local) else {
+            self.diagnose("ARO-FO-003", axf::unsupported_message(&qualified, None));
+            return;
+        };
+        match entry.status {
+            axf::AxfStatus::Mapped => match local {
+                "text-orientation" => {
+                    self.apply_property(element, style, "text-orientation", raw);
+                }
+                "text-combine-horizontal" => {
+                    self.apply_property(element, style, "text-combine-upright", raw);
+                }
+                "text-autospace" => {
+                    let tokens = axf::parse_tokens(raw);
+                    if tokens.iter().any(|token| token == "none" || token == "no-autospace") {
+                        style.text_autospace = Some(false);
+                    } else if !tokens.is_empty()
+                        && tokens.iter().all(|token| {
+                            matches!(
+                                token.as_str(),
+                                "normal" | "auto" | "ideograph-alpha" | "ideograph-numeric"
+                            )
+                        })
+                    {
+                        style.text_autospace = Some(true);
+                    } else {
+                        self.bad_value(element, &qualified, raw);
+                    }
+                }
+                "kerning-mode" => match raw.trim().to_ascii_lowercase().as_str() {
+                    "none" => style.font_kerning = Some(false),
+                    "normal" | "auto" | "contextual" => style.font_kerning = Some(true),
+                    _ => self.bad_value(element, &qualified, raw),
+                },
+                _ => {
+                    style
+                        .extra
+                        .insert(axf::extra_key(local), axf::typed_value(local, raw));
+                }
+            },
+            axf::AxfStatus::Preserved => {
+                style
+                    .extra
+                    .insert(axf::extra_key(local), axf::typed_value(local, raw));
+            }
+            axf::AxfStatus::Unsupported => {
+                self.diagnose(
+                    "ARO-FO-003",
+                    axf::unsupported_message(&qualified, Some(entry)),
+                );
+            }
+        }
     }
 
     fn apply_property(&mut self, element: &Element, style: &mut FoStyle, key: &str, raw: &str) {
@@ -3850,6 +3946,13 @@ impl Context {
                 "pdf_catalog".to_string(),
                 Value::Object(self.pdf_catalog.clone()),
             );
+        }
+        if !self.axf_page_sequence.is_empty() {
+            let mut map = Map::new();
+            for (key, value) in &self.axf_page_sequence {
+                map.insert(key.clone(), value.clone());
+            }
+            generated_extra.insert("axf_page_sequence".to_string(), Value::Object(map));
         }
         let targets = if self.targets.is_empty() {
             None

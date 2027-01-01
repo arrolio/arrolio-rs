@@ -7,6 +7,7 @@
 
 pub mod annotation_lanes;
 pub mod asset_resolver;
+pub mod axf;
 pub mod canonical;
 pub mod cham;
 pub mod cham_adapter;
