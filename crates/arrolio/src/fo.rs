@@ -781,7 +781,7 @@ fn resolve_resource_src(src: &str, base_dir: Option<&Path>) -> String {
         let qualified =
             trimmed.contains("://") || trimmed.starts_with("file:") || trimmed.starts_with("data:");
         if !qualified && !path.is_absolute() {
-            let relative = trimmed.replace('/', &std::path::MAIN_SEPARATOR.to_string());
+            let relative = trimmed.replace('/', std::path::MAIN_SEPARATOR_STR);
             return base.join(relative).to_string_lossy().into_owned();
         }
         if let Some(rest) = trimmed.strip_prefix("file://") {
@@ -792,7 +792,7 @@ fn resolve_resource_src(src: &str, base_dir: Option<&Path>) -> String {
             if Path::new(decoded).is_absolute() {
                 return decoded.to_string();
             }
-            let relative = decoded.replace('/', &std::path::MAIN_SEPARATOR.to_string());
+            let relative = decoded.replace('/', std::path::MAIN_SEPARATOR_STR);
             return base.join(relative).to_string_lossy().into_owned();
         }
     }
