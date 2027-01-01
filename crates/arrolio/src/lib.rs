@@ -96,7 +96,7 @@ pub use fontmetrics::GlyphMeasurer;
 pub use geometry::{length_to_pt, page_size_pt, PageGeometry};
 pub use idml::{parse_idml, to_idml, IdmlDocument, IDML_MIMETYPE};
 pub use layoutspec::{Flow, LayoutSpec, PagePseudo, Selector, SelectorItem};
-pub use numerals::chinese_numeral;
+pub use numerals::{chinese_numeral, format_page_number, japanese_numeral, PageNumberFormat};
 pub use pps::{lower_psm, lower_psm_with_diagnostics, PagePresentation};
 pub use psm::{validate_psm, LayoutDocument};
 pub use publication::{validate_publication, ContentType, ContentTypeRegistry};
