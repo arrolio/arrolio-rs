@@ -50,8 +50,8 @@ pub fn write_zip(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
 /// skipped).
 ///
 /// Delegates parsing and decompression to omnizip; entries are bounded by
-/// [`MAX_ZIP_ENTRIES`], [`MAX_ENTRY_BYTES`] and [`MAX_TOTAL_BYTES`], and
-/// CRC-32/size mismatches are rejected.
+/// `MAX_ZIP_ENTRIES` (100,000), `MAX_ENTRY_BYTES` (512 MiB) and
+/// `MAX_TOTAL_BYTES` (2 GiB), and CRC-32/size mismatches are rejected.
 pub fn read_zip(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
     read_zip_with_limits(bytes, MAX_ZIP_ENTRIES, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES)
 }
