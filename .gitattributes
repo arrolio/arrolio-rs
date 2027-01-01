@@ -15,3 +15,6 @@ crates/arrolio/data/*.icc -text
 
 # Shell scripts run on Windows Git Bash too: LF only.
 *.sh text eol=lf
+
+# Stream protocol fixtures and goldens are compared byte-exactly (LF JSONL).
+crates/arrolio/tests/fixtures/stream/** text eol=lf
