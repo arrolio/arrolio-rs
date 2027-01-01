@@ -101,6 +101,13 @@ int arrolio_render_webpub(const char *xml, const char *flavor_dir,
 int arrolio_idml_frame_json(const uint8_t *data, size_t len, ArrolioBuffer *out);
 int arrolio_idml_frame_export(const char *frame_json, ArrolioBuffer *out);
 int arrolio_idml_frame_pdf(const uint8_t *data, size_t len, ArrolioBuffer *out);
+/* Pure-Rust XSL-FO 1.1 -> PDF (no JVM). Options JSON accepts base_dir,
+ * font_dirs, font_paths, page_master, metadata, profile, icc_profile_path,
+ * output_condition, metadata_date, emit_layout_stream. */
+int arrolio_render_fo_pdf(const char *fo_xml, const char *options_json,
+                          ArrolioBuffer *out);
+int arrolio_render_fo_pdf_report(const char *fo_xml, const char *options_json,
+                                 ArrolioBuffer *out);
 
 /* Streaming layout session (`arrolio.layout_stream` v1): JSON Lines events
  * in -> canonical PageEvent JSON Lines out / PDF bytes. */

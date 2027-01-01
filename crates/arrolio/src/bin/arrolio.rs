@@ -24,6 +24,7 @@ use arrolio::content_model::Metadata;
 use arrolio::diagnostics::{Diagnostic, Severity};
 use arrolio::facade;
 use arrolio::render_pdf::{PageRange, PdfConformance};
+use arrolio::{FoOutputProfile, FoRenderOptions};
 
 const PROGRAM: &str = "arrolio";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -45,6 +46,7 @@ Commands:
   cham         Convert CHAM JSON to content.json
   css          Compile CSS Paged Media to layoutspec.json
   fo           Compile XSL-FO to layoutspec.json
+  fo-pdf       Render XSL-FO directly to PDF (no JVM)
   fmt          Canonicalize a PSM/PPS/LayoutSpec model-language document
   diff         Structurally diff two JSON artifacts
   validate     Validate a JSON model document envelope and model
@@ -157,6 +159,35 @@ error exits with status 2.
 Options:
   -o, --output <path> Write layoutspec.json to <path> instead of stdout
   -h, --help          Show this help
+";
+
+const FO_PDF_HELP: &str = "\
+Usage: arrolio fo-pdf <input.fo> [-o out.pdf]
+                       [--profile <name>] [--base-dir <dir>]
+                       [--font-dir <dir>]... [--font name=path]...
+                       [--page-master <name>] [--metadata key=value]...
+                       [--icc-profile <icc>] [--output-condition <id>]
+                       [--metadata-date <xmp-date>] [--events <jsonl>]
+
+Render XSL-FO 1.1 XML directly to PDF in pure Rust (no JVM): compile,
+lay out, lower to PSM/PPS and render with eikogram-pdf. Diagnostics are
+summarized on stderr; an error exits with status 2.
+
+Options:
+  -o, --output <path>        Write PDF bytes to <path> (stdout otherwise)
+  --profile <name>           pdf (default), pdfa4, pdfa4f, pdfa4e, pdfua2,
+                             wtpdf1r, wtpdf1a, pdfa2b, pdfx4, pdfx1a2003
+  --base-dir <dir>           Base directory for relative image src paths
+  --font-dir <dir>           Extra font directory (repeatable)
+  --font <name=path>         Explicit font family file override (repeatable)
+  --page-master <name>       Page master to lay out on
+  --metadata <key=value>     title, author, creator, producer, created,
+                             modified, lang (repeatable)
+  --icc-profile <path>       CMYK ICC profile for PDF/X profiles
+  --output-condition <id>    PDF/X output condition (FOGRA39, Custom, ...)
+  --metadata-date <date>     XMP metadata date for prepress profiles
+  --events <path>            Write arrolio.layout_stream v1 JSON Lines
+  -h, --help                 Show this help
 ";
 
 const FMT_HELP: &str = "\
@@ -546,6 +577,7 @@ fn run(args: &[String]) -> Result<i32, CliError> {
         "cham" => cmd_cham(rest).map(|()| 0),
         "css" => cmd_css(rest).map(|()| 0),
         "fo" => cmd_fo(rest).map(|()| 0),
+        "fo-pdf" => cmd_fo_pdf(rest).map(|()| 0),
         "fmt" => cmd_fmt(rest).map(|()| 0),
         "diff" => cmd_diff(rest),
         "validate" => cmd_validate(rest).map(|()| 0),
@@ -565,6 +597,7 @@ fn command_help(topic: &str) -> Option<&'static str> {
         "cham" => Some(CHAM_HELP),
         "css" => Some(CSS_HELP),
         "fo" => Some(FO_HELP),
+        "fo-pdf" => Some(FO_PDF_HELP),
         "fmt" => Some(FMT_HELP),
         "diff" => Some(DIFF_HELP),
         "validate" => Some(VALIDATE_HELP),
@@ -889,6 +922,116 @@ fn cmd_fo(args: &[String]) -> Result<(), CliError> {
     let text = facade::layoutspec_json(&compiled.layout_spec)
         .map_err(|error| CliError::validation(error.to_string()))?;
     write_text(output_path.as_deref(), &text)
+}
+
+fn cmd_fo_pdf(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(
+        args,
+        &[
+            "-o",
+            "--profile",
+            "--base-dir",
+            "--font-dir",
+            "--font",
+            "--page-master",
+            "--metadata",
+            "--icc-profile",
+            "--output-condition",
+            "--metadata-date",
+            "--events",
+        ],
+        &[],
+    )?;
+    if parsed.help {
+        return write_stdout(FO_PDF_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "fo-pdf")?;
+    let output_path = parsed.last("-o").map(str::to_string);
+    let source = read_text(&input)?;
+    let profile = match parsed.last("--profile") {
+        Some(name) => {
+            FoOutputProfile::from_name(name).map_err(|error| CliError::usage(error.to_string()))?
+        }
+        None => FoOutputProfile::Pdf,
+    };
+    let mut font_paths = std::collections::BTreeMap::new();
+    for raw in parsed.values("--font") {
+        let Some((name, path)) = raw.split_once('=') else {
+            return Err(CliError::usage(format!(
+                "invalid --font value `{raw}` (expected name=path)"
+            )));
+        };
+        if name.is_empty() || path.is_empty() {
+            return Err(CliError::usage(format!(
+                "invalid --font value `{raw}` (empty name or path)"
+            )));
+        }
+        font_paths.insert(name.to_string(), path.to_string());
+    }
+    let metadata_map = metadata_from(&parsed)?;
+    let metadata = fo_pdf_metadata(&metadata_map);
+    let icc_profile = parsed
+        .last("--icc-profile")
+        .map(|path| {
+            std::fs::read(path)
+                .map_err(|error| CliError::runtime(format!("cannot read {path}: {error}")))
+        })
+        .transpose()?;
+    let emit_events = parsed.last("--events").is_some();
+    let options = FoRenderOptions {
+        base_dir: parsed.last("--base-dir").map(std::path::PathBuf::from),
+        font_dirs: parsed
+            .values("--font-dir")
+            .iter()
+            .map(std::path::PathBuf::from)
+            .collect(),
+        font_paths,
+        page_master: parsed.last("--page-master").map(str::to_string),
+        metadata,
+        profile,
+        icc_profile,
+        output_condition: parsed.last("--output-condition").map(str::to_string),
+        metadata_date: parsed.last("--metadata-date").map(str::to_string),
+        emit_layout_stream: emit_events,
+        ..FoRenderOptions::default()
+    };
+    let report = arrolio::fo_pdf::render_pdf(&source, &options)
+        .map_err(|error| CliError::validation(format!("FO to PDF failed: {error}")))?;
+    print_diagnostics_summary(&report.diagnostics);
+    if report
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == Severity::Error)
+    {
+        return Err(CliError::validation(
+            "FO to PDF failed with error diagnostics",
+        ));
+    }
+    if let Some(path) = parsed.last("--events") {
+        let events = report.layout_stream_jsonl.unwrap_or_default();
+        write_text(Some(path), &events)?;
+    }
+    write_bytes(output_path.as_deref(), &report.bytes)
+}
+
+fn fo_pdf_metadata(metadata: &Metadata) -> arrolio::render_pdf::DocumentMetadata {
+    let mut document = arrolio::render_pdf::DocumentMetadata::default();
+    for (key, value) in metadata {
+        let Value::String(text) = value else {
+            continue;
+        };
+        match key.as_str() {
+            "title" => document.title = Some(text.clone()),
+            "author" => document.author = Some(text.clone()),
+            "producer" => document.producer = Some(text.clone()),
+            "creator" | "creator_tool" => document.creator_tool = Some(text.clone()),
+            "created" | "created_at" => document.created_at = Some(text.clone()),
+            "modified" | "modified_at" => document.modified_at = Some(text.clone()),
+            "lang" | "language" => document.lang = Some(text.clone()),
+            _ => {}
+        }
+    }
+    document
 }
 
 fn cmd_fmt(args: &[String]) -> Result<(), CliError> {

@@ -104,6 +104,8 @@ cargo run --bin arrolio -- diff expected.json actual.json
 # Front ends and content adapters
 cargo run --bin arrolio -- css style.css -o layoutspec.json
 cargo run --bin arrolio -- fo document.fo -o layoutspec.json
+cargo run --bin arrolio -- fo-pdf document.fo -o out.pdf \
+  --base-dir build --font-dir fonts --profile pdf --events events.jsonl
 cargo run --bin arrolio -- cham cham.json -o content.json
 
 # Model-language canonicalization and validation

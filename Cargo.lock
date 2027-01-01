@@ -499,15 +499,19 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "eikogram"
-version = "0.1.1"
+version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dbbbfe3e305b8ad7723575b08a09571534003103e378cdd0f9af9ec4f2b5ca6"
+checksum = "2255df802aa51e59a3fd3e75ebe56b5f5a58a39217810fe9d8f9e92c95e8cbef"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "eikogram-pdf"
-version = "0.1.1"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3e096039962718edc56a0fed2ff8727069090be9fa10b18b9a3d65f0f5f1e28"
+checksum = "cb1c233d76e6f7041b82089c498e753af48d93f3b89e0d51e08044ae547874ef"
 dependencies = [
  "aes 0.8.4",
  "eikogram",

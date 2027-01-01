@@ -185,6 +185,17 @@ pub fn idml_frame_pdf(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
 #[wasm_bindgen]
 pub fn idml_frame_roundtrip(frame_json: &str) -> Result<String, JsValue> {
     ffi::idml_frame_roundtrip(frame_json).map_err(js_error)
+/// Renders XSL-FO 1.1 XML directly to PDF bytes.
+#[wasm_bindgen]
+pub fn render_fo_pdf(fo_xml: &str, options_json: Option<String>) -> Result<Vec<u8>, JsValue> {
+    ffi::render_fo_pdf(fo_xml, options_json.as_deref()).map_err(js_error)
+}
+
+/// Renders XSL-FO 1.1 XML and returns a canonical JSON summary with the PDF
+/// digest, page count, diagnostics and optional layout-stream JSONL.
+#[wasm_bindgen]
+pub fn render_fo_pdf_report(fo_xml: &str, options_json: Option<String>) -> Result<String, JsValue> {
+    ffi::render_fo_pdf_report(fo_xml, options_json.as_deref()).map_err(js_error)
 }
 
 #[wasm_bindgen]

@@ -132,6 +132,22 @@ pub fn render_document_with_options_and_report(
     headings: &[HeadingEntry],
     options: &RenderOptions,
 ) -> Result<RenderReport> {
+    let (document, diagnostics) = build_document_object(pages, metadata, headings, options)?;
+    let bytes = assemble(&document)?;
+    Ok(RenderReport { bytes, diagnostics })
+}
+
+/// Builds the eikogram-pdf [`Document`] for a sequence of PPS pages with
+/// embedding options, returning the document and renderer diagnostics
+/// without serializing it. Callers that need a prepress or conformance
+/// writer (`eikogram_pdf::prepress`, `eikogram_pdf::writer`) use this
+/// object directly.
+pub(crate) fn build_document_object(
+    pages: &[PdfPage<'_>],
+    metadata: Option<&DocumentMetadata>,
+    headings: &[HeadingEntry],
+    options: &RenderOptions,
+) -> Result<(Document, Vec<Diagnostic>)> {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let language = metadata
         .and_then(|metadata| metadata.lang.as_deref())
@@ -474,8 +490,7 @@ pub fn render_document_with_options_and_report(
     }
     trailer_entries.push((name("Size"), Value::Integer(size)));
     document.trailer = Some(Value::Dictionary(trailer_entries));
-    let bytes = assemble(&document)?;
-    Ok(RenderReport { bytes, diagnostics })
+    Ok((document, diagnostics))
 }
 
 /// Sequential indirect-object table.

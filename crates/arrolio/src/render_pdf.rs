@@ -123,6 +123,7 @@ use crate::psm::{Orientation, RunDecorationKind, TextDirection};
 
 mod document;
 
+pub(crate) use document::build_document_object;
 pub use document::{
     render_document, render_document_with_options, render_document_with_options_and_report,
     render_document_with_report, DocumentMetadata, PdfPage,

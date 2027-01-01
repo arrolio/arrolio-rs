@@ -532,6 +532,158 @@ impl LayoutStreamSession {
 pub fn idml_frame_json(bytes: &[u8]) -> Result<String> {
     let parsed = crate::idml_frame::parse_idml_frame(bytes)?;
     let mut text = crate::canonical::canonical_json(&parsed.frame_document)?;
+/// Options decoded for the pure-Rust FO → PDF entry point.
+#[derive(Debug, Clone, Default)]
+pub struct FoPdfCallOptions {
+    pub base_dir: Option<String>,
+    pub font_dirs: Vec<String>,
+    pub font_paths: std::collections::BTreeMap<String, String>,
+    pub page_master: Option<String>,
+    pub metadata: Metadata,
+    pub profile: Option<String>,
+    pub icc_profile_path: Option<String>,
+    pub output_condition: Option<String>,
+    pub metadata_date: Option<String>,
+    pub emit_layout_stream: bool,
+}
+
+fn string_array_option(key: &str, value: &Value) -> Result<Vec<String>> {
+    value
+        .as_array()
+        .ok_or_else(|| option_error(format!("option `{key}` must be an array")))?
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| option_error(format!("option `{key}` entries must be strings")))
+        })
+        .collect()
+}
+
+fn string_map_option(
+    key: &str,
+    value: &Value,
+) -> Result<std::collections::BTreeMap<String, String>> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| option_error(format!("option `{key}` must be an object")))?;
+    object
+        .iter()
+        .map(|(name, path)| {
+            path.as_str()
+                .map(|path| (name.clone(), path.to_string()))
+                .ok_or_else(|| option_error(format!("option `{key}` values must be strings")))
+        })
+        .collect()
+}
+
+/// Decodes options JSON for the FO → PDF entry point.
+pub fn parse_fo_pdf_options(options_json: Option<&str>) -> Result<FoPdfCallOptions> {
+    let mut options = FoPdfCallOptions::default();
+    let text = match options_json.map(str::trim) {
+        None | Some("") | Some("null") => return Ok(options),
+        Some(text) => text,
+    };
+    let value: Value = serde_json::from_str(text)?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| option_error("options must be a JSON object"))?;
+    for (key, value) in object {
+        match key.as_str() {
+            "base_dir" => options.base_dir = Some(string_option(key, value)?),
+            "font_dirs" => options.font_dirs = string_array_option(key, value)?,
+            "font_paths" => options.font_paths = string_map_option(key, value)?,
+            "page_master" => options.page_master = Some(string_option(key, value)?),
+            "metadata" => options.metadata = metadata_option(value)?,
+            "profile" => options.profile = Some(string_option(key, value)?),
+            "icc_profile_path" => options.icc_profile_path = Some(string_option(key, value)?),
+            "output_condition" => options.output_condition = Some(string_option(key, value)?),
+            "metadata_date" => options.metadata_date = Some(string_option(key, value)?),
+            "emit_layout_stream" => {
+                options.emit_layout_stream = value
+                    .as_bool()
+                    .ok_or_else(|| option_error("option `emit_layout_stream` must be a boolean"))?;
+            }
+            other => {
+                return Err(option_error(format!("unknown option `{other}`")));
+            }
+        }
+    }
+    Ok(options)
+}
+
+fn fo_pdf_options(options: &FoPdfCallOptions) -> Result<crate::fo_pdf::FoRenderOptions> {
+    let mut metadata = crate::render_pdf::DocumentMetadata::default();
+    for (key, value) in &options.metadata {
+        let Value::String(text) = value else {
+            continue;
+        };
+        match key.as_str() {
+            "title" => metadata.title = Some(text.clone()),
+            "author" => metadata.author = Some(text.clone()),
+            "producer" => metadata.producer = Some(text.clone()),
+            "creator" | "creator_tool" => metadata.creator_tool = Some(text.clone()),
+            "created" | "created_at" => metadata.created_at = Some(text.clone()),
+            "modified" | "modified_at" => metadata.modified_at = Some(text.clone()),
+            "lang" | "language" => metadata.lang = Some(text.clone()),
+            _ => {}
+        }
+    }
+    let profile = match &options.profile {
+        Some(name) => crate::fo_pdf::FoOutputProfile::from_name(name)?,
+        None => crate::fo_pdf::FoOutputProfile::Pdf,
+    };
+    let icc_profile = options
+        .icc_profile_path
+        .as_ref()
+        .map(|path| {
+            std::fs::read(path).map_err(|error| {
+                ModelError::Validation(format!("cannot read ICC profile {path}: {error}"))
+            })
+        })
+        .transpose()?;
+    Ok(crate::fo_pdf::FoRenderOptions {
+        base_dir: options.base_dir.as_ref().map(std::path::PathBuf::from),
+        font_dirs: options
+            .font_dirs
+            .iter()
+            .map(std::path::PathBuf::from)
+            .collect(),
+        font_paths: options.font_paths.clone(),
+        page_master: options.page_master.clone(),
+        metadata,
+        profile,
+        icc_profile,
+        output_condition: options.output_condition.clone(),
+        metadata_date: options.metadata_date.clone(),
+        emit_layout_stream: options.emit_layout_stream,
+        ..crate::fo_pdf::FoRenderOptions::default()
+    })
+}
+
+/// Renders XSL-FO 1.1 XML directly to PDF bytes (no JVM).
+pub fn render_fo_pdf(fo_xml: &str, options_json: Option<&str>) -> Result<Vec<u8>> {
+    let options = parse_fo_pdf_options(options_json)?;
+    let render_options = fo_pdf_options(&options)?;
+    Ok(crate::fo_pdf::render_pdf(fo_xml, &render_options)?.bytes)
+}
+
+/// Renders XSL-FO 1.1 XML and returns a canonical JSON summary with the PDF
+/// digest, page count, typed diagnostics and optional layout-stream JSONL.
+pub fn render_fo_pdf_report(fo_xml: &str, options_json: Option<&str>) -> Result<String> {
+    let options = parse_fo_pdf_options(options_json)?;
+    let render_options = fo_pdf_options(&options)?;
+    let report = crate::fo_pdf::render_pdf(fo_xml, &render_options)?;
+    let pdf_digest = crate::provenance::sha256_hex(&report.bytes);
+    let diagnostics: Value = serde_json::from_str(&facade::diagnostics_json(&report.diagnostics)?)?;
+    let summary = serde_json::json!({
+        "pdf_sha256": pdf_digest,
+        "pages": report.psm.pages.len(),
+        "profile": render_options.profile.name(),
+        "diagnostics": diagnostics,
+        "layout_stream": report.layout_stream_jsonl,
+    });
+    let mut text = crate::canonical::canonical_json(&summary)?;
     if !text.ends_with('\n') {
         text.push('\n');
     }
