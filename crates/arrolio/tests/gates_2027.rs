@@ -1,4 +1,4 @@
-//! SOTA 2027 gates: contrast auditing and provenance manifests for the
+//! 2027 gates: contrast auditing and provenance manifests for the
 //! Rust runtime, aligned with the Ruby provenance/contrast contracts.
 
 use arrolio::common::{Point, Style};
