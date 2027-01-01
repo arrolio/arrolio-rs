@@ -264,3 +264,64 @@ fn character_helpers_match_java_character_semantics() {
         transformed.output
     );
 }
+
+#[test]
+fn static_xalan_evaluate_aliases_resolve_to_direct_paths() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:xalan="http://xml.apache.org/xalan">
+  <xsl:variable name="prefix" select="'p'"/>
+  <xsl:variable name="ctx">/root/item</xsl:variable>
+  <xsl:variable name="nested">/root/item/detail</xsl:variable>
+  <xsl:template match="/">
+    <out id="{xalan:evaluate($ctx)/@id}" n="{xalan:evaluate(concat('/', $nested))/@value}"/>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let transformed = transform(
+        "<root><item id='42'><detail value='7'/></item></root>",
+        sheet,
+        &BTreeMap::new(),
+    )
+    .expect("static evaluate");
+    assert!(
+        transformed.output.contains("id=\"42\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("n=\"7\""),
+        "{}",
+        transformed.output
+    );
+}
+
+#[test]
+fn redirect_write_scratch_roundtrip_reads_are_normalized() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:redirect="http://xml.apache.org/xalan/redirect"
+  xmlns:xalan="http://xml.apache.org/xalan"
+  extension-element-prefixes="redirect">
+  <xsl:template match="/">
+    <xsl:variable name="body"><x><quote id="q1">hello</quote></x></xsl:variable>
+    <xsl:variable name="body_file" select="concat('body_', '1.xml')"/>
+    <redirect:write file="{$body_file}">
+      <xsl:copy-of select="$body"/>
+    </redirect:write>
+    <out><xsl:copy-of select="document($body_file)"/></out>
+    <xsl:variable name="more"><xsl:copy-of select="document($body_file)"/></xsl:variable>
+    <extra><xsl:for-each select="xalan:nodeset($more)//quote"><v><xsl:value-of select="@id"/></v></xsl:for-each></extra>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let transformed = transform("<doc/>", sheet, &BTreeMap::new()).expect("redirect roundtrip");
+    assert!(
+        transformed.output.contains("hello"),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("<v>q1</v>") || transformed.output.contains("<v>q1</v>"),
+        "{}",
+        transformed.output
+    );
+}

@@ -87,6 +87,7 @@ dependencies = [
 name = "arrolio"
 version = "0.1.30"
 dependencies = [
+ "base64 0.22.1",
  "console_error_panic_hook",
  "eikogram-pdf",
  "flate2",
