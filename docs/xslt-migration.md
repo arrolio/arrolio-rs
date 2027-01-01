@@ -65,36 +65,80 @@ same options as for pre-generated FO (`--profile`, `--base-dir`, `--font-dir`,
 - `arrolio_render_xslt_pdf(xml, stylesheet, params_json, options_json, out)`
 - `arrolio_render_xslt_pdf_report(xml, stylesheet, params_json, options_json, out)`
 - Ruby native: `Arrolio::Native._xslt_transform`, `._render_xslt_pdf`,
-  `._render_xslt_pdf_report`.
+  `._render_xslt_pdf_report` (public `Arrolio::Native.xslt_transform`,
+  `.render_xslt_pdf`, `.render_xslt_pdf_report`).
+- Python: `arrolio.xslt_transform`, `arrolio.render_xslt_pdf`,
+  `arrolio.render_xslt_pdf_report`.
+- WebAssembly: `xslt_transform`, `render_xslt_pdf`, `render_xslt_pdf_report`
+  exported by arrolio/wasm and wrapped by the `arrolio` TypeScript package
+  (`xsltTransform`, `renderXsltPdf`, `renderXsltPdfReport`).
+
+## Stylesheet normalization
+
+`arrolio::xslt::normalize_stylesheet` applies in-memory compatibility
+rewrites before compilation; source XSL files are never modified:
+
+- scalar `xsl:param` text defaults become `select="'value'"` (libleptris
+  emits content-param defaults at the call site instead of binding them);
+- `<xsl:variable><xsl:number .../></xsl:variable>` becomes a `count()`
+  select expression (libleptris yields an empty variable for `xsl:number`
+  content);
+- static-path and conditional-path `xalan:evaluate` calls become direct
+  selections or `exsl:node-set` of the assembled path variable;
+- Xalan `redirect:write` scratch roundtrips read back through
+  `document($filevar)` become `exsl:node-set($source)`;
+- top-level globals are reordered so self-contained variables are
+  evaluated before variables whose content calls templates that reference
+  them (libleptris evaluates globals sequentially and returns empty
+  placeholders for forward references);
+- `xalan:nodeset`/`xalan:tokenize` map to `exsl:node-set`/`str:tokenize`,
+  with EXSLT/str namespaces injected at compile time.
 
 ## Flavor extension shim
 
 The non-CSA flavor XSL stylesheets use a small set of Java helpers and
-extension registrations. The Rust shim is implemented on the moxml
-`ExtensionFunctions` API (`moxml::extension`):
+extension registrations. On native targets the Rust shim is registered on
+the moxml `ExtensionFunctions` API (`moxml::extension`); on wasm32 the same
+helper table is registered directly on the `leptris::xslt::Stylesheet`
+extension-function API (moxml's XSLT module is native-only, while the
+libleptris XSLT engine is linked into the wasm build):
 
-- EXSLT node-set mapping: `normalize_stylesheet` rewrites legacy
-  `xalan:nodeset`/`xalan:tokenize` calls to `exsl:node-set`/`str:tokenize`
-  and injects the EXSLT namespaces at compile time (the source XSL files are
-  untouched);
-- Java helper functions registered per transform: `java:replaceAll`,
-  `java:matches`, `java:toUpperCase`, `java:toLowerCase`, `java:trim`,
-  `java:endsWith`, `java:startsWith` and `java:java.lang.String.new`;
-- per-render Variables state: `java:org.metanorma.fop.global.Variables.getVariable`
-  and `.setVariable` use a map created inside each transform's
-  `ExtensionFunctions` registry and dropped with it (`getVariable('num')`
-  defaults to `1`, matching mn2pdf's Java helper; no state leaks across
-  documents or threads);
+- string/regex helpers (Java lookarounds and `\h`/`\v` handled by
+  `fancy-regex`): `java:replaceAll`, `java:matches`, `java:toUpperCase`,
+  `java:toLowerCase`, `java:trim`, `java:endsWith`, `java:startsWith`,
+  `java:java.lang.String.new`;
+- `Character`/`Integer` helpers (`toUpperCase`, `toLowerCase`,
+  `isUpperCase`, `isLowerCase`, `toChars`, `parseInt`);
+- Date/File/Image/Base64/Util helpers used by the Metanorma FOP styles:
+  `java.util.Date.new`/`java:getTime`, `java.io.File.new`,
+  `java:exists`, `java:toPath`, `java.nio.file.Files.deleteIfExists`,
+  `ImageIO.read` + `getWidth`/`getHeight`, `ImageUtils.getImageScale`/
+  `getImageWidth`/`convertWebPtoPNG`, `Base64.getDecoder`/`decode`,
+  `ByteArrayInputStream.new`, `Util.getFilenameFromPath`/`unescape`/
+  `getURIFromPath`/`getStringWidth`/`getStringWidthByFontSize`/
+  `syntaxHighlight`/`parseCSS`;
+- per-render Variables state:
+  `java:org.metanorma.fop.global.Variables.getVariable` and `.setVariable`
+  share a map created for one transform and dropped with it
+  (`getVariable('num')` defaults to `1`, matching mn2pdf's Java helper; no
+  state leaks across documents or threads);
 - FOP `fox:`/`pdf:` and Antenna House `axf:` output extensions mapped by
   Arrolio's FO front end and AXF catalog (186 entries; unsupported constructs
   emit typed diagnostics, never silent drops).
 
-Known upstream limitation: libleptris's XSLT match-pattern evaluation does
-not currently resolve top-level stylesheet variables referenced in pattern
-predicates (for example IALA's `match="mn:sections[$iala_is_rescirc]"`), so
-composite flavor parity for such stylesheets waits on the leptris XSLT
-change; single-stylesheet transforms and the extension helpers above are
-covered by tests.
+Known upstream libleptris limitations (reported to the leptris team, tracked
+for the flavor parity gate):
+
+- absolute XPath paths evaluated inside an `exsl:node-set($rtf)` context
+  resolve against the original source document instead of the RTF fragment,
+  so ISO-derived flavor styles process sections from the pre-`updateXML` XML
+  (duplicated term definitions/preferred text and dropped content tables);
+- an `xsl:variable` nested inside an RTF variable whose content calls a
+  named template emitting multiple sibling nodes truncates the outer
+  variable content (or loops in minimal cases), which drops table bodies in
+  the ISO table template;
+- single-page-master FO layout, font matching and space-advance differences
+  affect window/accessibility PDF parity even when the FO layer matches.
 
 XSL files remain the input source contract: Arrolio does not rewrite or
 vendor flavor logic into the core engine or gem.

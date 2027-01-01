@@ -67,8 +67,20 @@ const layout = layout_json(xml, "", options);
 | `validate_json(text)` | `{ schema, schema_version, kind }` JSON |
 | `detect_dialect(text)` | `psm` / `pps` / `layoutspec` |
 | `format_model_language(text)` | canonical printed model language |
+| `xslt_transform(xml, stylesheet, paramsJson?)` | XSL-FO output of an XSLT 1.0 transform |
+| `render_xslt_pdf(xml, stylesheet, paramsJson?, optionsJson?)` | PDF bytes from XSLT → XSL-FO → PDF |
+| `render_xslt_pdf_report(xml, stylesheet, paramsJson?, optionsJson?)` | canonical JSON transform report |
 
 `optionsJson` is an optional JSON object: `input_path`, `extra_image_dirs`,
 `logo_path`, `strict`, `max_passes`, `metadata`, `conformance`, `flavor`.
 
 License: BSD-2-Clause.
+
+## XSLT
+
+`xslt_transform` and the `render_xslt_pdf*` pair run the Metanorma Java-free
+XSLT path inside the wasm module. `paramsJson` is an optional JSON object of
+string-valued top-level `xsl:param` overrides; the Java/Xalan helper shim
+(`java:replaceAll`, `java:toUpperCase`, Variables state, ImageIO/Base64
+helpers) is registered per transform and dropped with it. `optionsJson` uses
+the same fields as the FO pipeline (`metadata`, `profile`, `emit_layout_stream`).

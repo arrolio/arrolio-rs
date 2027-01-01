@@ -198,6 +198,52 @@ pub fn render_fo_pdf_report(fo_xml: &str, options_json: Option<String>) -> Resul
     ffi::render_fo_pdf_report(fo_xml, options_json.as_deref()).map_err(js_error)
 }
 
+/// Transforms XML with an XSLT stylesheet (params JSON is an optional
+/// string-valued JSON object) and returns the XSL-FO output.
+#[wasm_bindgen]
+pub fn xslt_transform(
+    xml: &str,
+    stylesheet: &str,
+    params_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::xslt_transform(xml, stylesheet, params_json.as_deref()).map_err(js_error)
+}
+
+/// Transforms XML through XSLT -> XSL-FO -> PDF and returns PDF bytes.
+#[wasm_bindgen]
+pub fn render_xslt_pdf(
+    xml: &str,
+    stylesheet: &str,
+    params_json: Option<String>,
+    options_json: Option<String>,
+) -> Result<Vec<u8>, JsValue> {
+    ffi::render_xslt_pdf(
+        xml,
+        stylesheet,
+        params_json.as_deref(),
+        options_json.as_deref(),
+    )
+    .map_err(js_error)
+}
+
+/// Transforms XML through XSLT -> FO -> PDF and returns the canonical JSON
+/// report (digest, page count, profile, diagnostics, optional layout stream).
+#[wasm_bindgen]
+pub fn render_xslt_pdf_report(
+    xml: &str,
+    stylesheet: &str,
+    params_json: Option<String>,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::render_xslt_pdf_report(
+        xml,
+        stylesheet,
+        params_json.as_deref(),
+        options_json.as_deref(),
+    )
+    .map_err(js_error)
+}
+
 #[wasm_bindgen]
 pub fn layout_stream_events(
     events_jsonl: &str,

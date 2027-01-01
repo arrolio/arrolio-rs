@@ -715,24 +715,50 @@ pub fn transform(
     stylesheet: &str,
     params: &BTreeMap<String, String>,
 ) -> Result<XsltTransform> {
-    let document = moxml::document::Document::parse(xml.as_bytes()).map_err(|error| {
-        ModelError::Validation(format!("XSLT source XML parse failed: {error}"))
-    })?;
     let normalized = normalize_stylesheet(stylesheet);
-    let sheet = moxml::xslt::Stylesheet::compile(&normalized).map_err(|error| {
-        ModelError::Validation(format!("XSLT stylesheet compile failed: {error}"))
-    })?;
-    let parameter_map: HashMap<String, String> = params
-        .iter()
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect();
-    let functions = crate::xslt_shim::extension_functions();
-    let options = moxml::xslt::TransformOptions::new()
-        .with_params(&parameter_map)
-        .with_functions(&functions);
-    let output = sheet
-        .apply_to_string_with_options(&document, &options)
-        .map_err(|error| ModelError::Validation(format!("XSLT transform failed: {error}")))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let output = {
+        let document = moxml::document::Document::parse(xml.as_bytes()).map_err(|error| {
+            ModelError::Validation(format!("XSLT source XML parse failed: {error}"))
+        })?;
+        let sheet = moxml::xslt::Stylesheet::compile(&normalized).map_err(|error| {
+            ModelError::Validation(format!("XSLT stylesheet compile failed: {error}"))
+        })?;
+        let parameter_map: HashMap<String, String> = params
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let functions = crate::xslt_shim::extension_functions();
+        let options = moxml::xslt::TransformOptions::new()
+            .with_params(&parameter_map)
+            .with_functions(&functions);
+        sheet
+            .apply_to_string_with_options(&document, &options)
+            .map_err(|error| ModelError::Validation(format!("XSLT transform failed: {error}")))?
+    };
+    #[cfg(target_arch = "wasm32")]
+    let output = {
+        // moxml's XSLT module is native-only, but libleptris's XSLT engine
+        // (including extension functions) is linked into the wasm build, so
+        // drive it through the leptris crate directly.
+        let document = leptris::Document::parse(xml.as_bytes()).map_err(|error| {
+            ModelError::Validation(format!("XSLT source XML parse failed: {error}"))
+        })?;
+        let mut sheet =
+            leptris::xslt::Stylesheet::compile(normalized.as_bytes()).map_err(|error| {
+                ModelError::Validation(format!("XSLT stylesheet compile failed: {error}"))
+            })?;
+        crate::xslt_shim::register_wasm_functions(&mut sheet).map_err(|error| {
+            ModelError::Validation(format!("XSLT extension registration failed: {error}"))
+        })?;
+        let pairs: Vec<(&str, &str)> = params
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        sheet
+            .apply_string_with_params(&document, &pairs)
+            .map_err(|error| ModelError::Validation(format!("XSLT transform failed: {error}")))?
+    };
     Ok(XsltTransform {
         output,
         diagnostics: Vec::new(),
