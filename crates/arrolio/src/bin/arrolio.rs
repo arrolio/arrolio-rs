@@ -47,6 +47,7 @@ Commands:
   css          Compile CSS Paged Media to layoutspec.json
   fo           Compile XSL-FO to layoutspec.json
   fo-pdf       Render XSL-FO directly to PDF (no JVM)
+  xslt         Transform XML with XSLT to XSL-FO (no JVM)
   fmt          Canonicalize a PSM/PPS/LayoutSpec model-language document
   diff         Structurally diff two JSON artifacts
   validate     Validate a JSON model document envelope and model
@@ -168,7 +169,8 @@ Usage: arrolio fo-pdf <input.fo> [-o out.pdf]
                        [--page-master <name>] [--metadata key=value]...
                        [--icc-profile <icc>] [--output-condition <id>]
                        [--metadata-date <xmp-date>] [--events <jsonl>]
-                       [--manifest <json>]
+                       [--manifest <json>] [--stylesheet <xsl>]
+                       [--param name=value]...
 
 Render XSL-FO 1.1 XML directly to PDF in pure Rust (no JVM): compile,
 lay out, lower to PSM/PPS and render with eikogram-pdf. Diagnostics are
@@ -189,7 +191,23 @@ Options:
   --metadata-date <date>     XMP metadata date for prepress profiles
   --events <path>            Write arrolio.layout_stream v1 JSON Lines
   --manifest <path>          Write the normalized PDF golden manifest JSON
+  --stylesheet <path>        XSLT stylesheet to transform the XML input to FO
+  --param <name=value>       Top-level XSLT parameter (repeatable)
   -h, --help                 Show this help
+";
+
+const XSLT_HELP: &str = "\
+Usage: arrolio xslt <input.xml> --stylesheet <sheet.xsl> [-o out.fo]
+                    [--param name=value]...
+
+Transform an XML document with an XSLT 1.0/2.0/3.0 stylesheet through
+moxml/leptris (no JVM) and write the XSL-FO output to stdout or -o.
+
+Options:
+  --stylesheet <path>   XSLT stylesheet
+  --param <name=value>  Top-level stylesheet parameter (repeatable)
+  -o, --output <path>   Write transform output to <path> instead of stdout
+  -h, --help            Show this help
 ";
 
 const FMT_HELP: &str = "\
@@ -580,6 +598,7 @@ fn run(args: &[String]) -> Result<i32, CliError> {
         "css" => cmd_css(rest).map(|()| 0),
         "fo" => cmd_fo(rest).map(|()| 0),
         "fo-pdf" => cmd_fo_pdf(rest).map(|()| 0),
+        "xslt" => cmd_xslt(rest).map(|()| 0),
         "fmt" => cmd_fmt(rest).map(|()| 0),
         "diff" => cmd_diff(rest),
         "validate" => cmd_validate(rest).map(|()| 0),
@@ -600,6 +619,7 @@ fn command_help(topic: &str) -> Option<&'static str> {
         "css" => Some(CSS_HELP),
         "fo" => Some(FO_HELP),
         "fo-pdf" => Some(FO_PDF_HELP),
+        "xslt" => Some(XSLT_HELP),
         "fmt" => Some(FMT_HELP),
         "diff" => Some(DIFF_HELP),
         "validate" => Some(VALIDATE_HELP),
@@ -926,6 +946,43 @@ fn cmd_fo(args: &[String]) -> Result<(), CliError> {
     write_text(output_path.as_deref(), &text)
 }
 
+fn xslt_params_from(
+    parsed: &Parsed,
+) -> Result<std::collections::BTreeMap<String, String>, CliError> {
+    let mut params = std::collections::BTreeMap::new();
+    for raw in parsed.values("--param") {
+        let Some((name, value)) = raw.split_once('=') else {
+            return Err(CliError::usage(format!(
+                "invalid --param value `{raw}` (expected name=value)"
+            )));
+        };
+        if name.is_empty() {
+            return Err(CliError::usage(format!(
+                "invalid --param value `{raw}` (empty name)"
+            )));
+        }
+        params.insert(name.to_string(), value.to_string());
+    }
+    Ok(params)
+}
+
+fn cmd_xslt(args: &[String]) -> Result<(), CliError> {
+    let parsed = parse_options(args, &["-o", "--stylesheet", "--param"], &[])?;
+    if parsed.help {
+        return write_stdout(XSLT_HELP.as_bytes());
+    }
+    let input = single_input(&parsed, "xslt")?;
+    let stylesheet_path = parsed
+        .last("--stylesheet")
+        .ok_or_else(|| CliError::usage("xslt requires --stylesheet <path>"))?;
+    let source = read_text(&input)?;
+    let stylesheet = read_text(stylesheet_path)?;
+    let params = xslt_params_from(&parsed)?;
+    let transformed = arrolio::xslt::transform(&source, &stylesheet, &params)
+        .map_err(|error| CliError::validation(format!("XSLT transform failed: {error}")))?;
+    write_text(parsed.last("-o"), &transformed.output)
+}
+
 fn cmd_fo_pdf(args: &[String]) -> Result<(), CliError> {
     let parsed = parse_options(
         args,
@@ -942,6 +999,8 @@ fn cmd_fo_pdf(args: &[String]) -> Result<(), CliError> {
             "--metadata-date",
             "--events",
             "--manifest",
+            "--stylesheet",
+            "--param",
         ],
         &[],
     )?;
@@ -950,7 +1009,19 @@ fn cmd_fo_pdf(args: &[String]) -> Result<(), CliError> {
     }
     let input = single_input(&parsed, "fo-pdf")?;
     let output_path = parsed.last("-o").map(str::to_string);
-    let source = read_text(&input)?;
+    let input_source = read_text(&input)?;
+    let params = xslt_params_from(&parsed)?;
+    let source = if let Some(stylesheet_path) = parsed.last("--stylesheet") {
+        let stylesheet = read_text(stylesheet_path)?;
+        arrolio::xslt::transform(&input_source, &stylesheet, &params)
+            .map_err(|error| CliError::validation(format!("XSLT transform failed: {error}")))?
+            .output
+    } else {
+        if !params.is_empty() {
+            return Err(CliError::usage("--param requires --stylesheet"));
+        }
+        input_source
+    };
     let profile = match parsed.last("--profile") {
         Some(name) => {
             FoOutputProfile::from_name(name).map_err(|error| CliError::usage(error.to_string()))?

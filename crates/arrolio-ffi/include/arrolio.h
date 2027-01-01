@@ -109,6 +109,18 @@ int arrolio_render_fo_pdf(const char *fo_xml, const char *options_json,
 int arrolio_render_fo_pdf_report(const char *fo_xml, const char *options_json,
                                  ArrolioBuffer *out);
 
+/* Java-free XSLT -> XSL-FO -> PDF via moxml/leptris. params_json is a JSON
+ * object of string top-level XSLT parameters. */
+int arrolio_xslt_transform(const char *xml, const char *stylesheet,
+                           const char *params_json, ArrolioBuffer *out);
+int arrolio_render_xslt_pdf(const char *xml, const char *stylesheet,
+                            const char *params_json, const char *options_json,
+                            ArrolioBuffer *out);
+int arrolio_render_xslt_pdf_report(const char *xml, const char *stylesheet,
+                                   const char *params_json,
+                                   const char *options_json,
+                                   ArrolioBuffer *out);
+
 /* Streaming layout session (`arrolio.layout_stream` v1): JSON Lines events
  * in -> canonical PageEvent JSON Lines out / PDF bytes. */
 int arrolio_layout_stream_events(const char *events_jsonl,
