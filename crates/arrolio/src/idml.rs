@@ -1840,7 +1840,7 @@ mod exporter {
             }
             ordered.push((name, data));
         }
-        Ok(write_zip(&ordered))
+        write_zip(&ordered)
     }
 
     fn collect_paragraphs(blocks: &[Block]) -> Vec<&[Inline]> {

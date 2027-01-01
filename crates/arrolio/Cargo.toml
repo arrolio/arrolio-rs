@@ -29,6 +29,7 @@ wasm = ["dep:wasm-bindgen", "dep:console_error_panic_hook", "leptris/wasm"]
 vendored = ["leptris/vendored"]
 
 [dependencies]
+omnizip.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

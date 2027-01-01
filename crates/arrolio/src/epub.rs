@@ -208,7 +208,7 @@ pub fn render_epub_with(content: &Content, options: &EpubOptions) -> Result<Vec<
         (CONTENT_PATH.to_string(), content_xhtml.into_bytes()),
         (STYLE_PATH.to_string(), css.into_bytes()),
     ];
-    Ok(build_zip(&entries))
+    build_zip(&entries)
 }
 
 /// Package fixed-layout pages (lowered from PSM/PPS) as a pre-paginated
@@ -311,7 +311,7 @@ pub fn render_fixed_layout_epub_with(
     ];
     entries.extend(page_entries);
     entries.push((STYLE_PATH.to_string(), css.as_bytes().to_vec()));
-    Ok(build_zip(&entries))
+    build_zip(&entries)
 }
 
 /// Lower a PSM document to fixed-layout pages and package them as a
@@ -487,6 +487,6 @@ fn fnv1a64(parts: &[&str]) -> u64 {
 
 use crate::zip::write_zip;
 
-fn build_zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+fn build_zip(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
     write_zip(entries)
 }

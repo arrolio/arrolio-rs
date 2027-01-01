@@ -107,7 +107,7 @@ fn zip(entries: &[(&str, &str)]) -> Vec<u8> {
         .iter()
         .map(|(name, data)| ((*name).to_string(), data.as_bytes().to_vec()))
         .collect();
-    write_zip(&entries)
+    write_zip(&entries).expect("ZIP encodes")
 }
 
 fn fixture_package() -> Vec<u8> {
