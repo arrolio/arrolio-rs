@@ -131,7 +131,7 @@ fn fixture_package() -> Vec<u8> {
         ),
         entry("designmap.xml", DESIGNMAP),
         entry("Resources/Preferences.xml", PREFERENCES),
-        entry("Resources/Graphic.xml", &GRAPHIC),
+        entry("Resources/Graphic.xml", GRAPHIC),
         entry("Resources/Styles.xml", STYLES),
         entry("Spreads/Spread_spread-1.xml", SPREAD),
         entry("MasterSpreads/MasterSpread_master-1.xml", MASTER),
