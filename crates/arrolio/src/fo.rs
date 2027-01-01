@@ -2075,15 +2075,15 @@ impl Context {
         self.register_style(block, &style);
         let break_after_page = style.page_break_after.unwrap_or(false);
         if !has_block_children {
-            let needs_placeholder = break_after_page && markers.is_empty() && out.is_empty();
+            // An empty block still occupies a flow position (for example
+            // after a page break in FOP vertical fixtures); keep a
+            // zero-height placeholder so page breaks and sequence
+            // boundaries are preserved.
+            if markers.is_empty() && out.is_empty() {
+                markers.push(Flowable::Spacer(Spacer::new(0.0)));
+            }
             markers.extend(out);
             if break_after_page {
-                if needs_placeholder {
-                    // An empty block with break-after="page" still marks the
-                    // page it sits on; keep a zero-height placeholder so the
-                    // sequence-level leading-break trim does not drop it.
-                    markers.push(Flowable::Spacer(Spacer::new(0.0)));
-                }
                 markers.push(Flowable::PageBreak(PageBreak::new()));
             }
             return markers;

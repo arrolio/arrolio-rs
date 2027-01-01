@@ -1025,7 +1025,6 @@ impl<'a> PagedState<'a> {
         // Enforce the previous sequence's force-page-count: end-on-even /
         // end-on-odd insert a blank page when the last content page has the
         // wrong parity, so the next sequence starts after that blank page.
-        let mut force_inserted_blank = false;
         if let Some(force) = self.sequence.force_page_count.as_deref() {
             let last_content_page = if self.current.fresh && self.current.items.is_empty() {
                 self.page_number.saturating_sub(1).max(1)
@@ -1041,7 +1040,6 @@ impl<'a> PagedState<'a> {
                     self.open_page();
                 }
                 self.open_page();
-                force_inserted_blank = true;
             }
         }
         self.sequence = SequenceState {
@@ -1054,9 +1052,7 @@ impl<'a> PagedState<'a> {
             force_page_count: sequence.force_page_count.clone(),
             page_number_format: sequence.page_number_format.clone(),
         };
-        let reuse_opening_page = force_inserted_blank
-            || (self.pages.is_empty() && self.current.fresh && self.current.items.is_empty());
-        if !reuse_opening_page {
+        if !(self.current.fresh && self.current.items.is_empty()) {
             self.open_page();
         }
         if let Some(initial) = sequence.initial_page_number {
