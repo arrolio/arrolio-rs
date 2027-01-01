@@ -2,11 +2,13 @@
 //! `Arrolio::Harness`.
 
 pub mod differential;
+pub mod image_probe;
 pub mod pdf_diff;
 pub mod pixel_diff;
 pub mod text_diff;
 pub mod text_extractor;
 pub mod verapdf;
+pub mod visual_diff;
 
 use std::process::{Command, Stdio};
 
