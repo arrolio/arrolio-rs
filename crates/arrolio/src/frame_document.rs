@@ -2182,12 +2182,10 @@ impl FrameDocument {
     fn paragraph_text_style(&self, style_id: Option<&str>) -> Result<TextStyle> {
         let resolved = match style_id {
             Some(id) => self.resolve_paragraph_style(id)?,
-            None => self.resolve_paragraph_style(
-                self.paragraph_styles
-                    .first()
-                    .map(|style| style.id.as_str())
-                    .unwrap_or(""),
-            )?,
+            None => match self.paragraph_styles.first() {
+                Some(style) => self.resolve_paragraph_style(&style.id)?,
+                None => return Ok(TextStyle::default()),
+            },
         };
         let mut style = TextStyle {
             font_name: resolved.font_family.clone(),

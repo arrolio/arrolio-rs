@@ -211,6 +211,83 @@ one_shot_json!(
     render_webpub
 );
 
+/// Parses IDML package bytes into a canonical JSON frame document.
+///
+/// # Safety
+///
+/// `data` must point to `len` readable bytes and `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_idml_frame_json(
+    data: *const u8,
+    len: usize,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        if data.is_null() && len != 0 {
+            return Err("argument `data` is null".to_string());
+        }
+        let bytes = if len == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(data, len) }
+        };
+        let text = ffi::idml_frame_json(bytes).map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, text.into_bytes()) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
+/// Exports a canonical JSON frame document as deterministic IDML bytes.
+///
+/// # Safety
+///
+/// `frame_json` must be a valid NUL-terminated UTF-8 string and `out` must
+/// be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_idml_frame_export(
+    frame_json: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        let frame_json = unsafe { c_str(frame_json, "frame_json") }?;
+        let bytes = ffi::idml_frame_export(frame_json).map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, bytes) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
+/// Renders IDML package bytes through the frame layout pipeline to PDF.
+///
+/// # Safety
+///
+/// `data` must point to `len` readable bytes and `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_idml_frame_pdf(
+    data: *const u8,
+    len: usize,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        if data.is_null() && len != 0 {
+            return Err("argument `data` is null".to_string());
+        }
+        let bytes = if len == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(data, len) }
+        };
+        let pdf = ffi::idml_frame_pdf(bytes).map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, pdf) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
 /// Writes a JSON array of SVG preview documents, one string per page.
 ///
 /// # Safety
@@ -630,6 +707,62 @@ mod tests {
         assert!(handle.is_null());
         assert!(last_error().contains("flavor_dir"));
         assert_eq!(last_error(), last_error());
+    }
+
+    #[test]
+    fn idml_frame_json_export_and_pdf() {
+        let zip = arrolio::zip::write_zip(&[
+            (
+                "mimetype".to_string(),
+                b"application/vnd.adobe.indesign-idml-package".to_vec(),
+            ),
+            (
+                "designmap.xml".to_string(),
+                br#"<Document xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" Name="T.indd" Language="en"><idPkg:Spread src="Spreads/Spread_s1.xml" /><idPkg:Story src="Stories/Story_st1.xml" /></Document>"#.to_vec(),
+            ),
+            (
+                "Spreads/Spread_s1.xml".to_string(),
+                br#"<idPkg:Spread xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"><Spread Self="s1" Name="S"><Page Self="p1" Name="1" GeometricBounds="0 0 842 595" /></Spread></idPkg:Spread>"#.to_vec(),
+            ),
+            (
+                "Stories/Story_st1.xml".to_string(),
+                br#"<idPkg:Story xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging"><Story Self="st1"><ParagraphStyleRange><CharacterStyleRange><Content>Hello IDML</Content></CharacterStyleRange></ParagraphStyleRange></Story></idPkg:Story>"#.to_vec(),
+            ),
+        ])
+        .unwrap();
+        let empty = || ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        let mut out = empty();
+        assert_eq!(
+            unsafe { arrolio_idml_frame_json(zip.as_ptr(), zip.len(), &mut out as *mut _) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let frame_json = String::from_utf8(take(out)).unwrap();
+        let frame_value: serde_json::Value = serde_json::from_str(&frame_json).unwrap();
+        assert_eq!(frame_value["schema"], "arrolio.frame_document");
+        let frame_c = CString::new(frame_json.clone()).unwrap();
+        let mut out = empty();
+        assert_eq!(
+            unsafe { arrolio_idml_frame_export(frame_c.as_ptr(), &mut out as *mut _) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let exported = take(out);
+        assert!(exported.starts_with(b"PK\x03\x04"));
+        let mut out = empty();
+        assert_eq!(
+            unsafe { arrolio_idml_frame_pdf(zip.as_ptr(), zip.len(), &mut out as *mut _) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let pdf = take(out);
+        assert!(pdf.starts_with(b"%PDF-"));
     }
 
     #[test]
