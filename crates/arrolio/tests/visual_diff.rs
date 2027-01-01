@@ -46,7 +46,7 @@ fn png_round_trip_and_deterministic_export() {
     let decoded = RasterImage::from_png_bytes(&first).expect("PNG decodes");
     assert_eq!(decoded, image);
 
-    // RGB, grayscale and grayscale-alpha PNGs expand to RGBA8.
+    // RGB, grayscale and grayscale-alpha PNG images expand to RGBA8.
     let rgb = encode_with_color(png::ColorType::Rgb, 2, 1, &[1, 2, 3, 4, 5, 6]);
     assert_eq!(
         RasterImage::from_png_bytes(&rgb)
@@ -108,7 +108,7 @@ fn image_mime_and_dimension_probes() {
     assert_eq!(image_mime(&bmp), "image/bmp");
     assert_eq!(image_dimensions(&bmp), Some((64, 32)));
 
-    let mut vp8x = vec![0u8; 30];
+    let mut vp8x = [0u8; 30];
     vp8x[..4].copy_from_slice(b"RIFF");
     vp8x[8..12].copy_from_slice(b"WEBP");
     vp8x[12..16].copy_from_slice(b"VP8X");
@@ -268,14 +268,14 @@ fn probes_never_panic_on_truncated_headers() {
         let _ = image_mime(&jpeg[..length]);
         let _ = image_dimensions(&jpeg[..length]);
     }
-    let mut vp8x = vec![0u8; 30];
+    let mut vp8x = [0u8; 30];
     vp8x[..4].copy_from_slice(b"RIFF");
     vp8x[8..12].copy_from_slice(b"WEBP");
     vp8x[12..16].copy_from_slice(b"VP8X");
     for length in 0..vp8x.len() {
         let _ = image_dimensions(&vp8x[..length]);
     }
-    let mut gif = vec![0u8; 10];
+    let mut gif = [0u8; 10];
     gif[..6].copy_from_slice(b"GIF89a");
     gif[6] = 1;
     gif[8] = 1;
