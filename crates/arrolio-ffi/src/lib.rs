@@ -253,6 +253,24 @@ pub unsafe extern "C" fn arrolio_idml_frame_export(
     match call(|| {
         let frame_json = unsafe { c_str(frame_json, "frame_json") }?;
         let bytes = ffi::idml_frame_export(frame_json).map_err(|error| error.to_string())?;
+/// Renders XSL-FO 1.1 XML directly to PDF bytes (no JVM).
+///
+/// # Safety
+///
+/// `fo_xml` must be a valid NUL-terminated UTF-8 string, `options_json`
+/// may be NULL or a NUL-terminated UTF-8 JSON object, and `out` must be
+/// writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_render_fo_pdf(
+    fo_xml: *const c_char,
+    options_json: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        let fo_xml = unsafe { c_str(fo_xml, "fo_xml") }?;
+        let options_json = unsafe { c_opt_str(options_json, "options_json") }?;
+        let bytes: Vec<u8> =
+            ffi::render_fo_pdf(fo_xml, options_json).map_err(|error| error.to_string())?;
         unsafe { write_buffer(out, bytes) }
     }) {
         Ok(()) => ARROLIO_OK,
@@ -282,6 +300,26 @@ pub unsafe extern "C" fn arrolio_idml_frame_pdf(
         };
         let pdf = ffi::idml_frame_pdf(bytes).map_err(|error| error.to_string())?;
         unsafe { write_buffer(out, pdf) }
+/// Renders XSL-FO 1.1 XML and writes a canonical JSON summary (PDF digest,
+/// page count, diagnostics, optional layout-stream JSONL).
+///
+/// # Safety
+///
+/// `fo_xml` must be a valid NUL-terminated UTF-8 string, `options_json`
+/// may be NULL or a NUL-terminated UTF-8 JSON object, and `out` must be
+/// writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_render_fo_pdf_report(
+    fo_xml: *const c_char,
+    options_json: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        let fo_xml = unsafe { c_str(fo_xml, "fo_xml") }?;
+        let options_json = unsafe { c_opt_str(options_json, "options_json") }?;
+        let text =
+            ffi::render_fo_pdf_report(fo_xml, options_json).map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, text.into_bytes()) }
     }) {
         Ok(()) => ARROLIO_OK,
         Err(code) => code,
@@ -730,6 +768,23 @@ mod tests {
             ),
         ])
         .unwrap();
+    fn render_fo_pdf_and_report() {
+        let fo = r#"<fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">
+  <fo:layout-master-set>
+    <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="20mm">
+      <fo:region-body/>
+    </fo:simple-page-master>
+  </fo:layout-master-set>
+  <fo:page-sequence master-reference="A4">
+    <fo:flow flow-name="xsl-region-body">
+      <fo:block font-family="Times-Roman" font-size="11pt">FFI FO PDF</fo:block>
+    </fo:flow>
+  </fo:page-sequence>
+</fo:root>
+"#;
+        let fo_c = CString::new(fo).unwrap();
+        let options =
+            CString::new(r#"{"metadata":{"title":"FFI FO"},"emit_layout_stream":true}"#).unwrap();
         let empty = || ArrolioBuffer {
             data: ptr::null_mut(),
             len: 0,
@@ -757,12 +812,30 @@ mod tests {
         let mut out = empty();
         assert_eq!(
             unsafe { arrolio_idml_frame_pdf(zip.as_ptr(), zip.len(), &mut out as *mut _) },
+            unsafe { arrolio_render_fo_pdf(fo_c.as_ptr(), options.as_ptr(), &mut out as *mut _) },
             ARROLIO_OK,
             "error: {}",
             last_error()
         );
         let pdf = take(out);
         assert!(pdf.starts_with(b"%PDF-"));
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_render_fo_pdf_report(fo_c.as_ptr(), options.as_ptr(), &mut out as *mut _)
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let report: serde_json::Value = serde_json::from_slice(&take(out)).unwrap();
+        assert_eq!(report["pages"], 1);
+        assert_eq!(report["profile"], "pdf");
+        assert!(report["layout_stream"]
+            .as_str()
+            .unwrap()
+            .contains("stream.end"));
+        assert!(report["pdf_sha256"].as_str().unwrap().len() == 64);
     }
 
     #[test]

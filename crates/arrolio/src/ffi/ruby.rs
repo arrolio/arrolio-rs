@@ -111,6 +111,13 @@ fn idml_frame_pdf(bytes: Vec<u8>) -> Result<RString, Error> {
 
 fn idml_frame_roundtrip(frame_json: String) -> Result<String, Error> {
     ffi::idml_frame_roundtrip(&frame_json).map_err(runtime_error)
+fn render_fo_pdf(fo_xml: String, options_json: Option<String>) -> Result<RString, Error> {
+    let bytes = ffi::render_fo_pdf(&fo_xml, options_json.as_deref()).map_err(runtime_error)?;
+    Ok(ruby().str_from_slice(&bytes))
+}
+
+fn render_fo_pdf_report(fo_xml: String, options_json: Option<String>) -> Result<String, Error> {
+    ffi::render_fo_pdf_report(&fo_xml, options_json.as_deref()).map_err(runtime_error)
 }
 
 fn layout_stream_events(
@@ -166,6 +173,8 @@ pub fn init(ruby: &Ruby) -> Result<(), Error> {
     native.define_module_function("_idml_frame_export", function!(idml_frame_export, 1))?;
     native.define_module_function("_idml_frame_pdf", function!(idml_frame_pdf, 1))?;
     native.define_module_function("_idml_frame_roundtrip", function!(idml_frame_roundtrip, 1))?;
+    native.define_module_function("_render_fo_pdf", function!(render_fo_pdf, 2))?;
+    native.define_module_function("_render_fo_pdf_report", function!(render_fo_pdf_report, 2))?;
     native.define_module_function("_layout_stream_events", function!(layout_stream_events, 3))?;
     native.define_module_function("_layout_stream_pdf", function!(layout_stream_pdf, 3))?;
     native.define_module_function("_validate_json", function!(validate_json, 1))?;

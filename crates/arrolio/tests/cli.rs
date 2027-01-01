@@ -922,3 +922,64 @@ fn new_commands_and_formats_appear_in_help() {
     assert_success(&output);
     assert!(stdout_text(&output).contains("expected.json"));
 }
+
+#[test]
+fn fo_pdf_renders_directly_with_metadata_and_events() {
+    let temp = TempDir::new("fo-pdf");
+    let fo = r#"<fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">
+  <fo:layout-master-set>
+    <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="20mm">
+      <fo:region-body/>
+    </fo:simple-page-master>
+  </fo:layout-master-set>
+  <fo:page-sequence master-reference="A4">
+    <fo:flow flow-name="xsl-region-body">
+      <fo:block font-family="Times-Roman" font-size="11pt">CLI FO PDF</fo:block>
+    </fo:flow>
+  </fo:page-sequence>
+</fo:root>
+"#;
+    let input = temp.write("doc.fo", fo);
+    let pdf = temp.join("doc.pdf");
+    let events = temp.join("events.jsonl");
+    let output = run(&[
+        "fo-pdf",
+        path_str(&input),
+        "-o",
+        path_str(&pdf),
+        "--metadata",
+        "title=CLI FO PDF",
+        "--metadata",
+        "lang=en",
+        "--events",
+        path_str(&events),
+    ]);
+    assert_success(&output);
+    let bytes = fs::read(&pdf).expect("PDF written");
+    assert!(bytes.starts_with(b"%PDF-"));
+    let event_text = fs::read_to_string(&events).expect("events written");
+    assert!(
+        event_text.contains("\"kind\":\"page.start\""),
+        "{event_text}"
+    );
+    assert!(
+        event_text.contains("\"kind\":\"stream.end\""),
+        "{event_text}"
+    );
+
+    let output = run(&["fo-pdf", "--help"]);
+    assert_success(&output);
+    assert!(stdout_text(&output).contains("--profile"));
+    assert!(stdout_text(&output).contains("--font-dir"));
+
+    let output = run(&[
+        "fo-pdf",
+        path_str(&input),
+        "--profile",
+        "bogus",
+        "-o",
+        path_str(&temp.join("bad.pdf")),
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr_text(&output).contains("unsupported FO output profile"));
+}

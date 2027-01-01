@@ -49,6 +49,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::str::FromStr;
 
@@ -210,7 +211,23 @@ pub struct FoCompile {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// Options controlling FO compilation of external resources.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FoCompileOptions {
+    /// Directory relative `fo:external-graphic` `src` references resolve
+    /// against when they are not absolute or URI-qualified.
+    pub base_dir: Option<PathBuf>,
+}
+
 pub fn compile(xml: &str) -> Result<FoCompile, ModelError> {
+    compile_with_options(xml, &FoCompileOptions::default())
+}
+
+/// Compiles XSL-FO 1.1 XML with explicit resource resolution options.
+pub fn compile_with_options(
+    xml: &str,
+    options: &FoCompileOptions,
+) -> Result<FoCompile, ModelError> {
     let root = parse_xml(xml)?;
     if root.name != "root" {
         return Err(ModelError::Validation(
@@ -218,6 +235,7 @@ pub fn compile(xml: &str) -> Result<FoCompile, ModelError> {
         ));
     }
     let mut context = Context::default();
+    context.base_dir = options.base_dir.clone();
     context.initialize_root_style(&root);
     for child in &root.children {
         let Node::Element(element) = child else {
@@ -751,6 +769,32 @@ struct StaticContent {
     align: Option<Alignment>,
 }
 
+/// Resolves relative external resource references against `base_dir`.
+/// Absolute paths, URI-qualified references (`file:`, `http:`, `data:`,
+/// etc.) and missing base directories are returned unchanged.
+fn resolve_resource_src(src: &str, base_dir: Option<&Path>) -> String {
+    let trimmed = src.trim();
+    if let Some(base) = base_dir {
+        let path = Path::new(trimmed);
+        let qualified =
+            trimmed.contains("://") || trimmed.starts_with("file:") || trimmed.starts_with("data:");
+        if !qualified && !path.is_absolute() {
+            return base.join(path).to_string_lossy().into_owned();
+        }
+        if let Some(rest) = trimmed.strip_prefix("file://") {
+            return rest.to_string();
+        }
+        if let Some(rest) = trimmed.strip_prefix("file:") {
+            let decoded = rest.trim_start_matches("//");
+            if Path::new(decoded).is_absolute() {
+                return decoded.to_string();
+            }
+            return base.join(decoded).to_string_lossy().into_owned();
+        }
+    }
+    trimmed.to_string()
+}
+
 #[derive(Default)]
 struct Context {
     templates: BTreeMap<String, PageMaster>,
@@ -786,6 +830,8 @@ struct Context {
     axf_page_sequence: BTreeMap<String, Value>,
     /// Page-master writing modes (`writing-mode` on `fo:simple-page-master`).
     master_writing_modes: BTreeMap<String, WritingMode>,
+    /// Base directory for relative external resource references.
+    base_dir: Option<PathBuf>,
 }
 
 impl Context {
@@ -3269,7 +3315,7 @@ impl Context {
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
             {
-                Some(src) => src.to_string(),
+                Some(src) => resolve_resource_src(src, self.base_dir.as_deref()),
                 None => {
                     self.diagnose(
                         "ARO-FO-002",
@@ -4810,14 +4856,25 @@ fn compiled_font_names(compiled: &FoCompile) -> Vec<String> {
 /// Resolves the compiled document's font families to TrueType paths through
 /// the system font scanner (for renderer embedding).
 pub fn compiled_font_paths(compiled: &FoCompile) -> BTreeMap<String, String> {
+    compiled_font_paths_with_dirs(compiled, &[])
+}
+
+/// Resolves compiled font families using `font_dirs` before the default
+/// system font directories.
+pub fn compiled_font_paths_with_dirs(
+    compiled: &FoCompile,
+    font_dirs: &[PathBuf],
+) -> BTreeMap<String, String> {
+    let mut directories = font_dirs.to_vec();
+    directories.extend(crate::font_scanner::default_directories());
     let mut paths = BTreeMap::new();
     let mut scanner: Option<crate::font_scanner::FontScanner> = None;
     for name in compiled_font_names(compiled) {
         if crate::font::Resolver::standard_14(&name) {
             continue;
         }
-        let scan =
-            scanner.get_or_insert_with(crate::font_scanner::FontScanner::with_default_directories);
+        let scan = scanner
+            .get_or_insert_with(|| crate::font_scanner::FontScanner::new(directories.clone()));
         if let Some(path) = scan.resolve(&name) {
             paths.insert(name, path);
         }

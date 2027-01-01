@@ -18,7 +18,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 jsonschema = "0.67"
-eikogram-pdf = "0.1.0"
+eikogram-pdf = "0.1.4"
 leptris = "1.10.10"
 parsanol = "1.8.20"
 ttf-parser = "0.25"
