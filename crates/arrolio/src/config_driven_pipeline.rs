@@ -391,7 +391,7 @@ impl ConfigDrivenPipeline {
     /// through [`FontScanner`], mirroring Ruby
     /// `ConfigDrivenPipeline#register_fonts` (`FontMetrics::Registry` +
     /// `resolve_fonts_via_fontist`).
-    fn register_fonts(&self) -> Result<()> {
+    pub(crate) fn register_fonts(&self) -> Result<()> {
         fontmetrics::Registry::register_ttf_all(&self.layout_spec.font_paths, self.strict)?;
         let registered = fontmetrics::Registry::ttf_paths();
         for font_name in self.collect_referenced_font_names() {
@@ -682,7 +682,7 @@ fn resolve_font_paths(source: &mut Value, flavor_dir: &Path) {
 
 /// Projects the flavor layout spec onto the schema-side `LayoutSpec` surface
 /// the paged engine consumes for footnote styling and annotation lanes.
-fn engine_layout_spec(flavor: &LayoutSpec) -> crate::layoutspec::LayoutSpec {
+pub(crate) fn engine_layout_spec(flavor: &LayoutSpec) -> crate::layoutspec::LayoutSpec {
     let footnote = flavor.resolve_style("footnote");
     let mut styles = BTreeMap::new();
     styles.insert(
@@ -777,7 +777,7 @@ fn parse_collision(name: &str) -> Option<Collision> {
     }
 }
 
-fn page_master_from_template(template: &layout_spec::PageTemplate) -> PageMaster {
+pub(crate) fn page_master_from_template(template: &layout_spec::PageTemplate) -> PageMaster {
     let mut regions = BTreeMap::new();
     let extents = [
         ("before", RegionSide::Before, template.region_extents.before),
@@ -818,7 +818,7 @@ fn page_master_from_template(template: &layout_spec::PageTemplate) -> PageMaster
     }
 }
 
-fn document_info(metadata: &Metadata) -> DocumentInfo {
+pub(crate) fn document_info(metadata: &Metadata) -> DocumentInfo {
     let title = metadata_string(metadata, "title").unwrap_or_else(|| "Untitled".to_string());
     let lang = metadata_string(metadata, "lang").unwrap_or_else(|| "en".to_string());
     let direction = match metadata_string(metadata, "direction").as_deref() {

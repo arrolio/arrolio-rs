@@ -50,6 +50,12 @@ pub enum ModelError {
     /// Malformed or unsupported ZIP archive (package container).
     #[error("zip error: {0}")]
     Zip(String),
+    /// Streaming layout protocol or state-machine error.
+    #[error("stream error: {0}")]
+    Stream(String),
+    /// Streaming layout bound exceeded (events, flowables, deferred items, line size).
+    #[error("stream limit exceeded: {0}")]
+    StreamLimit(String),
 }
 
 pub type Result<T> = std::result::Result<T, ModelError>;
