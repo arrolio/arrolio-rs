@@ -233,8 +233,8 @@ fn page_sequence_switches_role_and_opens_page_when_content_present() {
     assert_eq!(context.pages[0].role, "cover");
     assert_eq!(document.pages[0].regions[0].items.len(), 1);
 
-    // initial_page_number is stored but not applied by the engine (Ruby
-    // ignores it too).
+    // initial_page_number sets the first page number of the sequence
+    // (XSL-FO semantics; required by the FOP Japanese page-number fixture).
     let sequence = PageSequenceStart::new("main").with_initial_page_number(7);
     let document = layout_flowables(
         &master(),
@@ -244,7 +244,7 @@ fn page_sequence_switches_role_and_opens_page_when_content_present() {
         None,
     );
     assert_eq!(document.pages.len(), 1);
-    assert_eq!(document.pages[0].number, 1);
+    assert_eq!(document.pages[0].number, 7);
 }
 
 #[test]
