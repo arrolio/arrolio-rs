@@ -983,3 +983,81 @@ fn fo_pdf_renders_directly_with_metadata_and_events() {
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr_text(&output).contains("unsupported FO output profile"));
 }
+
+#[test]
+fn xslt_transforms_xml_to_fo_and_pdf_without_a_jvm() {
+    let temp = TempDir::new("xslt");
+    let xml = r#"<?xml version="1.0"?><doc><title>CLI XSLT</title></doc>"#;
+    let xsl = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+  <xsl:template match="/doc">
+    <fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">
+      <fo:layout-master-set>
+        <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="20mm">
+          <fo:region-body/>
+        </fo:simple-page-master>
+      </fo:layout-master-set>
+      <fo:page-sequence master-reference="A4">
+        <fo:flow flow-name="xsl-region-body">
+          <fo:block font-family="Times-Roman" font-size="11pt"><xsl:value-of select="/doc/title"/></fo:block>
+        </fo:flow>
+      </fo:page-sequence>
+    </fo:root>
+  </xsl:template>
+</xsl:stylesheet>
+"#;
+    let xml_path = temp.write("doc.xml", xml);
+    let xsl_path = temp.write("doc.xsl", xsl);
+    let fo_path = temp.join("doc.fo");
+    let output = run(&[
+        "xslt",
+        path_str(&xml_path),
+        "--stylesheet",
+        path_str(&xsl_path),
+        "-o",
+        path_str(&fo_path),
+    ]);
+    assert_success(&output);
+    let fo = fs::read_to_string(&fo_path).expect("FO written");
+    assert!(fo.contains("CLI XSLT"), "{fo}");
+
+    let pdf_path = temp.join("doc.pdf");
+    let output = run(&[
+        "xslt",
+        path_str(&xml_path),
+        "--stylesheet",
+        path_str(&xsl_path),
+        "-o",
+        path_str(&fo_path),
+    ]);
+    assert_success(&output);
+    let output = run(&[
+        "fo-pdf",
+        path_str(&fo_path),
+        "-o",
+        path_str(&pdf_path),
+        "--metadata",
+        "title=CLI XSLT",
+    ]);
+    assert_success(&output);
+    assert!(fs::read(&pdf_path)
+        .expect("PDF written")
+        .starts_with(b"%PDF-"));
+
+    let output = run(&[
+        "fo-pdf",
+        path_str(&xml_path),
+        "--stylesheet",
+        path_str(&xsl_path),
+        "-o",
+        path_str(&temp.join("xslt.pdf")),
+    ]);
+    assert_success(&output);
+    assert!(fs::read(temp.join("xslt.pdf"))
+        .expect("XSLT PDF written")
+        .starts_with(b"%PDF-"));
+
+    let output = run(&["xslt", "--help"]);
+    assert_success(&output);
+    assert!(stdout_text(&output).contains("--stylesheet"));
+}

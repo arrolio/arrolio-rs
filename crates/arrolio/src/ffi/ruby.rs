@@ -113,6 +113,45 @@ fn idml_frame_roundtrip(frame_json: String) -> Result<String, Error> {
     ffi::idml_frame_roundtrip(&frame_json).map_err(runtime_error)
 }
 
+fn xslt_transform(
+    xml: String,
+    stylesheet: String,
+    params_json: Option<String>,
+) -> Result<String, Error> {
+    ffi::xslt_transform(&xml, &stylesheet, params_json.as_deref()).map_err(runtime_error)
+}
+
+fn render_xslt_pdf(
+    xml: String,
+    stylesheet: String,
+    params_json: Option<String>,
+    options_json: Option<String>,
+) -> Result<RString, Error> {
+    let bytes = ffi::render_xslt_pdf(
+        &xml,
+        &stylesheet,
+        params_json.as_deref(),
+        options_json.as_deref(),
+    )
+    .map_err(runtime_error)?;
+    Ok(ruby().str_from_slice(&bytes))
+}
+
+fn render_xslt_pdf_report(
+    xml: String,
+    stylesheet: String,
+    params_json: Option<String>,
+    options_json: Option<String>,
+) -> Result<String, Error> {
+    ffi::render_xslt_pdf_report(
+        &xml,
+        &stylesheet,
+        params_json.as_deref(),
+        options_json.as_deref(),
+    )
+    .map_err(runtime_error)
+}
+
 fn render_fo_pdf(fo_xml: String, options_json: Option<String>) -> Result<RString, Error> {
     let bytes = ffi::render_fo_pdf(&fo_xml, options_json.as_deref()).map_err(runtime_error)?;
     Ok(ruby().str_from_slice(&bytes))
@@ -175,6 +214,12 @@ pub fn init(ruby: &Ruby) -> Result<(), Error> {
     native.define_module_function("_idml_frame_export", function!(idml_frame_export, 1))?;
     native.define_module_function("_idml_frame_pdf", function!(idml_frame_pdf, 1))?;
     native.define_module_function("_idml_frame_roundtrip", function!(idml_frame_roundtrip, 1))?;
+    native.define_module_function("_xslt_transform", function!(xslt_transform, 3))?;
+    native.define_module_function("_render_xslt_pdf", function!(render_xslt_pdf, 4))?;
+    native.define_module_function(
+        "_render_xslt_pdf_report",
+        function!(render_xslt_pdf_report, 4),
+    )?;
     native.define_module_function("_render_fo_pdf", function!(render_fo_pdf, 2))?;
     native.define_module_function("_render_fo_pdf_report", function!(render_fo_pdf_report, 2))?;
     native.define_module_function("_layout_stream_events", function!(layout_stream_events, 3))?;

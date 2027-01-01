@@ -713,6 +713,76 @@ pub fn idml_frame_roundtrip(frame_json: &str) -> Result<String> {
     idml_frame_json(&package)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn xslt_params(params_json: Option<&str>) -> Result<std::collections::BTreeMap<String, String>> {
+    let text = match params_json.map(str::trim) {
+        None | Some("") | Some("null") => return Ok(std::collections::BTreeMap::new()),
+        Some(text) => text,
+    };
+    let value: Value = serde_json::from_str(text)?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| option_error("XSLT params must be a JSON object"))?;
+    object
+        .iter()
+        .map(|(name, value)| {
+            value
+                .as_str()
+                .map(|value| (name.clone(), value.to_string()))
+                .ok_or_else(|| option_error("XSLT parameter values must be strings"))
+        })
+        .collect()
+}
+
+/// Transforms XML with an XSLT stylesheet via moxml/leptris (no JVM).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn xslt_transform(xml: &str, stylesheet: &str, params_json: Option<&str>) -> Result<String> {
+    let params = xslt_params(params_json)?;
+    Ok(crate::xslt::transform(xml, stylesheet, &params)?.output)
+}
+
+/// Transforms XML through XSLT -> XSL-FO and renders PDF bytes.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn render_xslt_pdf(
+    xml: &str,
+    stylesheet: &str,
+    params_json: Option<&str>,
+    options_json: Option<&str>,
+) -> Result<Vec<u8>> {
+    let params = xslt_params(params_json)?;
+    let options = parse_fo_pdf_options(options_json)?;
+    let render_options = fo_pdf_options(&options)?;
+    Ok(crate::xslt::render_xslt_pdf_report(xml, stylesheet, &params, &render_options)?.bytes)
+}
+
+/// Transforms XML through XSLT -> FO -> PDF and returns a canonical summary.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn render_xslt_pdf_report(
+    xml: &str,
+    stylesheet: &str,
+    params_json: Option<&str>,
+    options_json: Option<&str>,
+) -> Result<String> {
+    let params = xslt_params(params_json)?;
+    let options = parse_fo_pdf_options(options_json)?;
+    let render_options = fo_pdf_options(&options)?;
+    let report = crate::xslt::render_xslt_pdf_report(xml, stylesheet, &params, &render_options)?;
+    let pdf_digest = crate::provenance::sha256_hex(&report.bytes);
+    let diagnostics: Value = serde_json::from_str(&facade::diagnostics_json(&report.diagnostics)?)?;
+    let summary = serde_json::json!({
+        "pdf_sha256": pdf_digest,
+        "pages": report.psm.pages.len(),
+        "profile": render_options.profile.name(),
+        "diagnostics": diagnostics,
+        "layout_stream": report.layout_stream_jsonl,
+    });
+    let mut text = crate::canonical::canonical_json(&summary)?;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    Ok(text)
+}
+
 /// Runs a streaming layout session from JSON Lines events and returns the
 /// canonical PageEvent JSON Lines (one event per line).
 pub fn layout_stream_events(

@@ -339,6 +339,88 @@ pub unsafe extern "C" fn arrolio_render_fo_pdf_report(
     }
 }
 
+/// Transforms XML with an XSLT stylesheet and writes the FO output.
+///
+/// # Safety
+///
+/// All string arguments must be valid NUL-terminated UTF-8 strings
+/// (`params_json` may be NULL); `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_xslt_transform(
+    xml: *const c_char,
+    stylesheet: *const c_char,
+    params_json: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        let xml = unsafe { c_str(xml, "xml") }?;
+        let stylesheet = unsafe { c_str(stylesheet, "stylesheet") }?;
+        let params_json = unsafe { c_opt_str(params_json, "params_json") }?;
+        let output =
+            ffi::xslt_transform(xml, stylesheet, params_json).map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, output.into_bytes()) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
+/// Transforms XML through XSLT -> XSL-FO -> PDF and writes PDF bytes.
+///
+/// # Safety
+///
+/// All string arguments must be valid NUL-terminated UTF-8 strings
+/// (`params_json`/`options_json` may be NULL); `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_render_xslt_pdf(
+    xml: *const c_char,
+    stylesheet: *const c_char,
+    params_json: *const c_char,
+    options_json: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        let xml = unsafe { c_str(xml, "xml") }?;
+        let stylesheet = unsafe { c_str(stylesheet, "stylesheet") }?;
+        let params_json = unsafe { c_opt_str(params_json, "params_json") }?;
+        let options_json = unsafe { c_opt_str(options_json, "options_json") }?;
+        let bytes = ffi::render_xslt_pdf(xml, stylesheet, params_json, options_json)
+            .map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, bytes) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
+/// Transforms XML through XSLT -> FO -> PDF and writes a canonical JSON summary.
+///
+/// # Safety
+///
+/// All string arguments must be valid NUL-terminated UTF-8 strings
+/// (`params_json`/`options_json` may be NULL); `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_render_xslt_pdf_report(
+    xml: *const c_char,
+    stylesheet: *const c_char,
+    params_json: *const c_char,
+    options_json: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        let xml = unsafe { c_str(xml, "xml") }?;
+        let stylesheet = unsafe { c_str(stylesheet, "stylesheet") }?;
+        let params_json = unsafe { c_opt_str(params_json, "params_json") }?;
+        let options_json = unsafe { c_opt_str(options_json, "options_json") }?;
+        let text = ffi::render_xslt_pdf_report(xml, stylesheet, params_json, options_json)
+            .map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, text.into_bytes()) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
 /// Writes a JSON array of SVG preview documents, one string per page.
 ///
 /// # Safety
@@ -863,6 +945,86 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("stream.end"));
+        assert!(report["pdf_sha256"].as_str().unwrap().len() == 64);
+    }
+
+    #[test]
+    fn xslt_transform_and_pdf() {
+        let xml = r#"<?xml version="1.0"?><doc><title>FFI XSLT</title></doc>"#;
+        let xsl = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+  <xsl:template match="/doc">
+    <fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">
+      <fo:layout-master-set>
+        <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="20mm">
+          <fo:region-body/>
+        </fo:simple-page-master>
+      </fo:layout-master-set>
+      <fo:page-sequence master-reference="A4">
+        <fo:flow flow-name="xsl-region-body">
+          <fo:block font-family="Times-Roman" font-size="11pt"><xsl:value-of select="/doc/title"/></fo:block>
+        </fo:flow>
+      </fo:page-sequence>
+    </fo:root>
+  </xsl:template>
+</xsl:stylesheet>
+"#;
+        let xml_c = CString::new(xml).unwrap();
+        let xsl_c = CString::new(xsl).unwrap();
+        let empty = || ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_xslt_transform(
+                    xml_c.as_ptr(),
+                    xsl_c.as_ptr(),
+                    ptr::null(),
+                    &mut out as *mut _,
+                )
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let fo = String::from_utf8(take(out)).unwrap();
+        assert!(fo.contains("FFI XSLT"), "{fo}");
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_render_xslt_pdf(
+                    xml_c.as_ptr(),
+                    xsl_c.as_ptr(),
+                    ptr::null(),
+                    ptr::null(),
+                    &mut out as *mut _,
+                )
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let pdf = take(out);
+        assert!(pdf.starts_with(b"%PDF-"));
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_render_xslt_pdf_report(
+                    xml_c.as_ptr(),
+                    xsl_c.as_ptr(),
+                    ptr::null(),
+                    ptr::null(),
+                    &mut out as *mut _,
+                )
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let report: serde_json::Value = serde_json::from_slice(&take(out)).unwrap();
+        assert_eq!(report["pages"], 1);
         assert!(report["pdf_sha256"].as_str().unwrap().len() == 64);
     }
 

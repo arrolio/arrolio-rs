@@ -82,6 +82,8 @@ pub mod text_direction;
 pub mod textlayout;
 pub mod toc_builder;
 pub mod webpub;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod xslt;
 pub mod zip;
 
 pub use annotation_lanes::{
