@@ -165,7 +165,12 @@ pub fn extra_key(local: &str) -> String {
 /// tokens.
 pub fn parse_tokens(raw: &str) -> Vec<String> {
     raw.split_whitespace()
-        .map(|token| token.trim_matches('"').trim_matches('\'').to_ascii_lowercase())
+        .map(|token| {
+            token
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_ascii_lowercase()
+        })
         .filter(|token| !token.is_empty())
         .collect()
 }
