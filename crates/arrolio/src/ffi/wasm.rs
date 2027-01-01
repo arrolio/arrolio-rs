@@ -160,3 +160,65 @@ pub fn detect_dialect(input: &str) -> Result<String, JsValue> {
 pub fn format_model_language(input: &str) -> Result<String, JsValue> {
     ffi::format_model_language(input).map_err(js_error)
 }
+
+/// Runs a streaming layout session from JSON Lines events and returns the
+/// canonical PageEvent JSON Lines.
+#[wasm_bindgen]
+pub fn layout_stream_events(
+    events_jsonl: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    ffi::layout_stream_events(events_jsonl, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Runs a streaming layout session from JSON Lines events and returns the
+/// finalized PDF bytes.
+#[wasm_bindgen]
+pub fn layout_stream_pdf(
+    events_jsonl: &str,
+    flavor_dir: &str,
+    options_json: Option<String>,
+) -> Result<Vec<u8>, JsValue> {
+    ffi::layout_stream_pdf(events_jsonl, flavor_dir, options_json.as_deref()).map_err(js_error)
+}
+
+/// Incremental streaming layout session (`arrolio.layout_stream` v1).
+#[wasm_bindgen]
+pub struct LayoutStreamSession {
+    inner: ffi::LayoutStreamSession,
+}
+
+#[wasm_bindgen]
+impl LayoutStreamSession {
+    /// Opens a session for a flavor directory and optional call options.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        flavor_dir: &str,
+        options_json: Option<String>,
+    ) -> Result<LayoutStreamSession, JsValue> {
+        ffi::LayoutStreamSession::new(flavor_dir, options_json.as_deref())
+            .map(|inner| LayoutStreamSession { inner })
+            .map_err(js_error)
+    }
+
+    /// Feeds a chunk of JSON Lines events; returns newly emitted PageEvent lines.
+    pub fn feed(&mut self, chunk: &str) -> Result<String, JsValue> {
+        self.inner.feed(chunk).map_err(js_error)
+    }
+
+    /// Flushes trailing input and returns remaining PageEvent lines.
+    pub fn finish(&mut self) -> Result<String, JsValue> {
+        self.inner.finish().map_err(js_error)
+    }
+
+    /// Returns the finalized PDF bytes after `finish`.
+    pub fn pdf(&self) -> Result<Vec<u8>, JsValue> {
+        self.inner.pdf().map_err(js_error)
+    }
+
+    /// Whether `finish` completed.
+    pub fn is_finished(&self) -> bool {
+        self.inner.is_finished()
+    }
+}

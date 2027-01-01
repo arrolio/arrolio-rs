@@ -95,6 +95,28 @@ int arrolio_render_epub_reflowable(const char *xml, const char *flavor_dir,
 int arrolio_render_webpub(const char *xml, const char *flavor_dir,
                           const char *options_json, ArrolioBuffer *out);
 
+/* Streaming layout session (`arrolio.layout_stream` v1): JSON Lines events
+ * in -> canonical PageEvent JSON Lines out / PDF bytes. */
+int arrolio_layout_stream_events(const char *events_jsonl,
+                                 const char *flavor_dir,
+                                 const char *options_json,
+                                 ArrolioBuffer *out);
+int arrolio_layout_stream_pdf(const char *events_jsonl,
+                              const char *flavor_dir,
+                              const char *options_json,
+                              ArrolioBuffer *out);
+
+/* Opaque incremental streaming session handle. */
+typedef struct ArrolioStream ArrolioStream;
+
+ArrolioStream *arrolio_stream_new(const char *flavor_dir,
+                                  const char *options_json);
+void arrolio_stream_free(ArrolioStream *stream);
+int arrolio_stream_feed(ArrolioStream *stream, const char *chunk,
+                        ArrolioBuffer *out);
+int arrolio_stream_finish(ArrolioStream *stream, ArrolioBuffer *out);
+int arrolio_stream_pdf(const ArrolioStream *stream, ArrolioBuffer *out);
+
 /* Compiles CSS Paged Media; writes {"layout_spec", "diagnostics"}. */
 int arrolio_compile_css(const char *css, ArrolioBuffer *out);
 

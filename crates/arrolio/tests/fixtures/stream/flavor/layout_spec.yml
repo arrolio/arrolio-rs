@@ -1,0 +1,9 @@
+default_page_template: body
+page_templates:
+  body:
+    page_size: A4
+    margins: { top: 50, bottom: 70, left: 50, right: 50 }
+styles:
+  body: { font_name: Times-Roman, font_size: 11, line_spacing: 1.2 }
+  heading_1: { parent: body, font_name: Times-Bold, font_size: 16 }
+  strong: { parent: body, font_name: Times-Bold }

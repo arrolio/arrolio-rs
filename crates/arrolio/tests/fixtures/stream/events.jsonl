@@ -1,0 +1,17 @@
+{"kind":"flow.document_start","payload":{"metadata":{"author":"Arrolio","lang":"en","title":"Stream golden"}},"protocol":1,"seq":0}
+{"kind":"flow.style_def","payload":{"attrs":{"font_name":"Times-Bold","parent":"body"},"name":"strong"},"protocol":1,"seq":1}
+{"kind":"flow.heading","payload":{"id":"sec-intro","level":1,"number":"1","style":"heading_1","title":"Introduction"},"protocol":1,"seq":2}
+{"kind":"flow.paragraph_start","payload":{"anchor_id":"start","style":"body"},"protocol":1,"seq":3}
+{"kind":"flow.text_run","payload":{"text":"Hello "},"protocol":1,"seq":4}
+{"kind":"flow.text_run","payload":{"style":"strong","text":"stream"},"protocol":1,"seq":5}
+{"kind":"flow.inline_break","payload":{"kind":"line"},"protocol":1,"seq":6}
+{"kind":"flow.text_run","payload":{"text":"café 日本語"},"protocol":1,"seq":7}
+{"kind":"flow.paragraph_end","payload":{},"protocol":1,"seq":8}
+{"kind":"flow.note_ref","payload":{"body":"Footnote body.","id":"fn1","marker":"1"},"protocol":1,"seq":9}
+{"kind":"flow.link","payload":{"id":"lnk-1","source":"start","target":"target"},"protocol":1,"seq":10}
+{"kind":"flow.page_break","payload":{},"protocol":1,"seq":11}
+{"kind":"flow.anchor","payload":{"id":"target"},"protocol":1,"seq":12}
+{"kind":"flow.paragraph_start","payload":{"style":"body"},"protocol":1,"seq":13}
+{"kind":"flow.text_run","payload":{"text":"Second page text."},"protocol":1,"seq":14}
+{"kind":"flow.paragraph_end","payload":{},"protocol":1,"seq":15}
+{"kind":"flow.document_end","payload":{},"protocol":1,"seq":16}
