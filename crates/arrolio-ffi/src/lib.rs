@@ -345,6 +345,7 @@ pub unsafe extern "C" fn arrolio_render_fo_pdf_report(
 ///
 /// All string arguments must be valid NUL-terminated UTF-8 strings
 /// (`params_json` may be NULL); `out` must be writable.
+#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn arrolio_xslt_transform(
     xml: *const c_char,
@@ -371,6 +372,7 @@ pub unsafe extern "C" fn arrolio_xslt_transform(
 ///
 /// All string arguments must be valid NUL-terminated UTF-8 strings
 /// (`params_json`/`options_json` may be NULL); `out` must be writable.
+#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn arrolio_render_xslt_pdf(
     xml: *const c_char,
@@ -399,6 +401,7 @@ pub unsafe extern "C" fn arrolio_render_xslt_pdf(
 ///
 /// All string arguments must be valid NUL-terminated UTF-8 strings
 /// (`params_json`/`options_json` may be NULL); `out` must be writable.
+#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn arrolio_render_xslt_pdf_report(
     xml: *const c_char,
@@ -948,6 +951,7 @@ mod tests {
         assert!(report["pdf_sha256"].as_str().unwrap().len() == 64);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn xslt_transform_and_pdf() {
         let xml = r#"<?xml version="1.0"?><doc><title>FFI XSLT</title></doc>"#;
