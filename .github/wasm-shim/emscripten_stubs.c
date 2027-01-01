@@ -24,6 +24,13 @@ int __syscall_ioctl(int fd, int op, ...) {
   return -38; /* -ENOSYS */
 }
 
+int __syscall_mkdirat(int dirfd, const char *path, int mode) {
+  (void)dirfd;
+  (void)path;
+  (void)mode;
+  return -38; /* -ENOSYS */
+}
+
 int __syscall_fcntl64(int fd, int cmd, ...) {
   (void)fd;
   (void)cmd;

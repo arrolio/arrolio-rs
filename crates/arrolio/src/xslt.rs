@@ -74,8 +74,12 @@ pub fn transform(
         .iter()
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
+    let functions = crate::xslt_shim::extension_functions();
+    let options = moxml::xslt::TransformOptions::new()
+        .with_params(&parameter_map)
+        .with_functions(&functions);
     let output = sheet
-        .apply_to_string_with_params(&document, &parameter_map)
+        .apply_to_string_with_options(&document, &options)
         .map_err(|error| ModelError::Validation(format!("XSLT transform failed: {error}")))?;
     Ok(XsltTransform {
         output,

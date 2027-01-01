@@ -20,7 +20,8 @@ thiserror = "2.0"
 jsonschema = "0.67"
 eikogram-pdf = "0.1.4"
 leptris = "1.10.10"
-moxml = { version = "0.1.28", default-features = false }
+moxml = { version = "0.1.29", default-features = false }
+regex = "1"
 parsanol = "1.8.20"
 ttf-parser = "0.25"
 png = "0.18"
