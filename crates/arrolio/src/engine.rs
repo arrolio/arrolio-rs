@@ -328,7 +328,11 @@ pub fn layout_flowables_with_context_and_options(
         None => flowables,
     };
     let geometries = PageGeometries::new(master, page_master_name, layout_spec);
-    let inferred_writing_mode = infer_writing_mode(flowables);
+    let page_sequence_writing_mode = flowables.iter().find_map(|flowable| match flowable {
+        Flowable::PageSequence(sequence) => sequence.writing_mode,
+        _ => None,
+    });
+    let inferred_writing_mode = infer_writing_mode(flowables).or(page_sequence_writing_mode);
     // Multi-column body division applies to horizontal text flow. Vertical
     // writing (`tb_rl` / `tb_lr`) already progresses through columns along
     // its block axis, and a vertical page master's `columns` may be
@@ -3524,6 +3528,7 @@ fn build_document(
                     page_furniture.header_align,
                     &region_pdf,
                     false,
+                    inferred_writing_mode.unwrap_or(WritingMode::LrTb),
                     PsmEmitContext {
                         box_id: &box_id,
                         page_number: number,
@@ -3557,6 +3562,7 @@ fn build_document(
                     page_furniture.footer_align,
                     &region_pdf,
                     true,
+                    inferred_writing_mode.unwrap_or(WritingMode::LrTb),
                     PsmEmitContext {
                         box_id: &box_id,
                         page_number: number,
@@ -4043,9 +4049,75 @@ fn furniture_text_block(
     align: Alignment,
     region: &Rect,
     bottom_align: bool,
+    writing_mode: WritingMode,
     context: PsmEmitContext<'_>,
 ) -> Option<TextBlock> {
-    let style = furniture_text_style(align);
+    let mut style = furniture_text_style(align);
+    style.writing_mode = writing_mode;
+    if writing_mode.vertical() {
+        let size = style.font_size;
+        let char_count = text.chars().count().max(1) as f64;
+        let orientation = if text.chars().any(|character| character.is_ascii()) {
+            Orientation::Rotated
+        } else {
+            Orientation::Upright
+        };
+        let top_pdf = region.y + region.height;
+        let top = context.page_height - top_pdf;
+        let rect = Rect {
+            x: region.x,
+            y: top,
+            width: size,
+            height: char_count * size,
+        };
+        let line = Line {
+            kind: LineKind::Line,
+            id: format!("{}-l0", context.box_id),
+            baseline: Point {
+                x: region.x + size / 2.0,
+                y: top,
+            },
+            size: Size {
+                width: size,
+                height: char_count * size,
+            },
+            items: vec![Run::TextRun(TextRun {
+                id: format!("{}-l0-r0", context.box_id),
+                font: style.font_name.clone(),
+                size,
+                text: Some(text.to_string()),
+                glyphs: None,
+                advances: None,
+                offsets: None,
+                direction: TextDirection::Ttb,
+                orientation,
+                style: Some(Style {
+                    font: Some(style.font_name.clone()),
+                    size: Some(Length::Float(size)),
+                    writing_mode: Some(writing_mode),
+                    align: Some(align),
+                    ..Style::default()
+                }),
+                decorations: None,
+            })],
+            align: Some(align),
+        };
+        return Some(TextBlock {
+            id: context.box_id.to_string(),
+            role: None,
+            rect,
+            lines: vec![line],
+            style: Some(Style {
+                font: Some(style.font_name.clone()),
+                size: Some(Length::Float(size)),
+                writing_mode: Some(writing_mode),
+                align: Some(align),
+                ..Style::default()
+            }),
+            character_grid: context.character_grid,
+            layer: None,
+        });
+    }
     let run = style.run(text.to_string());
     let flowable = TextFlowable::new(vec![run], style.clone());
     let y = if bottom_align {

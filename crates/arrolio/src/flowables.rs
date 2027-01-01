@@ -693,6 +693,9 @@ pub struct PageSequenceStart {
     /// XSL-FO page-number `format` token (for example `一` for Japanese
     /// numerals); absent means decimal digits.
     pub page_number_format: Option<String>,
+    /// Writing mode active for the sequence (page-master `writing-mode`);
+    /// absent means horizontal.
+    pub writing_mode: Option<WritingMode>,
 }
 
 impl PageSequenceStart {
@@ -707,6 +710,7 @@ impl PageSequenceStart {
             title_template: None,
             force_page_count: None,
             page_number_format: None,
+            writing_mode: None,
         }
     }
 
@@ -747,6 +751,11 @@ impl PageSequenceStart {
 
     pub fn with_page_number_format(mut self, format: impl Into<String>) -> Self {
         self.page_number_format = Some(format.into());
+        self
+    }
+
+    pub fn with_writing_mode(mut self, writing_mode: WritingMode) -> Self {
+        self.writing_mode = Some(writing_mode);
         self
     }
 
