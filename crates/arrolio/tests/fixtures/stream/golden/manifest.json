@@ -1,0 +1,14 @@
+{
+  "schema": "arrolio.layout_stream.goldens",
+  "version": 1,
+  "protocol": 1,
+  "input_sha256": "b8a636897fc35a43eb819eb692c57812b0b953016a8d14fa819cfb53d491714c",
+  "page_events_sha256": "d1ac6056c95969fe439641e884071cfb27a6d0dcd70aaafdd05927e94ed29101",
+  "pdf_sha256": "75778e5714ba39f18cd42a420512bcba47b0f08ea619dfb9d2719f40808666f0",
+  "pages": 2,
+  "artifacts": [
+    "82e39a59ff2beea37439659bcc776f5c860a905f0bdc0ef54fffbd2eaa96d542",
+    "d502ff976bf32f6a542d494fb0d1473e74dee69ed422386641c155fece04e1e5"
+  ],
+  "deferred_items": 8
+}

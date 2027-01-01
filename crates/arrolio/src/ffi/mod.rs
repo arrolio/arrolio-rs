@@ -24,6 +24,8 @@
 //! Unknown option keys are rejected so a misspelled option never silently
 //! falls back to a default.
 
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use crate::config_driven_pipeline::ConfigDrivenPipeline;
@@ -31,6 +33,7 @@ use crate::content_model::Metadata;
 use crate::error::{ModelError, Result};
 use crate::facade;
 use crate::render_pdf::PdfConformance;
+use crate::stream::{LayoutRules, StreamLayout};
 
 #[cfg(feature = "ruby")]
 pub mod ruby;
@@ -439,6 +442,116 @@ pub fn render_epub_reflowable(
 /// Renders the Web Publication manifest JSON for the flavor pipeline.
 pub fn render_webpub(xml: &str, flavor_dir: &str, options_json: Option<&str>) -> Result<String> {
     Session::new(flavor_dir, options_json)?.render_webpub(xml)
+}
+
+/// Streaming layout session over the JSON-level interface.
+///
+/// Input is canonical JSON Lines `FlowEvent` records (`arrolio.layout_stream`
+/// v1); `feed` returns canonical JSON Lines `PageEvent` records emitted as a
+/// result, `finish` flushes trailing input and returns remaining events, and
+/// `pdf` returns the finalized PDF bytes.
+pub struct LayoutStreamSession {
+    layout: StreamLayout,
+    emitted: usize,
+    finished: bool,
+    pdf: Option<Vec<u8>>,
+}
+
+impl LayoutStreamSession {
+    /// Opens a stream session for a flavor and call options.
+    pub fn new(flavor_dir: &str, options_json: Option<&str>) -> Result<Self> {
+        let options = parse_options(options_json)?;
+        let pipeline = options.pipeline(flavor_dir)?;
+        let rules = LayoutRules::new(pipeline)
+            .with_metadata(options.metadata.clone())
+            .with_conformance(options.conformance);
+        Ok(Self {
+            layout: StreamLayout::new(Arc::new(rules)),
+            emitted: 0,
+            finished: false,
+            pdf: None,
+        })
+    }
+
+    /// Feeds a chunk of JSON Lines input (arbitrary byte/UTF-8 boundaries
+    /// are accepted) and returns the canonical PageEvent lines emitted.
+    pub fn feed(&mut self, chunk: &str) -> Result<String> {
+        if self.finished {
+            return Err(ModelError::Stream(
+                "stream session is already finished".to_string(),
+            ));
+        }
+        self.layout.push_bytes(chunk.as_bytes())?;
+        self.drain_new_events()
+    }
+
+    /// Flushes trailing input, finalizes the PDF and returns the remaining
+    /// canonical PageEvent lines (ending with `stream.end`).
+    pub fn finish(&mut self) -> Result<String> {
+        if self.finished {
+            return Ok(String::new());
+        }
+        let before = self.emitted;
+        let output = self.layout.finish()?;
+        let lines = self.event_lines(before)?;
+        self.emitted = self.layout.events().len();
+        self.pdf = Some(output.pdf);
+        self.finished = true;
+        Ok(lines)
+    }
+
+    /// Finalized PDF bytes; fails until [`Self::finish`] succeeded.
+    pub fn pdf(&self) -> Result<Vec<u8>> {
+        self.pdf
+            .clone()
+            .ok_or_else(|| ModelError::Stream("stream session is not finished".to_string()))
+    }
+
+    /// Whether [`Self::finish`] completed.
+    pub fn is_finished(&self) -> bool {
+        self.finished
+    }
+
+    fn drain_new_events(&mut self) -> Result<String> {
+        let before = self.emitted;
+        let lines = self.event_lines(before)?;
+        self.emitted = self.layout.events().len();
+        Ok(lines)
+    }
+
+    fn event_lines(&self, from: usize) -> Result<String> {
+        let mut lines = String::new();
+        for event in self.layout.events().iter().skip(from) {
+            lines.push_str(&event.to_canonical_line()?);
+        }
+        Ok(lines)
+    }
+}
+
+/// Runs a streaming layout session from JSON Lines events and returns the
+/// canonical PageEvent JSON Lines (one event per line).
+pub fn layout_stream_events(
+    events_jsonl: &str,
+    flavor_dir: &str,
+    options_json: Option<&str>,
+) -> Result<String> {
+    let mut session = LayoutStreamSession::new(flavor_dir, options_json)?;
+    let mut output = session.feed(events_jsonl)?;
+    output.push_str(&session.finish()?);
+    Ok(output)
+}
+
+/// Runs a streaming layout session from JSON Lines events and returns the
+/// finalized PDF bytes.
+pub fn layout_stream_pdf(
+    events_jsonl: &str,
+    flavor_dir: &str,
+    options_json: Option<&str>,
+) -> Result<Vec<u8>> {
+    let mut session = LayoutStreamSession::new(flavor_dir, options_json)?;
+    session.feed(events_jsonl)?;
+    session.finish()?;
+    session.pdf()
 }
 
 /// Compiles a CSS Paged Media stylesheet and returns a deterministic JSON

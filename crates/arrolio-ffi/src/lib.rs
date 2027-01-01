@@ -176,6 +176,16 @@ one_shot_json!(
     render_pdf
 );
 one_shot_json!(
+    /// Runs a streaming layout session from JSON Lines events; writes PageEvent JSON Lines.
+    arrolio_layout_stream_events,
+    layout_stream_events
+);
+one_shot_json!(
+    /// Runs a streaming layout session from JSON Lines events; writes PDF bytes.
+    arrolio_layout_stream_pdf,
+    layout_stream_pdf
+);
+one_shot_json!(
     /// Writes a fixed-layout HTML5 document.
     arrolio_render_html,
     render_html
@@ -427,6 +437,122 @@ pub unsafe extern "C" fn arrolio_pipeline_render_svg_pages(
     }
 }
 
+/// Opaque streaming layout session (`arrolio.layout_stream` v1).
+pub struct ArrolioStream {
+    session: ffi::LayoutStreamSession,
+}
+
+/// Opens a streaming layout session for a flavor directory; returns NULL on
+/// error (see [`arrolio_last_error`]).
+///
+/// # Safety
+///
+/// `flavor_dir` must be a valid NUL-terminated UTF-8 string; `options_json`
+/// may be NULL or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_stream_new(
+    flavor_dir: *const c_char,
+    options_json: *const c_char,
+) -> *mut ArrolioStream {
+    match call(|| {
+        let flavor_dir = unsafe { c_str(flavor_dir, "flavor_dir") }?;
+        let options_json = unsafe { c_opt_str(options_json, "options_json") }?;
+        let session = ffi::LayoutStreamSession::new(flavor_dir, options_json)
+            .map_err(|error| error.to_string())?;
+        Ok(Box::into_raw(Box::new(ArrolioStream { session })))
+    }) {
+        Ok(pointer) => pointer,
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// Releases a streaming session. Passing NULL is a no-op.
+///
+/// # Safety
+///
+/// `stream` must be a pointer returned by [`arrolio_stream_new`] and not yet
+/// freed.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_stream_free(stream: *mut ArrolioStream) {
+    if !stream.is_null() {
+        unsafe { drop(Box::from_raw(stream)) };
+    }
+}
+
+/// Feeds JSON Lines input chunks into a streaming session; writes newly
+/// emitted PageEvent JSON Lines to `out`.
+///
+/// # Safety
+///
+/// `stream` must be a live session pointer; `chunk` must be a valid
+/// NUL-terminated UTF-8 string; `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_stream_feed(
+    stream: *mut ArrolioStream,
+    chunk: *const c_char,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        if stream.is_null() {
+            return Err("argument `stream` is null".to_string());
+        }
+        let chunk = unsafe { c_str(chunk, "chunk") }?;
+        let session = unsafe { &mut (*stream).session };
+        let lines = session.feed(chunk).map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, lines.into_bytes()) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
+/// Finishes a streaming session; writes the remaining PageEvent JSON Lines to
+/// `out`.
+///
+/// # Safety
+///
+/// `stream` must be a live session pointer; `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_stream_finish(
+    stream: *mut ArrolioStream,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        if stream.is_null() {
+            return Err("argument `stream` is null".to_string());
+        }
+        let session = unsafe { &mut (*stream).session };
+        let lines = session.finish().map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, lines.into_bytes()) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
+/// Returns the finalized PDF bytes of a finished streaming session.
+///
+/// # Safety
+///
+/// `stream` must be a live session pointer; `out` must be writable.
+#[no_mangle]
+pub unsafe extern "C" fn arrolio_stream_pdf(
+    stream: *mut ArrolioStream,
+    out: *mut ArrolioBuffer,
+) -> c_int {
+    match call(|| {
+        if stream.is_null() {
+            return Err("argument `stream` is null".to_string());
+        }
+        let session = unsafe { &(*stream).session };
+        let pdf = session.pdf().map_err(|error| error.to_string())?;
+        unsafe { write_buffer(out, pdf) }
+    }) {
+        Ok(()) => ARROLIO_OK,
+        Err(code) => code,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,6 +630,87 @@ mod tests {
         assert!(handle.is_null());
         assert!(last_error().contains("flavor_dir"));
         assert_eq!(last_error(), last_error());
+    }
+
+    #[test]
+    fn layout_stream_events_pdf_and_session() {
+        let flavor = CString::new(flavor_dir().to_str().unwrap()).unwrap();
+        let events = "{\"protocol\":1,\"seq\":0,\"kind\":\"flow.document_start\",\"payload\":{\"metadata\":{\"title\":\"Stream\"}}}\n{\"protocol\":1,\"seq\":1,\"kind\":\"flow.paragraph_start\",\"payload\":{\"style\":\"body\"}}\n{\"protocol\":1,\"seq\":2,\"kind\":\"flow.text_run\",\"payload\":{\"text\":\"Hello stream\"}}\n{\"protocol\":1,\"seq\":3,\"kind\":\"flow.paragraph_end\",\"payload\":{}}\n{\"protocol\":1,\"seq\":4,\"kind\":\"flow.document_end\",\"payload\":{}}\n";
+        let events_c = CString::new(events).unwrap();
+        let empty = || ArrolioBuffer {
+            data: ptr::null_mut(),
+            len: 0,
+        };
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_layout_stream_events(
+                    events_c.as_ptr(),
+                    flavor.as_ptr(),
+                    ptr::null(),
+                    &mut out as *mut _,
+                )
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let event_lines = String::from_utf8(take(out)).unwrap();
+        assert!(
+            event_lines.contains("\"kind\":\"page.start\""),
+            "{event_lines}"
+        );
+        assert!(
+            event_lines.contains("\"kind\":\"stream.end\""),
+            "{event_lines}"
+        );
+
+        let mut out = empty();
+        assert_eq!(
+            unsafe {
+                arrolio_layout_stream_pdf(
+                    events_c.as_ptr(),
+                    flavor.as_ptr(),
+                    ptr::null(),
+                    &mut out as *mut _,
+                )
+            },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let pdf = take(out);
+        assert!(pdf.starts_with(b"%PDF-"));
+
+        let stream = unsafe { arrolio_stream_new(flavor.as_ptr(), ptr::null()) };
+        assert!(!stream.is_null(), "error: {}", last_error());
+        let mut out = empty();
+        assert_eq!(
+            unsafe { arrolio_stream_feed(stream, events_c.as_ptr(), &mut out as *mut _) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        let mut collected = String::from_utf8(take(out)).unwrap();
+        let mut out = empty();
+        assert_eq!(
+            unsafe { arrolio_stream_finish(stream, &mut out as *mut _) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        collected.push_str(&String::from_utf8(take(out)).unwrap());
+        assert_eq!(collected, event_lines);
+        let mut out = empty();
+        assert_eq!(
+            unsafe { arrolio_stream_pdf(stream, &mut out as *mut _) },
+            ARROLIO_OK,
+            "error: {}",
+            last_error()
+        );
+        assert_eq!(take(out), pdf);
+        unsafe { arrolio_stream_free(stream) };
+        unsafe { arrolio_stream_free(ptr::null_mut()) };
     }
 
     #[test]

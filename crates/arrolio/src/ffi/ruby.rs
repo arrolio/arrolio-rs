@@ -95,6 +95,25 @@ fn render_epub(
     Ok(ruby().str_from_slice(&bytes))
 }
 
+fn layout_stream_events(
+    events_jsonl: String,
+    flavor_dir: String,
+    options_json: Option<String>,
+) -> Result<String, Error> {
+    ffi::layout_stream_events(&events_jsonl, &flavor_dir, options_json.as_deref())
+        .map_err(runtime_error)
+}
+
+fn layout_stream_pdf(
+    events_jsonl: String,
+    flavor_dir: String,
+    options_json: Option<String>,
+) -> Result<RString, Error> {
+    let bytes = ffi::layout_stream_pdf(&events_jsonl, &flavor_dir, options_json.as_deref())
+        .map_err(runtime_error)?;
+    Ok(ruby().str_from_slice(&bytes))
+}
+
 fn validate_json(text: String) -> Result<String, Error> {
     ffi::validate_json(&text).map_err(runtime_error)
 }
@@ -125,6 +144,8 @@ pub fn init(ruby: &Ruby) -> Result<(), Error> {
     native.define_module_function("_render_svg_pages", function!(render_svg_pages, 3))?;
     native.define_module_function("_render_html", function!(render_html, 3))?;
     native.define_module_function("_render_epub", function!(render_epub, 3))?;
+    native.define_module_function("_layout_stream_events", function!(layout_stream_events, 3))?;
+    native.define_module_function("_layout_stream_pdf", function!(layout_stream_pdf, 3))?;
     native.define_module_function("_validate_json", function!(validate_json, 1))?;
     native.define_module_function("_detect_dialect", function!(detect_dialect, 1))?;
     native.define_module_function(
