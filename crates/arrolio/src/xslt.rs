@@ -186,6 +186,72 @@ fn normalize_static_evaluate(stylesheet: &str) -> String {
     out
 }
 
+/// Rewrites `xalan:evaluate($path_select)` where `$path_select` is a
+/// conditional result-tree-fragment variable choosing between static
+/// absolute paths (the EVS metadata context node pattern). The variable is
+/// converted to copy the selected nodes, and the evaluate call becomes an
+/// `exsl:node-set(...)` reference over that variable.
+fn normalize_dynamic_evaluate(stylesheet: &str) -> String {
+    if !stylesheet.contains("xalan:evaluate($") {
+        return stylesheet.to_string();
+    }
+    let static_paths: HashMap<String, String> =
+        static_path_variables(stylesheet).into_iter().collect();
+    let mut out = stylesheet.to_string();
+    let mut dynamic_vars: Vec<String> = Vec::new();
+    let mut cursor = 0;
+    while let Some(rel) = out[cursor..].find("xalan:evaluate($") {
+        let start = cursor + rel + "xalan:evaluate($".len();
+        let name: String = out[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            .collect();
+        if !name.is_empty() && !static_paths.contains_key(&name) && !dynamic_vars.contains(&name) {
+            dynamic_vars.push(name.clone());
+        }
+        cursor = start + name.len().max(1);
+    }
+    for var in dynamic_vars {
+        let open = format!("<xsl:variable name=\"{var}\"");
+        let Some(start) = out.find(&open) else {
+            continue;
+        };
+        let after = start + open.len();
+        let Some(tag_rel) = out[after..].find('>') else {
+            continue;
+        };
+        let tag_end = after + tag_rel;
+        let close = "</xsl:variable>";
+        let Some(close_rel) = out[tag_end + 1..].find(close) else {
+            continue;
+        };
+        let body_start = tag_end + 1;
+        let body_end = body_start + close_rel;
+        let body = &out[body_start..body_end];
+        let mut new_body = body.to_string();
+        for (name, path) in &static_paths {
+            let value_of = format!("<xsl:value-of select=\"${name}\"/>");
+            if new_body.contains(&value_of) {
+                new_body =
+                    new_body.replace(&value_of, &format!("<xsl:copy-of select=\"({path})\"/>"));
+            }
+        }
+        if new_body == body {
+            continue;
+        }
+        let mut rebuilt = String::with_capacity(out.len());
+        rebuilt.push_str(&out[..body_start]);
+        rebuilt.push_str(&new_body);
+        rebuilt.push_str(&out[body_end..]);
+        out = rebuilt;
+        out = out.replace(
+            &format!("xalan:evaluate(${var})"),
+            &format!("exsl:node-set(${var})"),
+        );
+    }
+    out
+}
+
 /// Rewrites `<xsl:variable name="x"><xsl:number .../></xsl:variable>`
 /// into an equivalent `select` count expression.
 ///
@@ -234,14 +300,14 @@ fn normalize_number_variables(stylesheet: &str) -> String {
             .strip_prefix("<xsl:number")
             .and_then(|rest| rest.strip_suffix("/>"))
             .filter(|attrs| {
-                !attrs.contains("from=")
-                    && !attrs.contains("value=")
-                    && !attrs.contains('&')
-                    && !attrs.contains('"')
+                !attrs.contains("from=") && !attrs.contains("value=") && !attrs.contains('&')
             })
             .filter(|_| attr_text.contains("name="));
         let expression = number_attrs.and_then(|attrs| {
             let count = attribute_value(attrs, "count")?;
+            if count.contains('"') {
+                return None;
+            }
             let level = attribute_value(attrs, "level").unwrap_or_else(|| "single".to_string());
             match level.as_str() {
                 "any" => Some(format!(
@@ -342,34 +408,7 @@ struct GlobalVariable {
 }
 
 fn global_body_is_simple(body: &str, has_select: bool) -> bool {
-    if has_select {
-        return true;
-    }
-    if !body.contains('<') {
-        return true;
-    }
-    let mut pos = 0;
-    while let Some(rel) = body[pos..].find('<') {
-        let lt = pos + rel;
-        if let Some(after) = skip_markup_like(body, lt) {
-            pos = after;
-            continue;
-        }
-        let Some(gt) = find_tag_end_from(body, lt) else {
-            return false;
-        };
-        let inner = body[lt + 1..gt].trim();
-        let local = inner.strip_prefix('/').unwrap_or(inner).trim_start();
-        let tag = local
-            .split(|c: char| c.is_whitespace() || c == '/')
-            .next()
-            .unwrap_or("");
-        if !matches!(tag, "xsl:value-of" | "xsl:text") {
-            return false;
-        }
-        pos = gt + 1;
-    }
-    true
+    has_select || !(body.contains("<xsl:call-template") || body.contains("<xsl:apply-templates"))
 }
 
 fn variable_references(text: &str) -> Vec<String> {
@@ -463,17 +502,16 @@ fn normalize_global_order(stylesheet: &str) -> String {
         if is_global {
             let name = attribute_value(attributes, "name").unwrap_or_default();
             let has_select = attributes.contains("select=");
-            let body = if gt + 1 <= end {
-                let close_marker = format!("</{tag}>");
-                let content_end = stylesheet[end.saturating_sub(close_marker.len())..end]
-                    .starts_with(&close_marker)
-                    .then_some(end - close_marker.len())
-                    .unwrap_or(end);
-                if gt + 1 <= content_end {
-                    &stylesheet[gt + 1..content_end]
-                } else {
-                    ""
-                }
+            let close_marker = format!("</{tag}>");
+            let content_end = if end >= close_marker.len()
+                && stylesheet[end - close_marker.len()..end].starts_with(&close_marker)
+            {
+                end - close_marker.len()
+            } else {
+                end
+            };
+            let body = if gt < content_end {
+                &stylesheet[gt + 1..content_end]
             } else {
                 ""
             };
@@ -638,6 +676,7 @@ pub fn normalize_stylesheet(stylesheet: &str) -> String {
     let mut out = normalize_content_params(stylesheet);
     out = normalize_number_variables(&out);
     out = normalize_static_evaluate(&out);
+    out = normalize_dynamic_evaluate(&out);
     out = normalize_redirect_documents(&out);
     out = normalize_global_order(&out);
     if out.contains("xalan:") {
