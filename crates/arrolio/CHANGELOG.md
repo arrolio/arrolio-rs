@@ -2,6 +2,12 @@
 
 ### Other
 
+- Release v0.1.30 by @[object]
+- Remove SOTA wording and rename the 2027 gates test by @[object]
+
+
+### Other
+
 - Remove SOTA wording and rename the 2027 gates test by @[object]
 
 
