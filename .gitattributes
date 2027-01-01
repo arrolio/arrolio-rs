@@ -18,3 +18,6 @@ crates/arrolio/data/*.icc -text
 
 # Stream protocol fixtures and goldens are compared byte-exactly (LF JSONL).
 crates/arrolio/tests/fixtures/stream/** text eol=lf
+
+# FOP vertical/CJK fixtures are hash-pinned byte-exactly (LF line endings).
+crates/arrolio/tests/fixtures/fop/** text eol=lf
