@@ -51,6 +51,63 @@
 
 ### Other
 
+- Release v0.1.31 by @[object]
+- Update initial page number expectation by @[object]
+- Format AXF integration for stable rustfmt by @[object]
+- Avoid private intra-doc links in zip reader by @[object]
+
+
+### Added
+
+- Complete Java-free XSLT->FO->PDF flavor parity ([#193](https://github.com/arrolio/arrolio-rs/pull/193)) by @[object]
+- Enable Java-free XSLT pipeline in WebAssembly via libleptris by @[object]
+- Add flavor XSLT parity harness and complete Xalan compatibility normalization by @[object]
+- Expand the XSLT Java helper shim and normalize legacy Xalan patterns by @[object]
+- Register Metanorma extension helpers in the XSLT pipeline on moxml 0.1.29 by @[object]
+- Add Java-free XSLT to XSL-FO to PDF pipeline via moxml/leptris by @[object]
+- Emit normalized FO-PDF golden manifests with PDF introspection by @[object]
+- Add pure-Rust FO-XML to PDF API, CLI, FFI and prepress profiles by @[object]
+- Expose IDML frame import, export and PDF render through FFI and bindings by @[object]
+- Add IDML frame document mapping, deterministic export and frame-layout PDF render by @[object]
+- Add consolidated wave-2 parity gate, script and policy by @[object]
+- Add frame/story composition core (chains, wrap, notes, tables, justification) by @[object]
+- Vertical page furniture, PDFVert layout golden and rotated Japanese page numbers by @[object]
+- Add CJK and vertical composition core (ruby, kenten, warichu, mojikumi, shatai, grid) by @[object]
+- Add headless frame/story document model by @[object]
+- Add line-level composition core (elastic justify, balanced ragged, tabs, rules, optical hang) by @[object]
+- Expose layout_stream v1 sessions via FFI, C ABI and wasm with goldens by @[object]
+- Port Japanese page numbers and XSL-FO page-number formats by @[object]
+- Parse and map Antenna House axf extensions in FO frontend by @[object]
+- Add image probes and deterministic visual diff harness by @[object]
+- Add streaming layout protocol and page sinks by @[object]
+- Migrate ZIP package I/O to omnizip by @[object]
+
+### Fixed
+
+- Avoid typos check on ordinal glyph escape by @[object]
+- Keep chunks_exact lint allow compatible across clippy versions by @[object]
+- Quote top-level XSLT parameter values on the wasm path by @[object]
+- Normalize xsl:number globals, xsl:param defaults and regex lookarounds for flavor XSLs by @[object]
+- Normalize scalar xsl:param defaults and add Character helpers for flavor XSLs by @[object]
+- Normalize Xalan nodeset alias and resolve XSLT PR audit/wasm lock issues by @[object]
+- Combine FO and IDML FFI surfaces after rebase by @[object]
+- Use MAIN_SEPARATOR_STR for FO resource path normalization by @[object]
+- Normalize relative FO resource paths for Windows by @[object]
+- Satisfy clippy and make FO base-dir test portable on Windows by @[object]
+- Satisfy clippy on IDML frame parser and tests by @[object]
+- Satisfy clippy in table span validation by @[object]
+- Satisfy clippy in CJK composition by @[object]
+- Satisfy clippy on frame document link maps by @[object]
+- Preserve empty-block flow positions without changing sequence reuse by @[object]
+- Reuse forced blank page while opening new sequence page by @[object]
+- Preserve empty-block page breaks and sequence page boundaries by @[object]
+- Uppercase alphabetic page numbers and accept region-body extent by @[object]
+- Avoid spell-check and clippy test warnings by @[object]
+- Use as_chunks in visual diff pixel loops by @[object]
+- Re-export AnchorPayload from stream module by @[object]
+
+### Other
+
 - Update initial page number expectation by @[object]
 - Format AXF integration for stable rustfmt by @[object]
 - Avoid private intra-doc links in zip reader by @[object]
