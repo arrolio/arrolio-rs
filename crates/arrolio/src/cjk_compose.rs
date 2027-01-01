@@ -763,9 +763,9 @@ pub fn layout_warichu(
     }
     let mut best_rows = 0usize;
     let mut best_cost = f64::INFINITY;
-    for row in 1..=rows_wanted {
-        if dp[row][n] < best_cost - 1e-9 {
-            best_cost = dp[row][n];
+    for (row, costs) in dp.iter().enumerate().skip(1) {
+        if costs[n] < best_cost - 1e-9 {
+            best_cost = costs[n];
             best_rows = row;
         }
     }
@@ -801,14 +801,14 @@ pub fn layout_warichu(
     let line_size = spec.size.unwrap_or(parent_size * 0.5);
     let height =
         ranges.len() as f64 * line_size + (ranges.len().saturating_sub(1)) as f64 * spec.line_gap;
-    return Ok(WarichuLayout {
+    Ok(WarichuLayout {
         rows: ranges,
         line_size,
         line_gap: spec.line_gap,
         total_width,
         height,
         alignment: spec.alignment,
-    });
+    })
 }
 
 // ---------------------------------------------------------------------------
