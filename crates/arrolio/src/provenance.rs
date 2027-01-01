@@ -38,6 +38,8 @@ impl VerificationResult {
 }
 
 /// Pure-Rust SHA-256 (FIPS 180-4).
+#[allow(unknown_lints)]
+#[allow(clippy::chunks_exact_to_as_chunks)]
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
