@@ -325,3 +325,46 @@ fn redirect_write_scratch_roundtrip_reads_are_normalized() {
         transformed.output
     );
 }
+
+#[test]
+fn forward_global_dependencies_are_evaluated_before_use() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+  <xsl:variable name="combined"><x><xsl:value-of select="$constant"/><xsl:call-template name="emit-late"/></x></xsl:variable>
+  <xsl:variable name="constant">bee</xsl:variable>
+  <xsl:variable name="computed" select="$constant"/>
+  <xsl:template name="emit-late"><t><xsl:value-of select="$later"/></t></xsl:template>
+  <xsl:variable name="later">cee</xsl:variable>
+  <xsl:template match="/"><out><xsl:value-of select="$combined"/></out></xsl:template>
+</xsl:stylesheet>"#;
+    let transformed = transform("<doc/>", sheet, &BTreeMap::new()).expect("global order");
+    assert!(
+        transformed.output.contains("beecee"),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("beebee") || !transformed.output.contains("$"),
+        "{}",
+        transformed.output
+    );
+}
+
+#[test]
+fn xsl_number_variables_bind_as_counts() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:exsl="http://exslt.org/common">
+  <xsl:template match="/">
+    <xsl:variable name="frag"><doc num="1"><item display="true" id="x">A</item></doc></xsl:variable>
+    <xsl:variable name="nodes" select="exsl:node-set($frag)"/>
+    <out><xsl:for-each select="/doc"><xsl:variable name="num"><xsl:number level="any" count="doc"/></xsl:variable><xsl:value-of select="count($nodes/doc[@num = $num]/item[@display = 'true'])"/></xsl:for-each></out>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let transformed = transform("<doc/>", sheet, &BTreeMap::new()).expect("number variable");
+    assert!(
+        transformed.output.contains(">1</out>"),
+        "{}",
+        transformed.output
+    );
+}

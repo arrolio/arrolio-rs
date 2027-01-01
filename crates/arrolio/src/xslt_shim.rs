@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
+use fancy_regex::Regex;
 use moxml::extension::{Arity, ExtensionError, ExtensionFunction, ExtensionFunctions};
-use regex::Regex;
 
 const IMAGE_TOKEN_PREFIX: &str = "__arrolio_img__:";
 const DATE_TOKEN_PREFIX: &str = "__arrolio_date__:";
@@ -98,19 +98,20 @@ fn replace_all(args: &[String]) -> Result<String, ExtensionError> {
     let pattern = args.get(1).map(String::as_str).unwrap_or("");
     let replacement = args.get(2).map(String::as_str).unwrap_or("");
     let regex = compile_java_regex(pattern)?;
-    Ok(regex.replace_all(input, replacement).into_owned())
+    regex
+        .try_replacen(input, 0, replacement)
+        .map(|output| output.into_owned())
+        .map_err(|err| error(format!("regex evaluation failed: {err}")))
 }
 
 fn matches(args: &[String]) -> Result<String, ExtensionError> {
     let input = args.first().map(String::as_str).unwrap_or("");
     let pattern = args.get(1).map(String::as_str).unwrap_or("");
     let regex = compile_java_regex(pattern)?;
-    Ok(if regex.is_match(input) {
-        "true"
-    } else {
-        "false"
-    }
-    .to_string())
+    let matched = regex
+        .is_match(input)
+        .map_err(|err| error(format!("regex evaluation failed: {err}")))?;
+    Ok(if matched { "true" } else { "false" }.to_string())
 }
 
 fn upper(args: &[String]) -> Result<String, ExtensionError> {
