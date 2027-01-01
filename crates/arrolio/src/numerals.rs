@@ -211,9 +211,9 @@ impl PageNumberFormat {
             Self::LowerAlpha => alphabetic_numeral(i64::from(value))
                 .map(|text| text.to_ascii_lowercase())
                 .unwrap_or_else(|| value.to_string()),
-            Self::UpperAlpha => {
-                alphabetic_numeral(i64::from(value)).unwrap_or_else(|| value.to_string())
-            }
+            Self::UpperAlpha => alphabetic_numeral(i64::from(value))
+                .map(|text| text.to_ascii_uppercase())
+                .unwrap_or_else(|| value.to_string()),
         }
     }
 }
