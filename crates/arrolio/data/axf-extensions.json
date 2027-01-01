@@ -1,0 +1,1496 @@
+{
+  "registry": "arrolio.axf-compat",
+  "version": "0.1.0",
+  "namespace": "http://www.antennahouse.com/names/XSL/Extensions",
+  "source": "Antenna House Formatter V7.5 XSL/CSS Extensions reference (ahf-ext.html) plus Metanorma priority inventory",
+  "extensions": [
+    {
+      "name": "axf:abbreviation-character-count",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_abbreviation_character_count",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:action-type",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:alttext",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:annotation-createdate",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:annotation-file-name",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:annotation-modifydate",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:annotation-type",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:append-non-end-of-line-characters",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_append_non_end_of_line_characters",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:append-non-starter-characters",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_append_non_starter_characters",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:assumed-page-number",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.assumed_page_number",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:auto-letter-spacing",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_auto_letter_spacing",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:avoid-widow-word",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_avoid_widow_word",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:avoid-widow-words",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_avoid_widow_words",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:avoid-widow-words-cjk-punctuation",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_avoid_widow_words_cjk_punctuation",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:background-image-resolution",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_background_image_resolution",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:base-uri",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:baseline-block-snap",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_baseline_block_snap",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:baseline-grid",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_baseline_grid",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:bleed",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:bleed-bottom",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:bleed-left",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:bleed-right",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:bleed-top",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:bookmark-include",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:border-connection-form",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:border-double-thickness",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:border-radius",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:break-distance",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_break_distance",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:column-number-format",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.column_number_format",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:condensed-text-align-last",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_condensed_text_align_last",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:counter-style",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:crop-offset",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:crop-offset-bottom",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:crop-offset-left",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:crop-offset-right",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:crop-offset-top",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:custom-property",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:destination-type",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:document-info",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:document-info-include",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:except-non-end-of-line-characters",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_except_non_end_of_line_characters",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:except-non-starter-characters",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_except_non_starter_characters",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:field-checked",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-default-text",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-editable",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-flags",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-format",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-format-category",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-multiline",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-multiple",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-name",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-password",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-readonly",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-required",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-scroll",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-selected",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:field-top-index",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:float-move",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_float_move",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:float-reference",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_float_reference",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:float-wrap",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_float_wrap",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:float-x",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_float_x",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:float-y",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_float_y",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:flush-zone",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_flush_zone",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:font-face",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:font-feature-settings",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_font_feature_settings",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:footnote-max-height",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_footnote_max_height",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:footnote-number",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:footnote-number-citation",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:footnote-number-initial",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:footnote-number-reset",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:footnote-position",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_footnote_position",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:form",
+      "kind": "element",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:form-field",
+      "kind": "element",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:form-field-event",
+      "kind": "element",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:form-field-option",
+      "kind": "element",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:formatter-config",
+      "kind": "element",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:hanging-punctuation",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_hanging_punctuation",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:hyphenation-info",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:hyphenation-minimum-character-count",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_hyphenation_minimum_character_count",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:image-preproc",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_image_preproc",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:image-resolution",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_image_resolution",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:indent-here",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_indent_here",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:index-page-citation-range-f-suffix",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.index_page_citation_range_f_suffix",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:index-page-citation-range-ff-suffix",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.index_page_citation_range_ff_suffix",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:initial-letters",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_initial_letters",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:initial-letters-first-line-head-height",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_initial_letters_first_line_head_height",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:initial-letters-start-intrusion",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_initial_letters_start_intrusion",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:initial-letters-width",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_initial_letters_width",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:initial-volume-number",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.initial_volume_number",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:inline-overflow-align",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:justify-nbsp",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_justify_nbsp",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:kansuji-grouping-letter",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_kansuji_grouping_letter",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:kansuji-letter",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_kansuji_letter",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:kansuji-style",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_kansuji_style",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:keep-together-within-dimension",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_keep_together_within_dimension",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:kerning-mode",
+      "kind": "property",
+      "category": "typography",
+      "status": "mapped",
+      "target": "style.font_kerning",
+      "rationale": "Maps none to kerning off and normal/auto to pair kerning on."
+    },
+    {
+      "name": "axf:layer-settings",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:leader-expansion",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_leader_expansion",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:letter-spacing-side",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_letter_spacing_side",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:ligature-mode",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_ligature_mode",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-break",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_break",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-number",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_number",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-number-initial",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_number_initial",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-number-interval",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_number_interval",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-number-position",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_number_position",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-number-reset",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_number_reset",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-number-start",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_number_start",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-number-text-align",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_number_text_align",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:line-number-width",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_line_number_width",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:media-play-mode",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:merge-sequential-page-numbers",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.merge_sequential_page_numbers",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:multimedia-treatment",
+      "kind": "property",
+      "category": "forms",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Interactive form/annotation/multimedia feature outside the Arrolio layout model."
+    },
+    {
+      "name": "axf:normalize",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_normalize",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:normalize-exclude",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_normalize_exclude",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:number-transform",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_number_transform",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:number-type",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_number_type",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:outline-expand",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:outline-external-destination",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:outline-group",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:outline-internal-destination",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:outline-level",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:outline-title",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:output-volume-break",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.output_volume_break",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:output-volume-filename",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.output_volume_filename",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:output-volume-info",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:overflow",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-condense",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_condense",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-condense-limit-font-size",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_condense_limit_font_size",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-condense-limit-font-stretch",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_condense_limit_font_stretch",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-condense-limit-letter-spacing",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_condense_limit_letter_spacing",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-condense-limit-line-height",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_condense_limit_line_height",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-limit",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_limit",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-limit-block",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_limit_block",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-limit-inline",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_limit_inline",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overflow-replace",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_overflow_replace",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:overprint",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:page-labels-format",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.page_labels_format",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:page-labels-prefix",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.page_labels_prefix",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:page-number-prefix",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.page_number_prefix",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:pdftag",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:physical-page-number",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.physical_page_number",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:printer-marks-over-content",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:punctuation-trim",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_punctuation_trim",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:quotetype",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_quotetype",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:repeat-cell-content-at-break",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_repeat_cell_content_at_break",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:require",
+      "kind": "property",
+      "category": "pdf",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "PDF output/prepress feature owned by eikogram-pdf; not mapped in the layout model."
+    },
+    {
+      "name": "axf:reverse-page",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.reverse_page",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:reverse-page-number",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.reverse_page_number",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:ruby",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:ruby-base",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:ruby-text",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:script-font",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:soft-hyphen-treatment",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_soft_hyphen_treatment",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:space-between-digit-and-punctuation",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_space_between_digit_and_punctuation",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:space-between-punctuation-and-digit",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_space_between_punctuation_and_digit",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:space-end-punctuation",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_space_end_punctuation",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:space-start-punctuation",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_space_start_punctuation",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:spread-page-master",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:spread-region",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:suppress-duplicate-page-number",
+      "kind": "property",
+      "category": "page_numbering",
+      "status": "preserved",
+      "target": "generated.extra.axf_page_sequence.suppress_duplicate_page_number",
+      "rationale": "Preserved on the page-sequence AXF data and inherited style extras."
+    },
+    {
+      "name": "axf:tab",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:tab-align",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_tab_align",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:tab-stops",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_tab_stops",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:tab-treatment",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_tab_treatment",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:table-cell-repeated-marker",
+      "kind": "element",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:text-align-first",
+      "kind": "property",
+      "category": "pagination",
+      "status": "preserved",
+      "target": "style.extra.axf_text_align_first",
+      "rationale": "Preserved as a typed style extra for flow/pagination consumers."
+    },
+    {
+      "name": "axf:text-autospace",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "mapped",
+      "target": "style.text_autospace",
+      "rationale": "Maps to Han-Latin automatic spacing (ideograph-alpha/ideograph-numeric)."
+    },
+    {
+      "name": "axf:text-combine-horizontal",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "mapped",
+      "target": "style.text_combine_upright",
+      "rationale": "Maps to tate-chu-yoko text-combine-upright (all/digits)."
+    },
+    {
+      "name": "axf:text-emphasis-font-family",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_emphasis_font_family",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-emphasis-font-size",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_emphasis_font_size",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-emphasis-offset",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_emphasis_offset",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-emphasis-position",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_emphasis_position",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-emphasis-style",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_emphasis_style",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-justify-trim",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_justify_trim",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-line-color",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_line_color",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-line-style",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_line_style",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-orientation",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "mapped",
+      "target": "style.text_orientation",
+      "rationale": "Maps to the model text-orientation field (mixed/upright/sideways)."
+    },
+    {
+      "name": "axf:text-overflow",
+      "kind": "property",
+      "category": "typography",
+      "status": "unsupported",
+      "target": null,
+      "rationale": "Recognized AXF extension without an Arrolio model construct; emit a typed ARO-FO-003 diagnostic."
+    },
+    {
+      "name": "axf:text-replace",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_replace",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-stroke-color",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_stroke_color",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-stroke-width",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_stroke_width",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-treat-as",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_treat_as",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:text-underline-position",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_text_underline_position",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:vertical-underline-side",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_vertical_underline_side",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:word-break",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_word_break",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    },
+    {
+      "name": "axf:word-wrap",
+      "kind": "property",
+      "category": "vertical_cjk",
+      "status": "preserved",
+      "target": "style.extra.axf_word_wrap",
+      "rationale": "Preserved as a typed style extra for the vertical/CJK composition layer."
+    }
+  ]
+}
