@@ -234,8 +234,10 @@ pub fn compile_with_options(
             "FO front end expects an fo:root document".to_string(),
         ));
     }
-    let mut context = Context::default();
-    context.base_dir = options.base_dir.clone();
+    let mut context = Context {
+        base_dir: options.base_dir.clone(),
+        ..Context::default()
+    };
     context.initialize_root_style(&root);
     for child in &root.children {
         let Node::Element(element) = child else {
