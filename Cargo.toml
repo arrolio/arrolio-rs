@@ -11,7 +11,7 @@ edition = "2021"
 authors = ["Ribose Inc. <open.source@ribose.com>"]
 license = "BSD-2-Clause"
 repository = "https://github.com/arrolio/arrolio-rs"
-rust-version = "1.88"
+rust-version = "1.95"
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
