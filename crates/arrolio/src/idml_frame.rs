@@ -186,7 +186,7 @@ pub fn parse_idml_frame(bytes: &[u8]) -> Result<IdmlFrameDocument> {
             _ => {}
         }
     }
-    for (path, _) in &entries {
+    for path in entries.keys() {
         if path.starts_with("Spreads/") && path.ends_with(".xml") && !spread_paths.contains(path) {
             spread_paths.push(path.clone());
         }
@@ -335,15 +335,7 @@ pub fn parse_idml_frame(bytes: &[u8]) -> Result<IdmlFrameDocument> {
     let mut spreads = Vec::new();
     for path in &spread_paths {
         if let Some(doc) = parse_part(&entries, path, &mut diagnostics) {
-            if let Some(spread) = parse_spread(
-                &doc,
-                path,
-                &mut ids,
-                &layers,
-                &swatch_ids,
-                false,
-                &mut diagnostics,
-            ) {
+            if let Some(spread) = parse_spread(&doc, &mut ids, &layers, &swatch_ids, false) {
                 spreads.push(spread);
             }
         }
@@ -351,15 +343,7 @@ pub fn parse_idml_frame(bytes: &[u8]) -> Result<IdmlFrameDocument> {
     let mut parent_spreads = Vec::new();
     for path in &master_paths {
         if let Some(doc) = parse_part(&entries, path, &mut diagnostics) {
-            if let Some(spread) = parse_spread(
-                &doc,
-                path,
-                &mut ids,
-                &layers,
-                &swatch_ids,
-                true,
-                &mut diagnostics,
-            ) {
+            if let Some(spread) = parse_spread(&doc, &mut ids, &layers, &swatch_ids, true) {
                 if !spread.pages.is_empty() {
                     parent_spreads.push(spread);
                 }
@@ -1004,12 +988,10 @@ impl ParsedSpread {
 #[allow(clippy::too_many_arguments)]
 fn parse_spread(
     document: &XmlDocument,
-    path: &str,
     ids: &mut IdAllocator,
     layers: &[Layer],
     swatches: &BTreeSet<String>,
     is_master: bool,
-    diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<ParsedSpread> {
     let root = document.root()?;
     let spread_el = if is_master {
@@ -1056,9 +1038,7 @@ fn parse_spread(
                 });
             }
             "TextFrame" | "Rectangle" | "Oval" | "Polygon" | "GraphicLine" | "Image" | "Group" => {
-                if let Some(item) =
-                    parse_page_item(&child, path, ids, layers, swatches, diagnostics)
-                {
+                if let Some(item) = parse_page_item(&child, ids, layers, swatches) {
                     items.push(item);
                 }
             }
@@ -1096,11 +1076,9 @@ fn layer_ref(element: &Element<'_>, layers: &[Layer]) -> Option<String> {
 
 fn parse_page_item(
     element: &Element<'_>,
-    path: &str,
     ids: &mut IdAllocator,
     layers: &[Layer],
     swatches: &BTreeSet<String>,
-    diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<PageItem> {
     let kind = local_name(element.name());
     let bounds = attr_value(element, "GeometricBounds")
@@ -1202,9 +1180,7 @@ fn parse_page_item(
                         | "Image"
                         | "Group"
                 ) {
-                    if let Some(item) =
-                        parse_page_item(&child, path, ids, layers, swatches, diagnostics)
-                    {
+                    if let Some(item) = parse_page_item(&child, ids, layers, swatches) {
                         children.push(item);
                     }
                 }
@@ -1917,31 +1893,35 @@ fn insert_cell(
 /// byte-identical archives.
 pub fn to_idml_frame(document: &FrameDocument) -> Result<Vec<u8>> {
     document.validate()?;
-    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
-    entries.push(("mimetype".to_string(), IDML_MIMETYPE.as_bytes().to_vec()));
-    entries.push((
-        "META-INF/container.xml".to_string(),
-        br#"<?xml version="1.0" encoding="UTF-8"?>
+    let mut entries: Vec<(String, Vec<u8>)> = vec![
+        (
+            "mimetype".to_string(),
+            IDML_MIMETYPE.as_bytes().to_vec(),
+        ),
+        (
+            "META-INF/container.xml".to_string(),
+            br#"<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="designmap.xml" media-type="application/vnd.adobe.indesign-idml-package+xml"/></rootfiles></container>
 "#
-        .to_vec(),
-    ));
-    entries.push((
-        "Resources/Preferences.xml".to_string(),
-        preferences_xml(document).into_bytes(),
-    ));
-    entries.push((
-        "Resources/Graphic.xml".to_string(),
-        graphic_xml(document).into_bytes(),
-    ));
-    entries.push((
-        "Resources/Styles.xml".to_string(),
-        styles_xml(document).into_bytes(),
-    ));
-    entries.push((
-        "Resources/Fonts.xml".to_string(),
-        fonts_xml(document).into_bytes(),
-    ));
+            .to_vec(),
+        ),
+        (
+            "Resources/Preferences.xml".to_string(),
+            preferences_xml(document).into_bytes(),
+        ),
+        (
+            "Resources/Graphic.xml".to_string(),
+            graphic_xml(document).into_bytes(),
+        ),
+        (
+            "Resources/Styles.xml".to_string(),
+            styles_xml(document).into_bytes(),
+        ),
+        (
+            "Resources/Fonts.xml".to_string(),
+            fonts_xml(document).into_bytes(),
+        ),
+    ];
     for parent in &document.parent_spreads {
         entries.push((
             format!("MasterSpreads/MasterSpread_{}.xml", file_stem(&parent.id)),
