@@ -473,7 +473,7 @@ pub fn to_idml(content: &Content, spec: &LayoutSpec) -> Result<Vec<u8>> {
 // Diagnostics
 // ===========================================================================
 
-fn diagnose(
+pub(crate) fn diagnose(
     diagnostics: &mut Vec<Diagnostic>,
     code: &str,
     path: &str,
@@ -496,11 +496,15 @@ fn diagnose(
 // XML / value helpers
 // ===========================================================================
 
-fn local_name(qname: &str) -> &str {
+pub(crate) fn local_name(qname: &str) -> &str {
     qname.rsplit_once(':').map_or(qname, |(_, local)| local)
 }
 
-fn parse_xml_part(bytes: &[u8], path: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<Document> {
+pub(crate) fn parse_xml_part(
+    bytes: &[u8],
+    path: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<Document> {
     match Document::parse(bytes) {
         Ok(document) => Some(document),
         Err(error) => {
@@ -531,7 +535,7 @@ fn find_descendant<'doc>(element: &Element<'doc>, name: &str) -> Option<Element<
 /// Find the package content element named `name`: an `idPkg:<name>` wrapper
 /// contains a direct `<name>` child with the same local name, while a bare
 /// root is the element itself.
-fn content_root<'doc>(root: Element<'doc>, name: &str) -> Option<Element<'doc>> {
+pub(crate) fn content_root<'doc>(root: Element<'doc>, name: &str) -> Option<Element<'doc>> {
     if local_name(root.name()) == name {
         for child in root.children() {
             if local_name(child.name()) == name {
@@ -543,25 +547,25 @@ fn content_root<'doc>(root: Element<'doc>, name: &str) -> Option<Element<'doc>> 
     find_descendant(&root, name)
 }
 
-fn attr_value<'doc>(element: &Element<'doc>, name: &str) -> Option<&'doc str> {
+pub(crate) fn attr_value<'doc>(element: &Element<'doc>, name: &str) -> Option<&'doc str> {
     element
         .attribute(name)
         .map(str::trim)
         .filter(|value| !value.is_empty())
 }
 
-fn attr_string(element: &Element<'_>, name: &str) -> Option<String> {
+pub(crate) fn attr_string(element: &Element<'_>, name: &str) -> Option<String> {
     attr_value(element, name).map(str::to_string)
 }
 
-fn parse_number(raw: &str) -> Option<f64> {
+pub(crate) fn parse_number(raw: &str) -> Option<f64> {
     raw.trim()
         .parse::<f64>()
         .ok()
         .filter(|value| value.is_finite())
 }
 
-fn parse_bool(raw: &str) -> Option<bool> {
+pub(crate) fn parse_bool(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "true" | "1" | "yes" => Some(true),
         "false" | "0" | "no" => Some(false),
@@ -598,7 +602,7 @@ fn attr_f64(
     }
 }
 
-fn parse_bounds(raw: &str) -> Option<[f64; 4]> {
+pub(crate) fn parse_bounds(raw: &str) -> Option<[f64; 4]> {
     let mut values = [0.0f64; 4];
     let mut tokens = raw.split_whitespace();
     for slot in &mut values {
@@ -610,7 +614,7 @@ fn parse_bounds(raw: &str) -> Option<[f64; 4]> {
     Some(values)
 }
 
-fn xml_escape(text: &str) -> String {
+pub(crate) fn xml_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         match ch {
@@ -625,7 +629,7 @@ fn xml_escape(text: &str) -> String {
     out
 }
 
-fn format_number(value: f64) -> String {
+pub(crate) fn format_number(value: f64) -> String {
     if !value.is_finite() {
         return "0".to_string();
     }
@@ -637,7 +641,7 @@ fn format_number(value: f64) -> String {
     }
 }
 
-fn sanitize_id(raw: &str) -> String {
+pub(crate) fn sanitize_id(raw: &str) -> String {
     let trimmed = raw.trim();
     let mut cleaned = String::with_capacity(trimmed.len());
     for ch in trimmed.chars() {

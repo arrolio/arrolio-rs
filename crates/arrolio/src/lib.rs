@@ -53,6 +53,7 @@ pub mod harness;
 pub mod hierarchy;
 pub mod hyphenation;
 pub mod idml;
+pub mod idml_frame;
 pub mod language;
 pub mod layout_spec;
 pub mod layoutspec;
