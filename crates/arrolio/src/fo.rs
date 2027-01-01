@@ -66,8 +66,8 @@ use crate::error::ModelError;
 use crate::flow_context::FlowContext;
 use crate::flowables::{
     Flowable, Footnote, FootnoteMarkerFlowable, GroupFlowable, ImageFlowable, ListFlowable,
-    ListItem, ListKind, ListMarker, PageBreak, PageSequenceStart, PositionedBlock, TextFlowable,
-    TextStyle, TocLineFlowable,
+    ListItem, ListKind, ListMarker, PageBreak, PageSequenceStart, PositionedBlock, Spacer,
+    TextFlowable, TextStyle, TocLineFlowable,
 };
 use crate::layoutspec::{
     BookmarkSpec, Columns, Flow, Generated, LayoutSpec, Margins, PageMaster, PageSize,
@@ -1063,9 +1063,7 @@ impl Context {
                         Some(raw) => self.display_align_value(region, raw),
                         None => None,
                     };
-                    let body_extent = self
-                        .length_attribute(region, "extent")
-                        .map(|value| Length::Float(value));
+                    let body_extent = self.length_attribute(region, "extent").map(Length::Float);
                     if let Some(spec) = regions.get_mut("body") {
                         spec.name = region_name;
                         spec.alignment = alignment;
@@ -2107,8 +2105,15 @@ impl Context {
         self.register_style(block, &style);
         let break_after_page = style.page_break_after.unwrap_or(false);
         if !has_block_children {
+            let needs_placeholder = break_after_page && markers.is_empty() && out.is_empty();
             markers.extend(out);
             if break_after_page {
+                if needs_placeholder {
+                    // An empty block with break-after="page" still marks the
+                    // page it sits on; keep a zero-height placeholder so the
+                    // sequence-level leading-break trim does not drop it.
+                    markers.push(Flowable::Spacer(Spacer::new(0.0)));
+                }
                 markers.push(Flowable::PageBreak(PageBreak::new()));
             }
             return markers;
