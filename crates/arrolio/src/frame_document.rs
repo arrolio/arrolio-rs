@@ -1004,6 +1004,9 @@ pub struct StructureRole {
 // Document
 // ---------------------------------------------------------------------------
 
+/// Text-frame link tuple: `(story_id, previous_frame, next_frame)`.
+type FrameLinks<'a> = (Option<&'a str>, Option<&'a str>, Option<&'a str>);
+
 /// Headless frame/story document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FrameDocument {
@@ -1434,8 +1437,7 @@ impl FrameDocument {
                 anchored_ids.insert(anchored.id.as_str());
             }
         }
-        let mut frame_ids: BTreeMap<&str, (Option<&str>, Option<&str>, Option<&str>)> =
-            BTreeMap::new();
+        let mut frame_ids: BTreeMap<&str, FrameLinks<'_>> = BTreeMap::new();
         let mut table_ids = BTreeSet::new();
         for spread in &self.spreads {
             let mut item_ids = BTreeSet::new();
@@ -1944,7 +1946,7 @@ impl FrameDocument {
     fn collect_frame_refs<'a>(
         &self,
         item: &'a PageItem,
-        frames: &mut BTreeMap<&'a str, (Option<&'a str>, Option<&'a str>, Option<&'a str>)>,
+        frames: &mut BTreeMap<&'a str, FrameLinks<'a>>,
     ) -> Result<()> {
         match item {
             PageItem::TextFrame {
@@ -2307,7 +2309,7 @@ fn ensure_acyclic_style<'a>(
 
 fn check_frame_cycle<'a>(
     frame_id: &'a str,
-    frames: &BTreeMap<&'a str, (Option<&'a str>, Option<&'a str>, Option<&'a str>)>,
+    frames: &BTreeMap<&'a str, FrameLinks<'a>>,
     visiting: &mut BTreeSet<&'a str>,
     visited: &mut BTreeSet<&'a str>,
 ) -> Result<()> {
@@ -2319,10 +2321,8 @@ fn check_frame_cycle<'a>(
             "text frame thread cycle at `{frame_id}`"
         )));
     }
-    if let Some((_, _, next)) = frames.get(frame_id) {
-        if let Some(next_id) = next {
-            check_frame_cycle(*next_id, frames, visiting, visited)?;
-        }
+    if let Some((_, _, Some(next_id))) = frames.get(frame_id) {
+        check_frame_cycle(next_id, frames, visiting, visited)?;
     }
     visiting.remove(frame_id);
     visited.insert(frame_id);
