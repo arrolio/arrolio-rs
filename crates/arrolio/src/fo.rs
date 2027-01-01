@@ -1063,9 +1063,13 @@ impl Context {
                         Some(raw) => self.display_align_value(region, raw),
                         None => None,
                     };
+                    let body_extent = self
+                        .length_attribute(region, "extent")
+                        .map(|value| Length::Float(value));
                     if let Some(spec) = regions.get_mut("body") {
                         spec.name = region_name;
                         spec.alignment = alignment;
+                        spec.extent = body_extent;
                     }
                     let count = match region.attr("column-count") {
                         Some(raw) => match raw.trim().parse::<u32>() {
@@ -1099,6 +1103,7 @@ impl Context {
                             "column-count",
                             "column-gap",
                             "display-align",
+                            "extent",
                         ],
                     );
                 }
