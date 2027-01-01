@@ -102,6 +102,58 @@ fn variables_get(
     }
 }
 
+fn character_upper(args: &[String]) -> Result<String, ExtensionError> {
+    let value = args.first().map(String::as_str).unwrap_or("");
+    Ok(value
+        .chars()
+        .next()
+        .map(|first| first.to_uppercase().collect())
+        .unwrap_or_default())
+}
+
+fn character_lower(args: &[String]) -> Result<String, ExtensionError> {
+    let value = args.first().map(String::as_str).unwrap_or("");
+    Ok(value
+        .chars()
+        .next()
+        .map(|first| first.to_lowercase().collect())
+        .unwrap_or_default())
+}
+
+fn character_is_upper(args: &[String]) -> Result<String, ExtensionError> {
+    let is_upper = args
+        .first()
+        .and_then(|value| value.chars().next())
+        .is_some_and(char::is_uppercase);
+    Ok(if is_upper { "true" } else { "false" }.to_string())
+}
+
+fn character_is_lower(args: &[String]) -> Result<String, ExtensionError> {
+    let is_lower = args
+        .first()
+        .and_then(|value| value.chars().next())
+        .is_some_and(char::is_lowercase);
+    Ok(if is_lower { "true" } else { "false" }.to_string())
+}
+
+fn character_to_chars(args: &[String]) -> Result<String, ExtensionError> {
+    let raw = args.first().map(String::as_str).unwrap_or("").trim();
+    let code = raw
+        .parse::<u32>()
+        .map_err(|_| error(format!("invalid character codepoint `{raw}`")))?;
+    let character = char::from_u32(code)
+        .ok_or_else(|| error(format!("invalid character codepoint `{raw}`")))?;
+    Ok(character.to_string())
+}
+
+fn integer_parse(args: &[String]) -> Result<String, ExtensionError> {
+    let raw = args.first().map(String::as_str).unwrap_or("").trim();
+    let value = raw
+        .parse::<i64>()
+        .map_err(|_| error(format!("invalid integer `{raw}`")))?;
+    Ok(value.to_string())
+}
+
 fn variables_set(
     state: &Arc<Mutex<BTreeMap<String, String>>>,
     args: &[String],
@@ -149,4 +201,28 @@ pub fn extension_functions() -> ExtensionFunctions {
         .with(ExtensionFunction::new("java:trim", trim).with_arity(Arity::exact(1)))
         .with(ExtensionFunction::new("java:endsWith", ends_with).with_arity(Arity::exact(2)))
         .with(ExtensionFunction::new("java:startsWith", starts_with).with_arity(Arity::exact(2)))
+        .with(
+            ExtensionFunction::new("java:java.lang.Character.toUpperCase", character_upper)
+                .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new("java:java.lang.Character.toLowerCase", character_lower)
+                .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new("java:java.lang.Character.isUpperCase", character_is_upper)
+                .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new("java:java.lang.Character.isLowerCase", character_is_lower)
+                .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new("java:java.lang.Character.toChars", character_to_chars)
+                .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new("java:java.lang.Integer.parseInt", integer_parse)
+                .with_arity(Arity::exact(1)),
+        )
 }

@@ -176,3 +176,91 @@ fn metanorma_variables_state_is_per_transform() {
         second.output
     );
 }
+
+#[test]
+fn scalar_param_defaults_are_bound_without_leaking_text() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+  <xsl:template match="/">
+    <out><xsl:call-template name="styled"/></out>
+  </xsl:template>
+  <xsl:template name="styled">
+    <xsl:param name="text_align">left</xsl:param>
+    <xsl:param name="flow_name">header-even</xsl:param>
+    <cell align="{$text_align}" flow="{$flow_name}"/>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let transformed = transform("<doc/>", sheet, &BTreeMap::new()).expect("param defaults");
+    assert!(
+        transformed.output.contains("<out><cell"),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("align=\"left\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("flow=\"header-even\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        !transformed.output.contains("<out>left"),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        !transformed.output.contains("<out>header-even"),
+        "{}",
+        transformed.output
+    );
+}
+
+#[test]
+fn character_helpers_match_java_character_semantics() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:java="http://xml.apache.org/xalan/java">
+  <xsl:template match="/">
+    <out upper="{java:java.lang.Character.toUpperCase('a')}"
+         lower="{java:java.lang.Character.toLowerCase('Z')}"
+         isupper="{java:java.lang.Character.isUpperCase('A')}"
+         islower="{java:java.lang.Character.isLowerCase('a')}"
+         chars="{java:java.lang.Character.toChars(65)}"
+         parsed="{java:java.lang.Integer.parseInt(' 42 ')}"/>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let transformed = transform("<doc/>", sheet, &BTreeMap::new()).expect("character helpers");
+    assert!(
+        transformed.output.contains("upper=\"A\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("lower=\"z\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("isupper=\"true\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("islower=\"true\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("chars=\"A\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("parsed=\"42\""),
+        "{}",
+        transformed.output
+    );
+}
