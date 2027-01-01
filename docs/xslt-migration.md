@@ -91,6 +91,14 @@ rewrites before compilation; source XSL files are never modified:
   evaluated before variables whose content calls templates that reference
   them (libleptris evaluates globals sequentially and returns empty
   placeholders for forward references);
+- bare `<xsl:apply-templates/>` receives `select="node()"` (temporary-document
+  roots enumerate their children explicitly);
+- prefixed QNames in `xsl:key/@match` are rewritten to namespace-aware
+  `*[local-name()='…' and namespace-uri()='…']` tests, and `parent::*[P]`
+  predicates become `ancestor::*[1][P]`;
+- boolean-flag comparisons `$var = 'true'` / `$var = 'false'` use
+  `string($var) = …` per XPath 1.0 §3.4, and `not(@hidden) = 'true'` reduces
+  to `not(@hidden)`;
 - `xalan:nodeset`/`xalan:tokenize` map to `exsl:node-set`/`str:tokenize`,
   with EXSLT/str namespaces injected at compile time.
 
@@ -126,19 +134,18 @@ libleptris XSLT engine is linked into the wasm build):
   Arrolio's FO front end and AXF catalog (186 entries; unsupported constructs
   emit typed diagnostics, never silent drops).
 
-Known upstream libleptris limitations (reported to the leptris team, tracked
-for the flavor parity gate):
+Known upstream libleptris workarounds/follow-ups (reported to the leptris
+team, tracked for the flavor parity gate):
 
+- the XSLT 1.0 key/temp-document, boolean-comparison, bare
+  `apply-templates` and match-pattern variable issues fixed on libleptris
+  main (PRs #2729–#2737) are normalized in memory above for older engine
+  snapshots; they can be dropped once the pinned engine includes those
+  fixes;
 - absolute XPath paths evaluated inside an `exsl:node-set($rtf)` context
-  resolve against the original source document instead of the RTF fragment,
-  so ISO-derived flavor styles process sections from the pre-`updateXML` XML
-  (duplicated term definitions/preferred text and dropped content tables);
-- an `xsl:variable` nested inside an RTF variable whose content calls a
-  named template emitting multiple sibling nodes truncates the outer
-  variable content (or loops in minimal cases), which drops table bodies in
-  the ISO table template;
-- single-page-master FO layout, font matching and space-advance differences
-  affect window/accessibility PDF parity even when the FO layer matches.
+  remain a known libleptris gap;
+- XSLT 3.0 streaming/schema-aware support is tracked by leptris #2691–#2693
+  (non-goal for the XSLT 1.0 flavor stylesheets).
 
 XSL files remain the input source contract: Arrolio does not rewrite or
 vendor flavor logic into the core engine or gem.
@@ -150,6 +157,14 @@ vendor flavor logic into the core engine or gem.
 2. Compare the FO layer canonically (XML normalization + namespace/attribute
    ordering) and the PDF layer via the normalized golden manifest
    (`--manifest`, see `docs/fo-pdf-api.md`) plus text/geometry/visual diffs.
+   `crates/arrolio/tests/xslt_flavor_parity.rs` drives the Java-free
+   pipeline against the frozen mn2pdf reference PDFs; with the 2027-01-02
+   corpus snapshot the measured similarities are:
+   - EVS 76.52% (16/16 pages)
+   - OIML 76.13% (30/30 pages; `document:right` page master)
+   - IALA 79.32% (15/15 pages)
+   All three clear the 68.92% paragraph-similarity gate, and the generated
+   XSL-FO token stream matches the FOP reference output for each flavor.
 3. Keep `mn2pdf` Java implementation and XSL sources available for rollback
    until all target flavor parity gates pass; remove the Java invocation from
    production and CI in the same switch.

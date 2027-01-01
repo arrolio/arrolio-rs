@@ -327,6 +327,41 @@ fn redirect_write_scratch_roundtrip_reads_are_normalized() {
 }
 
 #[test]
+fn dynamic_attributes_in_attribute_sets_evaluate_via_avt() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+  <xsl:param name="border">1pt solid black</xsl:param>
+  <xsl:variable name="pad">2mm</xsl:variable>
+  <xsl:attribute-set name="frame">
+    <xsl:attribute name="border"><xsl:value-of select="$border"/></xsl:attribute>
+    <xsl:attribute name="padding">a <xsl:value-of select="$pad"/> {x}</xsl:attribute>
+    <xsl:attribute name="color"><xsl:text>red</xsl:text></xsl:attribute>
+  </xsl:attribute-set>
+  <xsl:template match="/">
+    <out><cell xsl:use-attribute-sets="frame">hi</cell></out>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let mut params = BTreeMap::new();
+    params.insert("border".to_string(), "0.5pt solid black".to_string());
+    let transformed = transform("<doc/>", sheet, &params).expect("attribute-set AVT");
+    assert!(
+        transformed.output.contains("border=\"0.5pt solid black\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("padding=\"a 2mm {x}\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("color=\"red\""),
+        "{}",
+        transformed.output
+    );
+}
+
+#[test]
 fn forward_global_dependencies_are_evaluated_before_use() {
     let sheet = r#"<?xml version="1.0"?>
 <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">

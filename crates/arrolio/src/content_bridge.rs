@@ -750,11 +750,10 @@ impl<'a> Converter<'a> {
                 inlines.extend(self.convert_paragraph_inlines(paragraph));
             }
             Some(Node::InlineRun(run)) => inlines.extend(inline_from_run(run)),
-            Some(Node::Text(text)) => {
-                if !text.is_empty() {
-                    inlines.push(text_inline(text.clone()));
-                }
+            Some(Node::Text(text)) if !text.is_empty() => {
+                inlines.push(text_inline(text.clone()));
             }
+            Some(Node::Text(_)) => {}
             Some(other) => {
                 let text = other.text();
                 if !text.is_empty() {

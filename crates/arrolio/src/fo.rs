@@ -433,6 +433,7 @@ impl FoStyle {
         style.combine_upright = self.text_combine_upright;
         style.text_autospace = self.text_autospace.unwrap_or(false);
         style.font_kerning = self.font_kerning.unwrap_or(false);
+        style.line_break = crate::flowables::LineBreak::KnuthPlass;
         style.margin_top = self
             .space_before
             .resolved()
@@ -444,6 +445,8 @@ impl FoStyle {
             .or(self.margin_bottom)
             .unwrap_or(0.0);
         style.margin_left = self.margin_left.unwrap_or(0.0);
+        style.margin_right = self.margin_right.unwrap_or(0.0);
+        style.text_indent = self.indent.unwrap_or(0.0);
         if let Some(widows) = self.widows {
             style.widows = widows;
         }
@@ -465,7 +468,7 @@ impl FoStyle {
     ) -> ParagraphRun {
         // Drop runs made only of zero-width formatting characters (the
         // white 1pt spacer inlines the FO generator emits before MathML).
-        let text = if !text.is_empty()
+        let mut text = if !text.is_empty()
             && text
                 .chars()
                 .all(|c| matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}'))
@@ -474,7 +477,29 @@ impl FoStyle {
         } else {
             text
         };
+        if let Some(transform) = self.text_transform.as_deref() {
+            text = apply_text_transform(&text, transform);
+        }
         let style = self.to_text_style();
+        let space_width = (style.font_size * 0.25).max(1.0);
+        let padding = |key: &str| -> String {
+            let Some(raw) = self.extra.get(key).and_then(Value::as_str) else {
+                return String::new();
+            };
+            let Some(points) = length(raw) else {
+                return String::new();
+            };
+            if points <= 0.0 {
+                return String::new();
+            }
+            let count = ((points / space_width).round() as usize).max(1);
+            "\u{00a0}".repeat(count)
+        };
+        let padding_left = padding("padding_left");
+        let padding_right = padding("padding_right");
+        if !padding_left.is_empty() || !padding_right.is_empty() {
+            text = format!("{padding_left}{text}{padding_right}");
+        }
         let mut run = ParagraphRun::plain(text, style.font_size);
         run.font = Some(style.font_name.clone());
         run.font_fallbacks = style.font_fallbacks.clone();
@@ -1788,6 +1813,7 @@ impl Context {
         let mut footer_template: Option<String> = None;
         let mut header_align: Option<Alignment> = None;
         let mut footer_align: Option<Alignment> = None;
+        let mut sequence_static: BTreeMap<String, (String, Option<Alignment>)> = BTreeMap::new();
         let mut sequence_flowables: Vec<Flowable> = Vec::new();
         let sequence_base = self.base_style.clone().merged_with(&sequence_style);
         let previous_base = std::mem::replace(&mut self.base_style, sequence_base);
@@ -1809,6 +1835,10 @@ impl Context {
                 }
                 "static-content" => {
                     let content = self.compile_static_content(node);
+                    sequence_static.insert(
+                        content.flow_name.clone(),
+                        (content.text.clone(), content.align),
+                    );
                     let flow = Flow::Running(stream_running_name(&content.flow_name));
                     self.add_stream(flow, content.region.clone());
                     let mut object = Map::new();
@@ -1844,12 +1874,21 @@ impl Context {
                 _ => self.unsupported_element(node),
             }
         }
-        while matches!(sequence_flowables.first(), Some(Flowable::PageBreak(_))) {
+        while matches!(sequence_flowables.first(), Some(Flowable::PageBreak(_)))
+            || matches!(
+                (sequence_flowables.first(), sequence_flowables.get(1)),
+                (
+                    Some(Flowable::Spacer(spacer)),
+                    Some(Flowable::PageBreak(_))
+                ) if spacer.amount == 0.0
+            )
+        {
             sequence_flowables.remove(0);
         }
         let role = master_reference.unwrap_or_else(|| "body".to_string());
         self.base_style = previous_base;
         let mut start = PageSequenceStart::new(role);
+        start.static_content = sequence_static;
         if let Some(template) = header_template {
             start = start.with_header_template(template);
         }
@@ -1905,20 +1944,43 @@ impl Context {
         for child in &element.children {
             match child {
                 Node::Element(node) => {
-                    if is_fo_element(node)
-                        && matches!(node.name.as_str(), "block" | "block-container")
-                    {
+                    if is_fo_element(node) && node.name == "block-container" {
+                        for inner in &node.children {
+                            let Node::Element(block) = inner else {
+                                continue;
+                            };
+                            if is_fo_element(block)
+                                && matches!(block.name.as_str(), "block" | "block-container")
+                            {
+                                let mut footnotes = Vec::new();
+                                let (text, block_align) = self.block_text_and_align(
+                                    block,
+                                    RenderMode::Template,
+                                    &mut footnotes,
+                                );
+                                if align.is_none() {
+                                    align = block_align;
+                                }
+                                parts.push(text);
+                            } else if is_fo_element(block) && block.name == "table" {
+                                let text = self.static_table_text(block);
+                                if !text.is_empty() {
+                                    parts.push(text);
+                                }
+                            } else if !is_fo_element(block) {
+                                self.unsupported_element(block);
+                            }
+                        }
+                    } else if is_fo_element(node) && node.name == "block" {
                         let mut footnotes = Vec::new();
                         let (text, block_align) =
                             self.block_text_and_align(node, RenderMode::Template, &mut footnotes);
                         if align.is_none() {
                             align = block_align;
                         }
-                        if !text.is_empty() {
-                            parts.push(text);
-                        }
+                        parts.push(text);
                     } else if is_fo_element(node) && node.name == "table" {
-                        let text = collapse_and_trim(&collect_all_text(node));
+                        let text = self.static_table_text(node);
                         if !text.is_empty() {
                             parts.push(text);
                         }
@@ -1938,9 +2000,70 @@ impl Context {
         StaticContent {
             flow_name,
             region,
-            text: parts.join(" "),
+            text: parts.join("\n"),
             align,
         }
+    }
+
+    fn static_table_text(&mut self, table: &Element) -> String {
+        let mut rows: Vec<String> = Vec::new();
+        for child in &table.children {
+            let Node::Element(node) = child else {
+                continue;
+            };
+            if !is_fo_element(node)
+                || !matches!(
+                    node.name.as_str(),
+                    "table-body" | "table-header" | "table-footer"
+                )
+            {
+                continue;
+            }
+            for row in &node.children {
+                let Node::Element(row) = row else {
+                    continue;
+                };
+                if !is_fo_element(row) || row.name != "table-row" {
+                    continue;
+                }
+                let mut cells: Vec<String> = Vec::new();
+                for cell in &row.children {
+                    let Node::Element(cell) = cell else {
+                        continue;
+                    };
+                    if !is_fo_element(cell) || cell.name != "table-cell" {
+                        continue;
+                    }
+                    let mut cell_parts: Vec<String> = Vec::new();
+                    for block in &cell.children {
+                        let Node::Element(block) = block else {
+                            continue;
+                        };
+                        if is_fo_element(block)
+                            && matches!(block.name.as_str(), "block" | "block-container")
+                        {
+                            let mut footnotes = Vec::new();
+                            let (text, _) = self.block_text_and_align(
+                                block,
+                                RenderMode::Template,
+                                &mut footnotes,
+                            );
+                            if !text.is_empty() {
+                                cell_parts.push(text);
+                            }
+                        }
+                    }
+                    let cell_text = cell_parts.join(" ");
+                    if !cell_text.is_empty() {
+                        cells.push(cell_text);
+                    }
+                }
+                if !cells.is_empty() {
+                    rows.push(cells.join(" "));
+                }
+            }
+        }
+        rows.join("\n")
     }
 
     /// Finds the page-master region side (`before`, `after`, …) whose
@@ -2188,6 +2311,11 @@ impl Context {
             if break_after_page {
                 markers.push(Flowable::PageBreak(PageBreak::new()));
             }
+            if let Some(id) = anchor.as_deref() {
+                if !anchored && !attach_anchor_to_flowables(&mut markers, id) {
+                    markers.insert(0, anchor_only_flowable(id, &text_style));
+                }
+            }
             return markers;
         }
         markers.extend(out);
@@ -2196,13 +2324,8 @@ impl Context {
         }
         if !anchored {
             if let Some(id) = anchor.as_deref() {
-                if let Some(Flowable::Text(text)) = markers
-                    .iter_mut()
-                    .find(|flowable| matches!(flowable, Flowable::Text(_)))
-                {
-                    if text.anchor_id.is_none() {
-                        text.anchor_id = Some(id.to_string());
-                    }
+                if !attach_anchor_to_flowables(&mut markers, id) {
+                    markers.insert(0, anchor_only_flowable(id, &text_style));
                 }
             }
         }
@@ -2229,8 +2352,21 @@ impl Context {
         }
         let style = self.apply_properties(element, &self.base_style.clone(), &structural);
         self.register_style(element, &style);
+        let anchor_id = element
+            .attr("id")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let child_base = style.inherited();
+        let previous_base = std::mem::replace(&mut self.base_style, child_base);
         let mut children = Vec::new();
         self.compile_block_children(element, &mut children);
+        self.base_style = previous_base;
+        if let Some(id) = anchor_id {
+            if !attach_anchor_to_flowables(&mut children, &id) {
+                children.insert(0, anchor_only_flowable(&id, &style.to_text_style()));
+            }
+        }
         let position = element
             .attr("absolute-position")
             .or_else(|| element.attr("position"))
@@ -2550,8 +2686,13 @@ impl Context {
                                 .cloned()
                                 .unwrap_or_default();
                             if !value.is_empty() {
+                                let text = if matches!(class, "table_number" | "table_continued") {
+                                    format!("{{{{table_marker:{class}:{value}}}}}")
+                                } else {
+                                    value
+                                };
                                 sink.push_run(child_style.run(
-                                    value,
+                                    text,
                                     href.map(str::to_string),
                                     None,
                                 ));
@@ -2786,6 +2927,8 @@ impl Context {
                     "list-item-label" => {
                         let label_style = self.apply_properties(part, &item_style, &[]);
                         self.register_style(part, &label_style);
+                        let previous_base =
+                            std::mem::replace(&mut self.base_style, label_style.inherited());
                         if label_font_size.is_none()
                             && !part.children.iter().all(|child| match child {
                                 Node::Text(text) => text.trim().is_empty(),
@@ -2823,11 +2966,14 @@ impl Context {
                             }
                         }
                         label_text = parts.join(" ").trim().to_string();
+                        self.base_style = previous_base;
                     }
                     "list-item-body" => {
                         let body_style = self.apply_properties(part, &item_style, &[]);
-                        let _ = body_style;
+                        let previous_base =
+                            std::mem::replace(&mut self.base_style, body_style.inherited());
                         self.compile_block_children(part, &mut body_flowables);
+                        self.base_style = previous_base;
                     }
                     _ => self.unsupported_element(part),
                 }
@@ -2854,7 +3000,8 @@ impl Context {
         };
         let mut list = ListFlowable::new(items)
             .with_kind(kind)
-            .with_style(style.to_text_style());
+            .with_style(style.to_text_style())
+            .with_body_indent(0.0);
         let list_font_size = list.style.font_size;
         if let Some(size) = label_font_size {
             if list_font_size > 0.0 {
@@ -3088,15 +3235,12 @@ impl Context {
             },
             None => None,
         };
-        let mut paragraphs: Vec<String> = Vec::new();
         let mut block_footnotes: Vec<Footnote> = Vec::new();
+        let mut blocks: Vec<Flowable> = Vec::new();
+        let text_style = cell_style.to_text_style();
         let has_block = cell_element.children.iter().any(|child| match child {
             Node::Element(element) => {
-                (is_fo_element(element)
-                    && matches!(
-                        element.name.as_str(),
-                        "block" | "table" | "block-container" | "list-block"
-                    ))
+                (is_fo_element(element) && is_block_level_element(element))
                     || (is_vendor_element(element)
                         && element.prefix == "fox"
                         && element.name == "destination")
@@ -3104,59 +3248,73 @@ impl Context {
             _ => false,
         });
         if has_block {
+            let block_base = cell_style.inherited();
+            let mut sink = InlineSink::default();
             for child in &cell_element.children {
                 match child {
-                    Node::Element(element)
-                        if is_fo_element(element)
-                            && matches!(element.name.as_str(), "block" | "block-container") =>
-                    {
-                        let (text, _) = self.block_text_and_align(
-                            element,
-                            RenderMode::Body,
-                            &mut block_footnotes,
-                        );
-                        if !text.is_empty() {
-                            paragraphs.push(text);
+                    Node::Text(text) => {
+                        let normalized = normalize_text(text);
+                        if !normalized.is_empty() {
+                            sink.push_run(cell_style.run(normalized, None, None));
                         }
                     }
-                    Node::Element(element)
-                        if is_fo_element(element) && element.name == "list-block" =>
-                    {
-                        let text = collapse_and_trim(&collect_all_text(element));
-                        if !text.is_empty() {
-                            paragraphs.push(text);
+                    Node::Element(element) => {
+                        if !is_fo_element(element) {
+                            if is_vendor_element(element)
+                                && element.prefix == "fox"
+                                && element.name == "destination"
+                            {
+                                self.register_destination(element);
+                            } else {
+                                self.unsupported_element(element);
+                            }
+                            continue;
+                        }
+                        match element.name.as_str() {
+                            "marker" => {
+                                let mut marker_sink = InlineSink::default();
+                                let mut nested = Vec::new();
+                                self.compile_inline_element(
+                                    element,
+                                    &cell_style,
+                                    None,
+                                    RenderMode::Body,
+                                    &mut marker_sink,
+                                    &mut nested,
+                                );
+                            }
+                            "initial-property-set" => {}
+                            _ if is_block_level_element(element) => {
+                                let mut anchored = false;
+                                self.drain_inline_sink(
+                                    &mut sink,
+                                    &text_style,
+                                    None,
+                                    &mut anchored,
+                                    &mut blocks,
+                                );
+                                let _ = self.compile_block_level_element(
+                                    element,
+                                    &block_base,
+                                    &mut blocks,
+                                );
+                            }
+                            _ => {
+                                self.compile_inline_element(
+                                    element,
+                                    &cell_style,
+                                    None,
+                                    RenderMode::Body,
+                                    &mut sink,
+                                    &mut block_footnotes,
+                                );
+                            }
                         }
                     }
-                    Node::Element(element)
-                        if is_vendor_element(element)
-                            && element.prefix == "fox"
-                            && element.name == "destination" =>
-                    {
-                        self.register_destination(element);
-                    }
-                    Node::Element(element)
-                        if is_fo_element(element) && element.name == "marker" =>
-                    {
-                        let mut sink = InlineSink::default();
-                        self.compile_inline_element(
-                            element,
-                            &cell_style,
-                            None,
-                            RenderMode::Body,
-                            &mut sink,
-                            &mut block_footnotes,
-                        );
-                    }
-                    Node::Element(element) if is_fo_element(element) && element.name == "table" => {
-                        let text = collapse_and_trim(&collect_all_text(element));
-                        if !text.is_empty() {
-                            paragraphs.push(text);
-                        }
-                    }
-                    Node::Element(element) => self.unsupported_element(element),
-                    Node::Text(_) => {}
                 }
             }
+            let mut anchored = false;
+            self.drain_inline_sink(&mut sink, &text_style, None, &mut anchored, &mut blocks);
         } else {
             let mut sink = InlineSink::default();
             self.compile_inline_children(
@@ -3167,18 +3325,56 @@ impl Context {
                 &mut sink,
                 &mut block_footnotes,
             );
-            sink.flush();
-            trim_segments(&mut sink.segments);
-            let text = join_sink_text(&sink);
-            let trimmed = text.trim().to_string();
-            if !trimmed.is_empty() {
-                paragraphs.push(trimmed);
+            let mut anchored = false;
+            self.drain_inline_sink(&mut sink, &text_style, None, &mut anchored, &mut blocks);
+        }
+        // Table footnotes collected while compiling block children become
+        // table footnotes rather than inline markers in the cell flow.
+        for flowable in &blocks {
+            if let Flowable::FootnoteMarker(marker) = flowable {
+                block_footnotes.push(marker.footnote.clone());
             }
         }
+        blocks.retain(|flowable| !matches!(flowable, Flowable::FootnoteMarker(_)));
+        let mut paragraphs: Vec<String> = Vec::new();
+        collect_flowable_paragraphs(&blocks, &mut paragraphs);
         self.base_style = previous_base;
         let mut cell = TableCell::new(paragraphs)
             .with_colspan(colspan)
             .with_rowspan(rowspan);
+        cell.blocks = blocks;
+        let extra_length = |key: &str| -> Option<f64> {
+            cell_style
+                .extra
+                .get(key)
+                .and_then(Value::as_str)
+                .and_then(length)
+        };
+        let border_width = |key: &str| -> Option<f64> {
+            cell_style
+                .extra
+                .get(key)
+                .and_then(Value::as_str)
+                .and_then(|raw| raw.split_whitespace().find_map(length))
+        };
+        let shorthand_border = border_width("border");
+        let shorthands = extra_length("padding");
+        cell.padding_left = extra_length("padding_left").or(shorthands).unwrap_or(0.0);
+        cell.padding_right = extra_length("padding_right").or(shorthands).unwrap_or(0.0);
+        cell.padding_top = extra_length("padding_top").or(shorthands).unwrap_or(0.0);
+        cell.padding_bottom = extra_length("padding_bottom").or(shorthands).unwrap_or(0.0);
+        cell.border_left = border_width("border_left")
+            .or(shorthand_border)
+            .unwrap_or(0.0);
+        cell.border_right = border_width("border_right")
+            .or(shorthand_border)
+            .unwrap_or(0.0);
+        cell.border_top = border_width("border_top")
+            .or(shorthand_border)
+            .unwrap_or(0.0);
+        cell.border_bottom = border_width("border_bottom")
+            .or(shorthand_border)
+            .unwrap_or(0.0);
         if let Some(align) = cell_style.align {
             if !matches!(align, Alignment::Top | Alignment::Bottom) {
                 cell = cell.with_align(align);
@@ -3285,12 +3481,51 @@ impl Context {
         ];
         let style = self.apply_properties(element, &self.base_style.clone(), &structural);
         self.register_style(element, &style);
+        let width_attr = element.attr("width").map(|raw| raw.trim().to_string());
+        let content_width_attr = element
+            .attr("content-width")
+            .map(|raw| raw.trim().to_string());
+        let height_attr = element.attr("height").map(|raw| raw.trim().to_string());
+        let content_height_attr = element
+            .attr("content-height")
+            .map(|raw| raw.trim().to_string());
         let mut width = self
             .optional_image_length(element, "width")
             .or_else(|| self.optional_image_length(element, "content-width"));
         let mut height = self
             .optional_image_length(element, "height")
             .or_else(|| self.optional_image_length(element, "content-height"));
+        let mut width_percent: Option<f64> = None;
+        let mut display_width: Option<f64> = None;
+        if !instream {
+            let abs_content = content_width_attr
+                .as_deref()
+                .and_then(length)
+                .filter(|value| *value > 0.0);
+            let abs_width = width_attr
+                .as_deref()
+                .and_then(length)
+                .filter(|value| *value > 0.0);
+            let pct_width = width_attr
+                .as_deref()
+                .and_then(|raw| raw.strip_suffix('%'))
+                .and_then(|raw| raw.trim().parse::<f64>().ok());
+            let pct_content = content_width_attr
+                .as_deref()
+                .and_then(|raw| raw.strip_suffix('%'))
+                .and_then(|raw| raw.trim().parse::<f64>().ok());
+            if let Some(value) = abs_content.or(abs_width) {
+                display_width = Some(value);
+                width = Some(value);
+            } else if let Some(percent) = pct_width.or(pct_content) {
+                width_percent = Some(percent.max(0.0));
+            }
+            // `width="100%"` with `content-height="scale-to-fit"` scales
+            // the image uniformly to the available column width in FOP.
+            if width.is_none() && height_attr.is_none() && content_height_attr.is_none() {
+                height = None;
+            }
+        }
         let src = if instream {
             self.instream_counter += 1;
             if width.is_none() || height.is_none() {
@@ -3329,10 +3564,22 @@ impl Context {
                 }
             }
         };
-        let natural_width = width.or(height).unwrap_or(0.0).max(0.0);
-        let natural_height = height.or(width).unwrap_or(0.0).max(0.0);
+        let intrinsic = if instream {
+            None
+        } else {
+            image_intrinsic_size(&src)
+        };
+        let (natural_width, natural_height) = if let Some((iw, ih)) = intrinsic {
+            (iw, ih)
+        } else {
+            let nw = width.or(height).unwrap_or(0.0).max(0.0);
+            let nh = height.or(width).unwrap_or(0.0).max(0.0);
+            (nw, nh)
+        };
         let mut image = ImageFlowable::new(src, natural_width, natural_height);
-        if let Some(display) = width {
+        if let Some(percent) = width_percent {
+            image = image.with_width_percent(percent);
+        } else if let Some(display) = display_width.or(width) {
             image = image.with_display_width(display.max(0.0));
         }
         if let Some(alt) = element
@@ -4612,6 +4859,229 @@ fn length(raw: &str) -> Option<f64> {
     number.parse::<f64>().ok().map(|value| value * factor)
 }
 
+fn anchor_only_flowable(id: &str, style: &TextStyle) -> Flowable {
+    let mut style = style.clone();
+    style.margin_top = 0.0;
+    style.margin_bottom = 0.0;
+    Flowable::Text(TextFlowable::new(Vec::new(), style).with_anchor_id(id.to_string()))
+}
+
+#[allow(clippy::collapsible_match)]
+fn attach_anchor_to_flowables(flowables: &mut [Flowable], id: &str) -> bool {
+    for flowable in flowables {
+        match flowable {
+            Flowable::Text(text) => {
+                if text.anchor_id.is_none() {
+                    text.anchor_id = Some(id.to_string());
+                    return true;
+                }
+            }
+            Flowable::Group(group) => {
+                if attach_anchor_to_flowables(&mut group.parts, id) {
+                    return true;
+                }
+            }
+            Flowable::Figure(figure) => {
+                if attach_anchor_to_flowables(&mut figure.parts, id) {
+                    return true;
+                }
+            }
+            Flowable::List(list) => {
+                for item in &mut list.items {
+                    if attach_anchor_to_flowables(&mut item.body, id) {
+                        return true;
+                    }
+                }
+            }
+            Flowable::Table(table) => {
+                for row in table
+                    .table
+                    .header
+                    .iter_mut()
+                    .chain(table.table.body.iter_mut())
+                {
+                    for cell in &mut row.cells {
+                        if attach_anchor_to_flowables(&mut cell.blocks, id) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Applies an XSL-FO `text-transform` value, leaving internal generated
+/// placeholders (`{{...}}`) intact so placeholder resolution still sees
+/// their lowercase tokens.
+fn apply_text_transform(text: &str, transform: &str) -> String {
+    if matches!(transform, "none") || text.is_empty() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find("}}") {
+            out.push_str(&transform_plain(&rest[..start], transform));
+            out.push_str(&rest[start..start + 2 + end + 2]);
+            rest = &after[end + 2..];
+        } else {
+            break;
+        }
+    }
+    out.push_str(&transform_plain(rest, transform));
+    out
+}
+
+fn transform_plain(text: &str, transform: &str) -> String {
+    match transform {
+        "uppercase" => text.to_uppercase(),
+        "lowercase" => text.to_lowercase(),
+        "capitalize" => {
+            let mut out = String::with_capacity(text.len());
+            let mut word_start = true;
+            for ch in text.chars() {
+                if ch.is_whitespace() {
+                    word_start = true;
+                    out.push(ch);
+                } else if word_start {
+                    for upper in ch.to_uppercase() {
+                        out.push(upper);
+                    }
+                    word_start = false;
+                } else {
+                    out.push(ch);
+                }
+            }
+            out
+        }
+        _ => text.to_string(),
+    }
+}
+
+/// Decodes a `data:` URI into its MIME type and raw bytes.
+pub(crate) fn decode_data_uri(src: &str) -> Option<(String, Vec<u8>)> {
+    let rest = src.strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(',')?;
+    let lower = meta.to_ascii_lowercase();
+    if !lower.ends_with(";base64") {
+        return None;
+    }
+    let mime = meta.split(';').next().unwrap_or("").to_ascii_lowercase();
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .ok()?;
+    Some((mime, bytes))
+}
+
+fn png_dimensions(bytes: &[u8]) -> Option<(f64, f64)> {
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+    let height = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some((width as f64, height as f64))
+}
+
+fn jpeg_dimensions(bytes: &[u8]) -> Option<(f64, f64)> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut index = 2usize;
+    while index + 9 < bytes.len() {
+        if bytes[index] != 0xFF {
+            index += 1;
+            continue;
+        }
+        let marker = bytes[index + 1];
+        if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
+            let height = u16::from_be_bytes([bytes[index + 5], bytes[index + 6]]) as f64;
+            let width = u16::from_be_bytes([bytes[index + 7], bytes[index + 8]]) as f64;
+            if width > 0.0 && height > 0.0 {
+                return Some((width, height));
+            }
+            return None;
+        }
+        if matches!(marker, 0xD8 | 0xD9) || (0xD0..=0xD7).contains(&marker) {
+            index += 2;
+            continue;
+        }
+        let segment_len = u16::from_be_bytes([bytes[index + 2], bytes[index + 3]]) as usize;
+        if segment_len < 2 {
+            return None;
+        }
+        index += 2 + segment_len;
+    }
+    None
+}
+
+fn image_intrinsic_size(src: &str) -> Option<(f64, f64)> {
+    let bytes = if let Some((mime, bytes)) = decode_data_uri(src) {
+        if mime.contains("png") || mime.contains("jpeg") || mime.contains("jpg") {
+            bytes
+        } else {
+            return None;
+        }
+    } else {
+        std::fs::read(src).ok()?
+    };
+    if let Some(size) = png_dimensions(&bytes) {
+        return Some(size);
+    }
+    jpeg_dimensions(&bytes)
+}
+
+fn collect_flowable_paragraphs(flowables: &[Flowable], out: &mut Vec<String>) {
+    for flowable in flowables {
+        match flowable {
+            Flowable::Text(text) => {
+                let joined: String = text.runs.iter().map(|run| run.text.as_str()).collect();
+                let trimmed = joined.trim();
+                if !trimmed.is_empty() {
+                    out.push(trimmed.to_string());
+                }
+            }
+            Flowable::Heading(heading) => {
+                let trimmed = heading.title.trim();
+                if !trimmed.is_empty() {
+                    out.push(trimmed.to_string());
+                }
+            }
+            Flowable::List(list) => {
+                for item in &list.items {
+                    collect_flowable_paragraphs(&item.body, out);
+                }
+            }
+            Flowable::Group(group) => collect_flowable_paragraphs(&group.parts, out),
+            Flowable::Figure(figure) => collect_flowable_paragraphs(&figure.parts, out),
+            Flowable::Table(table) => {
+                for row in table.table.header.iter().chain(table.table.body.iter()) {
+                    for cell in &row.cells {
+                        if !cell.blocks.is_empty() {
+                            collect_flowable_paragraphs(&cell.blocks, out);
+                        } else {
+                            for paragraph in &cell.paragraphs {
+                                let trimmed = paragraph.trim();
+                                if !trimmed.is_empty() {
+                                    out.push(trimmed.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Resolves generated-content placeholders in a compiled FO flowable list:
 /// `{{page-number-citation:<ref>}}` and
 /// `{{page-number-citation-last:<ref>}}` against `targets` (target name ->
@@ -4691,6 +5161,7 @@ fn resolve_flowable_placeholders(
                     for paragraph in &mut cell.paragraphs {
                         *paragraph = resolve(paragraph);
                     }
+                    cell.blocks = resolve_placeholders(&cell.blocks, targets, markers, page_count);
                 }
             }
             for footnote in &mut table.table.footnotes {

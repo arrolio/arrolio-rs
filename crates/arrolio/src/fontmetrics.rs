@@ -66,6 +66,7 @@ impl AfmMetrics {
         let mut cap_height = 700.0;
         let mut widths = HashMap::new();
         let mut glyph_names: HashMap<String, u32> = HashMap::new();
+        let mut unicode_widths: Vec<(char, f64)> = Vec::new();
         let mut kern_records: Vec<(String, String, f64)> = Vec::new();
         for line in source.lines() {
             if let Some(value) = line.strip_prefix("Ascender ") {
@@ -76,9 +77,16 @@ impl AfmMetrics {
                 cap_height = value.trim().parse().unwrap_or(cap_height);
             } else if line.starts_with("C ") {
                 if let Some((code, width)) = parse_char_metric(line) {
-                    widths.insert(code, width);
+                    if code >= 0 {
+                        widths.insert(code as u32, width);
+                        if let Some(name) = parse_char_name(line) {
+                            glyph_names.insert(name.to_string(), code as u32);
+                        }
+                    }
                     if let Some(name) = parse_char_name(line) {
-                        glyph_names.insert(name.to_string(), code);
+                        if let Some(character) = glyph_name_char(name) {
+                            unicode_widths.push((character, width));
+                        }
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("KPX ") {
@@ -91,6 +99,9 @@ impl AfmMetrics {
                     }
                 }
             }
+        }
+        for (character, width) in unicode_widths {
+            widths.insert(character as u32, width);
         }
         let mut kern_pairs = HashMap::new();
         for (left, right, value) in kern_records {
@@ -183,7 +194,7 @@ impl AfmMetrics {
     }
 }
 
-fn parse_char_metric(line: &str) -> Option<(u32, f64)> {
+fn parse_char_metric(line: &str) -> Option<(i64, f64)> {
     let mut code = None;
     let mut width = None;
     for field in line.split(';') {
@@ -195,9 +206,61 @@ fn parse_char_metric(line: &str) -> Option<(u32, f64)> {
         }
     }
     match (code, width) {
-        (Some(code), Some(width)) if code >= 0 => Some((code as u32, width)),
+        (Some(code), Some(width)) => Some((code, width)),
         _ => None,
     }
+}
+
+/// Maps Adobe glyph names used by Windows-1252 / XSL-FO text to Unicode
+/// so standard-14 AFM metrics resolve non-ASCII characters (copyright,
+/// dashes, curly quotes, …) instead of falling back to a 0.5em guess.
+fn glyph_name_char(name: &str) -> Option<char> {
+    Some(match name {
+        "exclamdown" => '\u{00a1}',
+        "cent" => '\u{00a2}',
+        "sterling" => '\u{00a3}',
+        "currency" => '\u{00a4}',
+        "yen" => '\u{00a5}',
+        "brokenbar" => '\u{00a6}',
+        "section" => '\u{00a7}',
+        "dieresis" => '\u{00a8}',
+        "copyright" => '\u{00a9}',
+        "ordfeminine" => '\u{00aa}',
+        "guillemotleft" => '\u{00ab}',
+        "logicalnot" => '\u{00ac}',
+        "registered" => '\u{00ae}',
+        "macron" => '\u{00af}',
+        "degree" => '\u{00b0}',
+        "plusminus" => '\u{00b1}',
+        "twosuperior" => '\u{00b2}',
+        "threesuperior" => '\u{00b3}',
+        "acute" => '\u{00b4}',
+        "mu" => '\u{00b5}',
+        "paragraph" => '\u{00b6}',
+        "periodcentered" => '\u{00b7}',
+        "cedilla" => '\u{00b8}',
+        "onesuperior" => '\u{00b9}',
+        "ordmasculine" => '\u{00ba}',
+        "guillemotright" => '\u{00bb}',
+        "onequarter" => '\u{00bc}',
+        "onehalf" => '\u{00bd}',
+        "threequarters" => '\u{00be}',
+        "questiondown" => '\u{00bf}',
+        "nbspace" | "nonbreakingspace" => '\u{00a0}',
+        "multiply" => '\u{00d7}',
+        "divide" => '\u{00f7}',
+        "Euro" => '\u{20ac}',
+        "quoteleft" => '\u{2018}',
+        "quoteright" => '\u{2019}',
+        "quotedblleft" => '\u{201c}',
+        "quotedblright" => '\u{201d}',
+        "endash" => '\u{2013}',
+        "emdash" => '\u{2014}',
+        "bullet" => '\u{2022}',
+        "ellipsis" => '\u{2026}',
+        "trademark" => '\u{2122}',
+        _ => return None,
+    })
 }
 
 fn parse_char_name(line: &str) -> Option<&str> {

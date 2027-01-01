@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 env:
-  LEPTRIS_REF: v1.10.37
+  LEPTRIS_REF: v1.10.38
   # libleptris >= 1.9.470 includes <unistd.h> for getcwd() in uri_base.c;
   # the leptris crate's wasm shim does not ship it.
   CFLAGS_wasm32_unknown_unknown: "-I${{ github.workspace }}/.github/wasm-shim"

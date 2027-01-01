@@ -155,6 +155,7 @@ struct SequenceState {
     title_template: Option<String>,
     force_page_count: Option<String>,
     page_number_format: Option<String>,
+    static_content: BTreeMap<String, (String, Option<Alignment>)>,
 }
 
 impl Default for SequenceState {
@@ -168,17 +169,44 @@ impl Default for SequenceState {
             title_template: None,
             force_page_count: None,
             page_number_format: None,
+            static_content: BTreeMap::new(),
         }
     }
 }
 
 impl SequenceState {
-    fn apply(&self, page: &mut PageBuilder) {
+    fn apply(&self, page: &mut PageBuilder, furniture: Option<(Option<String>, Option<String>)>) {
         page.role = self.role.clone();
-        page.header_template = self.header_template.clone();
-        page.footer_template = self.footer_template.clone();
-        page.header_align = self.header_align;
-        page.footer_align = self.footer_align;
+        let before_name = furniture.as_ref().and_then(|(before, _)| before.as_deref());
+        let after_name = furniture.as_ref().and_then(|(_, after)| after.as_deref());
+        let (header_template, header_align) =
+            match before_name.and_then(|name| self.static_content.get(name)) {
+                Some((text, align)) => (
+                    if text.is_empty() {
+                        None
+                    } else {
+                        Some(text.clone())
+                    },
+                    align.or(self.header_align),
+                ),
+                None => (self.header_template.clone(), self.header_align),
+            };
+        let (footer_template, footer_align) =
+            match after_name.and_then(|name| self.static_content.get(name)) {
+                Some((text, align)) => (
+                    if text.is_empty() {
+                        None
+                    } else {
+                        Some(text.clone())
+                    },
+                    align.unwrap_or(self.footer_align),
+                ),
+                None => (self.footer_template.clone(), self.footer_align),
+            };
+        page.header_template = header_template;
+        page.footer_template = footer_template;
+        page.header_align = header_align;
+        page.footer_align = footer_align;
         page.title_template = self.title_template.clone();
         page.page_number_format = self.page_number_format.clone();
     }
@@ -661,8 +689,9 @@ struct PageGeometrySet {
 impl PageGeometrySet {
     /// Resolves the geometry for `page_number`. `blank` marks a page that
     /// ends up with no content (e.g. inserted by `force-page-count`), which
-    /// selects a `:blank` master when one exists.
-    fn for_page_with_blank(&self, page_number: u32, blank: bool) -> &PageGeometry {
+    /// selects a `:blank` master when one exists. `first` marks the first
+    /// page of an XSL-FO page sequence (`page-position="first"`).
+    fn for_page_with_blank(&self, page_number: u32, blank: bool, first: bool) -> &PageGeometry {
         let mut chosen = &self.base;
         let parity = if page_number.is_multiple_of(2) {
             "left"
@@ -680,7 +709,7 @@ impl PageGeometrySet {
                 chosen = geometry;
             }
         }
-        if page_number == 1 {
+        if first || page_number == 1 {
             if let Some(geometry) = self.pseudo.get("first") {
                 chosen = geometry;
             }
@@ -699,6 +728,9 @@ struct PageGeometries {
     base_name: String,
     base: PageGeometrySet,
     named: BTreeMap<String, PageGeometrySet>,
+    /// `region-before` / `region-after` region names (flow names) per
+    /// page-master key, used to select the matching `fo:static-content`.
+    region_names: BTreeMap<String, (Option<String>, Option<String>)>,
 }
 
 impl PageGeometries {
@@ -707,8 +739,23 @@ impl PageGeometries {
         let mut pseudo = BTreeMap::new();
         let mut named_bases: BTreeMap<String, PageGeometry> = BTreeMap::new();
         let mut named_pseudo: BTreeMap<String, BTreeMap<String, PageGeometry>> = BTreeMap::new();
+        let mut region_names: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
+        let region_names_of = |page_master: &PageMaster| {
+            (
+                page_master
+                    .regions
+                    .get("before")
+                    .map(|region| region.name.clone()),
+                page_master
+                    .regions
+                    .get("after")
+                    .map(|region| region.name.clone()),
+            )
+        };
+        region_names.insert(page_master_name.to_string(), region_names_of(master));
         if let Some(spec) = layout_spec {
             for (key, page_master) in &spec.page_masters {
+                region_names.insert(key.clone(), region_names_of(page_master));
                 let (name, pseudo_class) = match key.split_once(':') {
                     Some((name, rest)) => (name, Some(rest)),
                     None => (key.as_str(), None),
@@ -753,6 +800,7 @@ impl PageGeometries {
                 pseudo,
             },
             named,
+            region_names,
         }
     }
 
@@ -779,8 +827,24 @@ impl PageGeometries {
         page_name: Option<&str>,
         page_number: u32,
         blank: bool,
+        first: bool,
     ) -> &PageGeometry {
-        self.set(page_name).for_page_with_blank(page_number, blank)
+        self.set(page_name)
+            .for_page_with_blank(page_number, blank, first)
+    }
+
+    /// Region names (`region-before`, `region-after`) for the page master
+    /// selected for `page_number`. Returns `None` when region metadata was
+    /// not compiled for that master.
+    fn furniture_regions(
+        &self,
+        page_name: Option<&str>,
+        page_number: u32,
+        blank: bool,
+        first: bool,
+    ) -> Option<(Option<String>, Option<String>)> {
+        let geometry = self.for_page_named(page_name, page_number, blank, first);
+        self.region_names.get(&geometry.page_master).cloned()
     }
 }
 
@@ -856,6 +920,9 @@ struct PagedState<'a> {
     page_name: Option<String>,
     /// Lifted `position: running(<name>)` flowables in document order.
     running: Vec<RunningElementAssignment>,
+    /// True while the current page is the first page of its page sequence
+    /// (`page-position="first"` pseudo master).
+    sequence_first_page: bool,
 }
 
 /// A `position: running(<name>)` flowable lifted out of the body flow: its
@@ -875,7 +942,7 @@ impl<'a> PagedState<'a> {
         columns_enabled: bool,
     ) -> Self {
         let (body, page_height, columns) = {
-            let geometry = geometries.for_page_named(None, 1, false);
+            let geometry = geometries.for_page_named(None, 1, false, false);
             let body = *geometry.body().expect("body region");
             (
                 body,
@@ -890,7 +957,7 @@ impl<'a> PagedState<'a> {
         let sequence = SequenceState::default();
         let mut current = PageBuilder::new(1, page_top);
         current.character_grid = character_grid;
-        sequence.apply(&mut current);
+        sequence.apply(&mut current, None);
         let flow_body = columns.as_ref().map_or(body, ColumnFlow::column_rect);
         Self {
             pages: Vec::new(),
@@ -909,20 +976,28 @@ impl<'a> PagedState<'a> {
             column_top: false,
             page_name: None,
             running: Vec::new(),
+            sequence_first_page: false,
         }
     }
 
     fn open_page(&mut self) {
         self.page_number += 1;
+        self.sequence_first_page = false;
         let (body, page_height, columns) = self.named_page_geometry();
         self.body = body;
         self.page_height = page_height;
         self.page_top = body.y + body.height;
         let mut next = PageBuilder::new(self.page_number, self.page_top);
         next.character_grid = self.character_grid;
-        next.discard_leading_space = true;
+        next.discard_leading_space = false;
         next.page_name = self.page_name.clone();
-        self.sequence.apply(&mut next);
+        let furniture = self.geometries.furniture_regions(
+            self.page_name.as_deref(),
+            self.page_number,
+            false,
+            self.sequence_first_page,
+        );
+        self.sequence.apply(&mut next, furniture);
         let previous = std::mem::replace(&mut self.current, next);
         self.pages.push(previous);
         self.columns = columns;
@@ -936,9 +1011,12 @@ impl<'a> PagedState<'a> {
     /// Body rect, media-box height and column flow for the active page
     /// number on the active named page.
     fn named_page_geometry(&self) -> (Rect, f64, Option<ColumnFlow>) {
-        let geometry =
-            self.geometries
-                .for_page_named(self.page_name.as_deref(), self.page_number, false);
+        let geometry = self.geometries.for_page_named(
+            self.page_name.as_deref(),
+            self.page_number,
+            false,
+            self.sequence_first_page,
+        );
         let body = *geometry.body().expect("body region");
         let columns = self
             .columns_enabled
@@ -946,6 +1024,26 @@ impl<'a> PagedState<'a> {
             .flatten()
             .map(|columns| ColumnFlow::new(columns, body));
         (body, geometry.media_box.height, columns)
+    }
+
+    /// Recomputes the active page geometry after the page number or named
+    /// page master changed on a fresh page.
+    fn refresh_page_geometry(&mut self) {
+        let (body, page_height, columns) = self.named_page_geometry();
+        self.body = body;
+        self.page_height = page_height;
+        self.page_top = body.y + body.height;
+        self.columns = columns;
+        self.column_top = false;
+        self.flow_body = self
+            .columns
+            .as_ref()
+            .map_or(self.body, ColumnFlow::column_rect);
+        self.current.page_name = self.page_name.clone();
+        self.current.number = self.page_number;
+        self.current.cursor = self.page_top;
+        self.current.previous_space_after = 0.0;
+        self.current.fresh = true;
     }
 
     /// Switches the active named page (CSS `page: <name>`). A page that
@@ -987,6 +1085,13 @@ impl<'a> PagedState<'a> {
             self.current.cursor = self.page_top;
             self.current.previous_space_after = 0.0;
             self.current.fresh = true;
+            let furniture = self.geometries.furniture_regions(
+                self.page_name.as_deref(),
+                self.page_number,
+                false,
+                self.sequence_first_page,
+            );
+            self.sequence.apply(&mut self.current, furniture);
         } else {
             self.open_page();
         }
@@ -1055,22 +1160,36 @@ impl<'a> PagedState<'a> {
             title_template: sequence.title_template.clone(),
             force_page_count: sequence.force_page_count.clone(),
             page_number_format: sequence.page_number_format.clone(),
+            static_content: sequence.static_content.clone(),
         };
+        let role = sequence.role.clone();
+        let role_known = self.geometries.has_named(&role);
         if !(self.current.fresh && self.current.items.is_empty()) {
             self.open_page();
         }
+        self.page_name = if role_known { Some(role) } else { None };
         if let Some(initial) = sequence.initial_page_number {
             self.page_number = initial;
             self.current.number = initial;
         }
+        self.sequence_first_page = true;
+        self.refresh_page_geometry();
+        let furniture = self.geometries.furniture_regions(
+            self.page_name.as_deref(),
+            self.page_number,
+            false,
+            self.sequence_first_page,
+        );
         let state = self.sequence.clone();
-        state.apply(&mut self.current);
+        state.apply(&mut self.current, furniture);
         self.current.discard_leading_space = false;
         self.current.previous_space_after = 0.0;
     }
 
     fn into_pages(mut self) -> (Vec<PageBuilder>, Vec<RunningElementAssignment>) {
-        self.pages.push(self.current);
+        if !(self.current.fresh && self.current.items.is_empty() && !self.pages.is_empty()) {
+            self.pages.push(self.current);
+        }
         (self.pages, self.running)
     }
 
@@ -1650,6 +1769,9 @@ fn emit_at(
     width: f64,
     context: EmitContext<'_>,
 ) -> f64 {
+    let (margin_left, margin_right) = flowable.horizontal_margins();
+    let x = x + margin_left;
+    let width = (width - margin_left - margin_right).max(0.0);
     match flowable {
         Flowable::Text(text) => emit_text(page, text, x, y, width, context),
         Flowable::Heading(heading) => emit_text(page, heading.text(), x, y, width, context),
@@ -1684,6 +1806,36 @@ fn emit_text(
     let (block, consumed) = flowable.emit(x, y, width);
     if let Some(block) = block {
         emit_placed_text(page, &block, &flowable.style, context.page_height);
+    } else if let Some(anchor_id) = flowable.anchor_id.as_deref() {
+        // An empty anchored flowable still records its page target so
+        // `fo:page-number-citation` can resolve against it.
+        let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+        let top_y = context.page_height - y;
+        page.items.push(PageItem::Text(crate::psm::TextBlock {
+            id: box_id.clone(),
+            role: None,
+            rect: Rect {
+                x,
+                y: top_y,
+                width: 0.0,
+                height: 0.0,
+            },
+            lines: Vec::new(),
+            style: Some(style_from_text_style(&flowable.style)),
+            character_grid: page.character_grid,
+            layer: None,
+        }));
+        page.anchors.push(crate::psm::Anchor {
+            id: Some(format!("anchor-{box_id}")),
+            source: crate::psm::AnchorSource {
+                node: anchor_id.to_string(),
+                offset_range: [0, 0],
+            },
+            page: page.number,
+            box_id,
+            glyph_range: Some([0, 0]),
+            kind: crate::psm::AnchorKind::Structure,
+        });
     }
     consumed
 }
@@ -2106,26 +2258,25 @@ fn emit_table(
                     context.page_height,
                 )));
             }
-            PlacedBox::Image(_) => {
-                let mut extra = serde_json::Map::new();
-                extra.insert(
-                    "box_kind".to_string(),
-                    serde_json::Value::String("image".to_string()),
-                );
-                extra.insert(
-                    "region".to_string(),
-                    serde_json::Value::String("body".to_string()),
-                );
-                push_diagnostic(
-                    &mut page.diagnostics,
-                    "ARO-PSM-003",
-                    Severity::Error,
-                    DiagnosticStage::Psm,
-                    Some(page.number),
-                    "unsupported placed box kind `image` during PSM emission; box skipped"
-                        .to_string(),
-                    extra,
-                );
+            PlacedBox::Image(placed) => {
+                let rect = Rect {
+                    x: placed.x,
+                    y: context.page_height - (placed.y + placed.height),
+                    width: placed.width,
+                    height: placed.height,
+                };
+                page.items.push(PageItem::Image(Image {
+                    id: box_id,
+                    role: None,
+                    rect,
+                    image: ImageRef {
+                        resource: placed.src,
+                        alt: placed.alt,
+                        width: None,
+                        height: None,
+                    },
+                    style: None,
+                }));
             }
             PlacedBox::RotatedText(_) => {
                 let mut extra = serde_json::Map::new();
@@ -2407,7 +2558,7 @@ pub(crate) fn to_psm_block(
         let drop = slot_height - block.line_height;
         let baseline_y = top_y + offset + ascender + drop;
         let indent = if index == 0 {
-            0.0
+            block.first_line_indent
         } else {
             block.hanging_indent
         };
@@ -3446,7 +3597,7 @@ fn build_document(
         let active_master = layout_spec
             .and_then(|spec| spec.page_masters.get(page_master_key))
             .unwrap_or(master);
-        let geometry = geometries.for_page_named(page_name.as_deref(), number, blank_page);
+        let geometry = geometries.for_page_named(page_name.as_deref(), number, blank_page, false);
         let page_width = geometry.media_box.width;
         let page_height = geometry.media_box.height;
         let body = *geometry.body().expect("body region");

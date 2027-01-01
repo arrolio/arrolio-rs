@@ -580,7 +580,7 @@ fn scan_breaks(
     for (global_index, &character) in chars.iter().enumerate() {
         let (run_index, _) = owners[global_index];
         let run = &runs[run_index];
-        if character == '\n' || character == '\u{200b}' {
+        if character == '\n' || character == '\u{2028}' || character == '\u{200b}' {
             widths.push(0.0);
             base_widths.push(0.0);
             continue;
@@ -643,7 +643,7 @@ fn scan_breaks(
         }
     }
     for (global_index, &character) in chars.iter().enumerate() {
-        if character == '\n' {
+        if character == '\n' || character == '\u{2028}' {
             if let Some(&(run_index, char_offset)) = owners.get(global_index) {
                 pending.push((
                     global_index,
@@ -736,6 +736,27 @@ fn line_width_for(scan: &BreakScan, start_index: usize, end_index: usize) -> f64
     scan.line_width_with_hyphen(start_cut, end_cut, hyphen_width)
 }
 
+/// Width used for line-fitting decisions: like [`line_width_for`] but
+/// ignores trailing spaces at the break opportunity (FOP does not count
+/// the space a line breaks at against the line measure).
+fn line_fit_width(scan: &BreakScan, start_index: usize, end_index: usize) -> f64 {
+    if start_index >= end_index {
+        return 0.0;
+    }
+    let start_cut = scan.cuts.get(start_index).copied().unwrap_or(0);
+    let end_cut = scan
+        .cuts
+        .get(end_index)
+        .copied()
+        .unwrap_or(scan.chars.len());
+    let mut trimmed_end = end_cut.min(scan.chars.len());
+    while trimmed_end > start_cut && matches!(scan.chars[trimmed_end - 1], ' ' | '\t') {
+        trimmed_end -= 1;
+    }
+    let hyphen_width = scan.hyphen_widths.get(end_index).copied().unwrap_or(0.0);
+    scan.line_width_with_hyphen(start_cut, trimmed_end, hyphen_width)
+}
+
 /// First-fit greedy line layout (linear time, FOP's default).
 pub fn greedy_layout(
     runs: &[ParagraphRun],
@@ -773,6 +794,20 @@ pub(crate) fn greedy_layout_with_measure(
     direction: Option<RunDirection>,
     measure: &dyn InlineMeasure,
 ) -> Vec<Line> {
+    greedy_layout_with_measure_widths(runs, measurer, width, width, align, direction, measure)
+}
+
+/// Greedy line layout where the first line has a different available
+/// `first_width` (XSL-FO `text-indent`); subsequent lines use `width`.
+pub(crate) fn greedy_layout_with_measure_widths(
+    runs: &[ParagraphRun],
+    measurer: &GlyphMeasurer,
+    width: f64,
+    first_width: f64,
+    align: Alignment,
+    direction: Option<RunDirection>,
+    measure: &dyn InlineMeasure,
+) -> Vec<Line> {
     let mut scan = scan_breaks(runs, measurer, measure);
     if scan.opportunities.len() <= 1 {
         return Vec::new();
@@ -781,6 +816,7 @@ pub(crate) fn greedy_layout_with_measure(
     let mut line_start = 0usize;
     let mut index = 1usize;
     while index < scan.opportunities.len() {
+        let line_width = if line_start == 0 { first_width } else { width };
         if scan.opportunities[index].kind == BreakKind::Forced {
             let width_used = line_width_for(&scan, line_start, index);
             emit_line(
@@ -790,7 +826,7 @@ pub(crate) fn greedy_layout_with_measure(
                 index,
                 runs,
                 measurer,
-                width,
+                line_width,
                 align,
                 true,
                 measure,
@@ -813,7 +849,7 @@ pub(crate) fn greedy_layout_with_measure(
             index += 2;
             continue;
         }
-        let overflow = line_width_for(&scan, line_start, index) > width;
+        let overflow = line_fit_width(&scan, line_start, index) > line_width;
         if overflow && index - line_start > 1 {
             let width_used = line_width_for(&scan, line_start, index - 1);
             emit_line(
@@ -823,7 +859,7 @@ pub(crate) fn greedy_layout_with_measure(
                 index - 1,
                 runs,
                 measurer,
-                width,
+                line_width,
                 align,
                 false,
                 measure,
@@ -843,6 +879,7 @@ pub(crate) fn greedy_layout_with_measure(
         if last.width_before > previous_width || lines.is_empty() {
             let end_index = scan.opportunities.len() - 1;
             let width_used = line_width_for(&scan, line_start, end_index);
+            let last_width = if line_start == 0 { first_width } else { width };
             emit_line(
                 &mut lines,
                 &scan.opportunities,
@@ -850,7 +887,7 @@ pub(crate) fn greedy_layout_with_measure(
                 end_index,
                 runs,
                 measurer,
-                width,
+                last_width,
                 align,
                 true,
                 measure,

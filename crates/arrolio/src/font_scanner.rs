@@ -1,7 +1,7 @@
 //! Scans font directories for TrueType files and indexes family names to
 //! file paths, mirroring Ruby `Arrolio::FontScanner`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -99,8 +99,9 @@ impl FontScanner {
     /// `*.TTF` files and rebuilds the index (first path wins).
     pub fn build_index(&mut self) -> &HashMap<String, String> {
         let mut index = HashMap::new();
+        let mut regular_keys = HashSet::new();
         for directory in &self.directories {
-            scan_directory(directory, &mut index);
+            scan_directory(directory, &mut index, &mut regular_keys);
         }
         self.index = Some(index);
         match &self.index {
@@ -110,14 +111,18 @@ impl FontScanner {
     }
 }
 
-fn scan_directory(directory: &Path, index: &mut HashMap<String, String>) {
+fn scan_directory(
+    directory: &Path,
+    index: &mut HashMap<String, String>,
+    regular_keys: &mut HashSet<String>,
+) {
     let mut files = Vec::new();
     collect_files(directory, &mut files);
     files.sort();
     for extension in ["ttf", "TTF"] {
         for path in &files {
             if path.extension().and_then(OsStr::to_str) == Some(extension) {
-                add_to_index(path, index);
+                add_to_index(path, index, regular_keys);
             }
         }
     }
@@ -147,21 +152,37 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn add_to_index(path: &Path, index: &mut HashMap<String, String>) {
+fn add_to_index(
+    path: &Path,
+    index: &mut HashMap<String, String>,
+    regular_keys: &mut HashSet<String>,
+) {
     let Some(info) = read_font_info(path) else {
         return;
     };
     let path_text = path.to_string_lossy().into_owned();
+    // A regular-weight upright face owns its family-name keys. Styled files
+    // (Bold/Italic) are encountered alphabetically first for several
+    // families ("Arial Bold.ttf" < "Arial.ttf"), so without this preference
+    // the family lookup would embed the Bold face for regular text.
+    let is_regular = info.style_suffix.is_none() && info.weight.unwrap_or(400) < 600;
+    let mut insert = |index: &mut HashMap<String, String>, key: String| {
+        if is_regular {
+            if regular_keys.insert(key.clone()) {
+                index.insert(key, path_text.clone());
+            }
+        } else {
+            index.entry(key).or_insert_with(|| path_text.clone());
+        }
+    };
     for name in info.names {
-        index.entry(name).or_insert_with(|| path_text.clone());
+        insert(index, name);
     }
     if let (Some(family), Some(style_suffix)) = (info.family.as_ref(), info.style_suffix.as_ref()) {
-        index
-            .entry(format!("{family} {style_suffix}"))
-            .or_insert_with(|| path_text.clone());
+        insert(index, format!("{family} {style_suffix}"));
     }
     if let Some(family) = info.family {
-        index.entry(family).or_insert(path_text);
+        insert(index, family);
     }
 }
 
