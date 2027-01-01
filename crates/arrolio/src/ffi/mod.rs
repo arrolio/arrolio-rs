@@ -532,6 +532,12 @@ impl LayoutStreamSession {
 pub fn idml_frame_json(bytes: &[u8]) -> Result<String> {
     let parsed = crate::idml_frame::parse_idml_frame(bytes)?;
     let mut text = crate::canonical::canonical_json(&parsed.frame_document)?;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    Ok(text)
+}
+
 /// Options decoded for the pure-Rust FO → PDF entry point.
 #[derive(Debug, Clone, Default)]
 pub struct FoPdfCallOptions {

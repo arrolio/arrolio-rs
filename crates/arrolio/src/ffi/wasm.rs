@@ -161,8 +161,6 @@ pub fn format_model_language(input: &str) -> Result<String, JsValue> {
     ffi::format_model_language(input).map_err(js_error)
 }
 
-/// Runs a streaming layout session from JSON Lines events and returns the
-/// canonical PageEvent JSON Lines.
 /// Parses an IDML package into canonical frame document JSON.
 #[wasm_bindgen]
 pub fn idml_frame_json(bytes: &[u8]) -> Result<String, JsValue> {
@@ -185,6 +183,8 @@ pub fn idml_frame_pdf(bytes: &[u8]) -> Result<Vec<u8>, JsValue> {
 #[wasm_bindgen]
 pub fn idml_frame_roundtrip(frame_json: &str) -> Result<String, JsValue> {
     ffi::idml_frame_roundtrip(frame_json).map_err(js_error)
+}
+
 /// Renders XSL-FO 1.1 XML directly to PDF bytes.
 #[wasm_bindgen]
 pub fn render_fo_pdf(fo_xml: &str, options_json: Option<String>) -> Result<Vec<u8>, JsValue> {

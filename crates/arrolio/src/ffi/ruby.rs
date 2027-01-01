@@ -111,6 +111,8 @@ fn idml_frame_pdf(bytes: Vec<u8>) -> Result<RString, Error> {
 
 fn idml_frame_roundtrip(frame_json: String) -> Result<String, Error> {
     ffi::idml_frame_roundtrip(&frame_json).map_err(runtime_error)
+}
+
 fn render_fo_pdf(fo_xml: String, options_json: Option<String>) -> Result<RString, Error> {
     let bytes = ffi::render_fo_pdf(&fo_xml, options_json.as_deref()).map_err(runtime_error)?;
     Ok(ruby().str_from_slice(&bytes))
