@@ -36,6 +36,7 @@ thiserror = { workspace = true }
 eikogram-pdf = { workspace = true }
 leptris = { workspace = true }
 moxml = { workspace = true }
+regex = { workspace = true }
 parsanol = { workspace = true }
 ttf-parser = { workspace = true }
 png = { workspace = true }

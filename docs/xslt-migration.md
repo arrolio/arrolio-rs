@@ -73,14 +73,28 @@ The non-CSA flavor XSL stylesheets use a small set of Java helpers and
 extension registrations. The Rust shim is implemented on the moxml
 `ExtensionFunctions` API (`moxml::extension`):
 
-- EXSLT node-set mapping (`exsl:node-set`) for result-tree fragments;
-- string/case helpers (`replaceAll`, `matches`, case conversion) used by
-  OIML/WMO/IALA/EVS/ELF stylesheets;
-- per-render Variables state exposed to extension callbacks (reset for every
-  render so no state leaks across documents/threads);
+- EXSLT node-set mapping: `normalize_stylesheet` rewrites legacy
+  `xalan:nodeset`/`xalan:tokenize` calls to `exsl:node-set`/`str:tokenize`
+  and injects the EXSLT namespaces at compile time (the source XSL files are
+  untouched);
+- Java helper functions registered per transform: `java:replaceAll`,
+  `java:matches`, `java:toUpperCase`, `java:toLowerCase`, `java:trim`,
+  `java:endsWith`, `java:startsWith` and `java:java.lang.String.new`;
+- per-render Variables state: `java:org.metanorma.fop.global.Variables.getVariable`
+  and `.setVariable` use a map created inside each transform's
+  `ExtensionFunctions` registry and dropped with it (`getVariable('num')`
+  defaults to `1`, matching mn2pdf's Java helper; no state leaks across
+  documents or threads);
 - FOP `fox:`/`pdf:` and Antenna House `axf:` output extensions mapped by
   Arrolio's FO front end and AXF catalog (186 entries; unsupported constructs
   emit typed diagnostics, never silent drops).
+
+Known upstream limitation: libleptris's XSLT match-pattern evaluation does
+not currently resolve top-level stylesheet variables referenced in pattern
+predicates (for example IALA's `match="mn:sections[$iala_is_rescirc]"`), so
+composite flavor parity for such stylesheets waits on the leptris XSLT
+change; single-stylesheet transforms and the extension helpers above are
+covered by tests.
 
 XSL files remain the input source contract: Arrolio does not rewrite or
 vendor flavor logic into the core engine or gem.

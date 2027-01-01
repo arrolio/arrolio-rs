@@ -1,0 +1,9 @@
+# cargo-audit configuration (read by rustsec/audit-check and local cargo audit).
+[advisories]
+# RUSTSEC-2026-0387: crypto-bigint 0.5.5 timing variability, pulled
+# transitively by moxml 0.1.29 through elliptic-curve 0.13 (p256/p384/p521).
+# In arrolio those crates are used only by moxml's signature *verification*
+# over public inputs, never for secret-key operations; the patched 0.7.x
+# line is semver-incompatible with elliptic-curve 0.13 until moxml updates
+# its signature dependencies.
+ignore = ["RUSTSEC-2026-0387"]

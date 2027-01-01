@@ -89,3 +89,90 @@ fn legacy_xalan_nodeset_stylesheets_are_normalized_to_exslt() {
         transformed.output
     );
 }
+
+#[test]
+fn metanorma_java_extension_helpers_are_registered_per_transform() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:java="http://xml.apache.org/xalan/java">
+  <xsl:template match="/">
+    <out upper="{java:toUpperCase('hello')}" lower="{java:toLowerCase('WORLD')}"
+         trimmed="{java:trim('  x  ')}" replaced="{java:replaceAll(java:java.lang.String.new('a1b2'), '\d', '')}"
+         matched="{java:matches('abc123', '\d+')}" ended="{java:endsWith('report.pdf', '.pdf')}"/>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let transformed = transform("<doc/>", sheet, &BTreeMap::new()).expect("java helpers transform");
+    assert!(
+        transformed.output.contains("upper=\"HELLO\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("lower=\"world\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("trimmed=\"x\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("replaced=\"ab\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("matched=\"true\""),
+        "{}",
+        transformed.output
+    );
+    assert!(
+        transformed.output.contains("ended=\"true\""),
+        "{}",
+        transformed.output
+    );
+}
+
+#[test]
+fn metanorma_variables_state_is_per_transform() {
+    let sheet = r#"<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:java="http://xml.apache.org/xalan/java">
+  <xsl:template match="/">
+    <out>
+      <default><xsl:value-of select="java:org.metanorma.fop.global.Variables.getVariable('num')"/></default>
+      <set><xsl:value-of select="java:org.metanorma.fop.global.Variables.setVariable('num', '7')"/></set>
+      <after><xsl:value-of select="java:org.metanorma.fop.global.Variables.getVariable('num')"/></after>
+      <missing><xsl:value-of select="java:org.metanorma.fop.global.Variables.getVariable('other')"/></missing>
+    </out>
+  </xsl:template>
+</xsl:stylesheet>"#;
+    let first = transform("<doc/>", sheet, &BTreeMap::new()).expect("variables transform");
+    assert!(
+        first.output.contains("<default>1</default>"),
+        "{}",
+        first.output
+    );
+    assert!(
+        first.output.contains("<after>7</after>"),
+        "{}",
+        first.output
+    );
+    assert!(
+        first.output.contains("<missing></missing>") || first.output.contains("<missing/>"),
+        "{}",
+        first.output
+    );
+    let second = transform("<doc/>", sheet, &BTreeMap::new()).expect("fresh transform");
+    assert!(
+        second.output.contains("<default>1</default>"),
+        "{}",
+        second.output
+    );
+    assert!(
+        second.output.contains("<after>7</after>"),
+        "{}",
+        second.output
+    );
+}
