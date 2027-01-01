@@ -123,7 +123,7 @@ impl RasterImage {
     /// helpers and preview export use the same composite).
     pub fn to_rgb_on_white(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.width as usize * self.height as usize * 3);
-        for pixel in self.pixels.chunks_exact(4) {
+        for pixel in self.pixels.as_chunks::<4>().0 {
             let alpha = u32::from(pixel[3]);
             for channel in &pixel[..3] {
                 out.push(((u32::from(*channel) * alpha + 255 * (255 - alpha)) / 255) as u8);
@@ -134,8 +134,10 @@ impl RasterImage {
 
     /// Rec. 601 luma values on white, one byte per pixel.
     pub fn to_gray(&self) -> Vec<u8> {
-        self.to_rgb_on_white()
-            .chunks_exact(3)
+        let rgb = self.to_rgb_on_white();
+        rgb.as_chunks::<3>()
+            .0
+            .iter()
             .map(|rgb| {
                 ((u32::from(rgb[0]) * 299
                     + u32::from(rgb[1]) * 587
@@ -193,7 +195,7 @@ fn validate_dimensions(width: u32, height: u32) -> Result<u64> {
 
 fn expand_rgb(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() / 3 * 4);
-    for pixel in data.chunks_exact(3) {
+    for pixel in data.as_chunks::<3>().0 {
         out.extend_from_slice(pixel);
         out.push(255);
     }
@@ -210,7 +212,7 @@ fn expand_gray(data: &[u8]) -> Vec<u8> {
 
 fn expand_gray_alpha(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() * 2);
-    for pixel in data.chunks_exact(2) {
+    for pixel in data.as_chunks::<2>().0 {
         out.extend_from_slice(&[pixel[0], pixel[0], pixel[0], pixel[1]]);
     }
     out
@@ -289,8 +291,10 @@ pub fn compare_rasters(
     let mut max_channel_difference = 0u8;
     for (left, right) in ours
         .pixels
-        .chunks_exact(4)
-        .zip(theirs.pixels.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(theirs.pixels.as_chunks::<4>().0.iter())
     {
         let left_rgb = composite_pixel(left);
         let right_rgb = composite_pixel(right);
@@ -338,8 +342,10 @@ pub fn diff_mask(
     let mut pixels = Vec::with_capacity(ours.pixels.len());
     for (left, right) in ours
         .pixels
-        .chunks_exact(4)
-        .zip(theirs.pixels.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(theirs.pixels.as_chunks::<4>().0.iter())
     {
         if pixel_difference(left, right) > options.channel_tolerance {
             pixels.extend_from_slice(&[255, 0, 0, 255]);
