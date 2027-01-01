@@ -690,6 +690,9 @@ pub struct PageSequenceStart {
     pub title_template: Option<String>,
     /// XSL-FO `force-page-count` (`end-on-even`, `end-on-odd`, …).
     pub force_page_count: Option<String>,
+    /// XSL-FO page-number `format` token (for example `一` for Japanese
+    /// numerals); absent means decimal digits.
+    pub page_number_format: Option<String>,
 }
 
 impl PageSequenceStart {
@@ -703,6 +706,7 @@ impl PageSequenceStart {
             initial_page_number: None,
             title_template: None,
             force_page_count: None,
+            page_number_format: None,
         }
     }
 
@@ -738,6 +742,11 @@ impl PageSequenceStart {
 
     pub fn with_title_template(mut self, template: impl Into<String>) -> Self {
         self.title_template = Some(template.into());
+        self
+    }
+
+    pub fn with_page_number_format(mut self, format: impl Into<String>) -> Self {
+        self.page_number_format = Some(format.into());
         self
     }
 

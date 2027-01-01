@@ -27,7 +27,10 @@
 //!   <region> }` plus `Generated.extra["static_content"]`; the `before`/`after`
 //!   regions also become `PageSequenceStart` header/footer templates, with
 //!   `fo:page-number` compiling to `%d` and `fo:page-number-citation` to a
-//!   target spec + `{{page-number-citation:<ref-id>}}` placeholder.
+//!   target spec + `{{page-number-citation:<ref-id>}}` placeholder. The
+//!   page-sequence `format` token is carried to the engine (`一` selects the
+//!   FOP-fork Japanese kanji page-number formatter; `1`, zero-padded, roman
+//!   and alphabetic tokens are also supported).
 //! * `fo:block` style properties project to `TextStyle` where a field exists;
 //!   the full model `Style` (including `font_weight`, `font_style`,
 //!   `writing_mode`, `breaks`, `keep`, `indent`, `space`, and `extra` entries
@@ -1699,6 +1702,16 @@ impl Context {
             },
             None => None,
         };
+        let page_number_format = element
+            .attr("format")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        if let Some(format) = &page_number_format {
+            if !crate::numerals::is_supported_page_number_format(format) {
+                self.bad_value(element, "format", format);
+            }
+        }
         let mut header_template: Option<String> = None;
         let mut footer_template: Option<String> = None;
         let mut header_align: Option<Alignment> = None;
@@ -1786,6 +1799,9 @@ impl Context {
             .filter(|value| !value.is_empty())
         {
             start = start.with_force_page_count(force);
+        }
+        if let Some(format) = page_number_format {
+            start = start.with_page_number_format(format);
         }
         self.flowables.push(Flowable::PageSequence(start));
         self.flowables.extend(sequence_flowables);

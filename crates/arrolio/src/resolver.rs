@@ -507,61 +507,20 @@ fn counter_increments(generated: &Generated) -> Vec<CounterIncrement> {
 pub fn format_counter(value: i64, style: Option<&str>) -> String {
     let style = style.unwrap_or("decimal").to_ascii_lowercase();
     match style.as_str() {
-        "lower-roman" => roman(value)
+        "lower-roman" => crate::numerals::roman_numeral(value)
             .map(|text| text.to_ascii_lowercase())
             .unwrap_or_else(|| value.to_string()),
-        "upper-roman" => roman(value).unwrap_or_else(|| value.to_string()),
-        "lower-alpha" | "lower-latin" => alphabetic(value)
+        "upper-roman" => crate::numerals::roman_numeral(value).unwrap_or_else(|| value.to_string()),
+        "lower-alpha" | "lower-latin" => crate::numerals::alphabetic_numeral(value)
             .map(|text| text.to_ascii_lowercase())
             .unwrap_or_else(|| value.to_string()),
-        "upper-alpha" | "upper-latin" => alphabetic(value).unwrap_or_else(|| value.to_string()),
+        "upper-alpha" | "upper-latin" => {
+            crate::numerals::alphabetic_numeral(value).unwrap_or_else(|| value.to_string())
+        }
         "decimal-leading-zero" => format!("{value:02}"),
         "chinese" | "cjk" | "lower-chinese" | "upper-chinese" => u32::try_from(value)
             .map(crate::numerals::chinese_numeral)
             .unwrap_or_else(|_| value.to_string()),
         _ => value.to_string(),
     }
-}
-
-fn roman(mut value: i64) -> Option<String> {
-    if !(1..=3999).contains(&value) {
-        return None;
-    }
-    const TABLE: &[(i64, &str)] = &[
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut out = String::new();
-    for &(amount, symbol) in TABLE {
-        while value >= amount {
-            out.push_str(symbol);
-            value -= amount;
-        }
-    }
-    Some(out)
-}
-
-fn alphabetic(mut value: i64) -> Option<String> {
-    if value <= 0 {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    while value > 0 {
-        value -= 1;
-        bytes.push(b'a' + u8::try_from(value % 26).ok()?);
-        value /= 26;
-    }
-    bytes.reverse();
-    String::from_utf8(bytes).ok()
 }

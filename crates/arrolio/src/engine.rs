@@ -71,6 +71,8 @@ struct PageBuilder {
     /// Active named page master for this page (CSS `page: <name>`), `None`
     /// for the base master.
     page_name: Option<String>,
+    /// XSL-FO page-number `format` token active for this page.
+    page_number_format: Option<String>,
 }
 
 impl PageBuilder {
@@ -95,6 +97,7 @@ impl PageBuilder {
             title_template: None,
             character_grid: None,
             page_name: None,
+            page_number_format: None,
         }
     }
 
@@ -113,12 +116,14 @@ impl PageBuilder {
         let header_text = format_template(
             self.header_template.as_deref(),
             self.number,
+            self.page_number_format.as_deref(),
             &strings,
             &counters,
         );
         let footer_text = format_template(
             self.footer_template.as_deref(),
             self.number,
+            self.page_number_format.as_deref(),
             &strings,
             &counters,
         );
@@ -149,6 +154,7 @@ struct SequenceState {
     footer_align: Alignment,
     title_template: Option<String>,
     force_page_count: Option<String>,
+    page_number_format: Option<String>,
 }
 
 impl Default for SequenceState {
@@ -161,6 +167,7 @@ impl Default for SequenceState {
             footer_align: Alignment::Center,
             title_template: None,
             force_page_count: None,
+            page_number_format: None,
         }
     }
 }
@@ -173,6 +180,7 @@ impl SequenceState {
         page.header_align = self.header_align;
         page.footer_align = self.footer_align;
         page.title_template = self.title_template.clone();
+        page.page_number_format = self.page_number_format.clone();
     }
 }
 
@@ -183,11 +191,15 @@ impl SequenceState {
 fn format_template(
     template: Option<&str>,
     page_number: u32,
+    page_number_format: Option<&str>,
     strings: &BTreeMap<String, String>,
     counters: &BTreeMap<String, String>,
 ) -> Option<String> {
     template.map(|text| {
-        let with_page = text.replace("%d", &page_number.to_string());
+        let with_page = text.replace(
+            "%d",
+            &crate::numerals::format_page_number(page_number, page_number_format),
+        );
         let with_strings = replace_expressions(&with_page, "string(", strings);
         replace_expressions(&with_strings, "counter(", counters)
     })
@@ -1038,9 +1050,14 @@ impl<'a> PagedState<'a> {
             footer_align: sequence.footer_align,
             title_template: sequence.title_template.clone(),
             force_page_count: sequence.force_page_count.clone(),
+            page_number_format: sequence.page_number_format.clone(),
         };
         if !(self.current.fresh && self.current.items.is_empty()) {
             self.open_page();
+        }
+        if let Some(initial) = sequence.initial_page_number {
+            self.page_number = initial;
+            self.current.number = initial;
         }
         let state = self.sequence.clone();
         state.apply(&mut self.current);
