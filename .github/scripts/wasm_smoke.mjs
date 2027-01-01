@@ -83,6 +83,52 @@ assert(summary.includes('"kind":"content"'), "validate_json summary wrong");
 
 assert(pkg.detect_dialect("psm\n") === "psm", "detect_dialect returned wrong dialect");
 
+const xsltXml = '<?xml version="1.0"?><doc><title>wasm xslt</title></doc>';
+const xsltStylesheet = `<?xml version="1.0"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:java="http://xml.apache.org/xalan/java">
+  <xsl:param name="banner"/>
+  <xsl:template match="/doc">
+    <fo:root xmlns:fo="http://www.w3.org/1999/XSL/Format">
+      <fo:layout-master-set>
+        <fo:simple-page-master master-name="A4" page-width="210mm" page-height="297mm" margin="20mm">
+          <fo:region-body/>
+        </fo:simple-page-master>
+      </fo:layout-master-set>
+      <fo:page-sequence master-reference="A4">
+        <fo:flow flow-name="xsl-region-body">
+          <fo:block font-family="Times-Roman" font-size="11pt">
+            <xsl:value-of select="java:toUpperCase(/doc/title)"/>: <xsl:value-of select="$banner"/>
+          </fo:block>
+        </fo:flow>
+      </fo:page-sequence>
+    </fo:root>
+  </xsl:template>
+</xsl:stylesheet>`;
+const xsltFo = pkg.xslt_transform(xsltXml, xsltStylesheet, JSON.stringify({ banner: "wasm" }));
+assert(xsltFo.includes("WASM XSLT"), "xslt_transform missing upper-cased title");
+assert(xsltFo.includes("wasm"), "xslt_transform missing param");
+const xsltPdf = pkg.render_xslt_pdf(
+  xsltXml,
+  xsltStylesheet,
+  JSON.stringify({ banner: "wasm" }),
+  JSON.stringify({ metadata: { title: "Wasm XSLT", lang: "en" } }),
+);
+assert(xsltPdf instanceof Uint8Array, "render_xslt_pdf did not return bytes");
+assert(
+  Buffer.from(xsltPdf.subarray(0, 5)).toString("latin1") === "%PDF-",
+  "render_xslt_pdf PDF header missing",
+);
+const xsltReport = JSON.parse(
+  pkg.render_xslt_pdf_report(
+    xsltXml,
+    xsltStylesheet,
+    JSON.stringify({ banner: "wasm" }),
+    JSON.stringify({ metadata: { title: "Wasm XSLT", lang: "en" } }),
+  ),
+);
+assert(xsltReport.pages === 1, `render_xslt_pdf_report pages: ${xsltReport.pages}`);
+
 let failed = false;
 try {
   pkg.layout_json(xml, "/nonexistent/arrolio-flavor", null);

@@ -713,7 +713,6 @@ pub fn idml_frame_roundtrip(frame_json: &str) -> Result<String> {
     idml_frame_json(&package)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn xslt_params(params_json: Option<&str>) -> Result<std::collections::BTreeMap<String, String>> {
     let text = match params_json.map(str::trim) {
         None | Some("") | Some("null") => return Ok(std::collections::BTreeMap::new()),
@@ -735,14 +734,12 @@ fn xslt_params(params_json: Option<&str>) -> Result<std::collections::BTreeMap<S
 }
 
 /// Transforms XML with an XSLT stylesheet via moxml/leptris (no JVM).
-#[cfg(not(target_arch = "wasm32"))]
 pub fn xslt_transform(xml: &str, stylesheet: &str, params_json: Option<&str>) -> Result<String> {
     let params = xslt_params(params_json)?;
     Ok(crate::xslt::transform(xml, stylesheet, &params)?.output)
 }
 
 /// Transforms XML through XSLT -> XSL-FO and renders PDF bytes.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn render_xslt_pdf(
     xml: &str,
     stylesheet: &str,
@@ -756,7 +753,6 @@ pub fn render_xslt_pdf(
 }
 
 /// Transforms XML through XSLT -> FO -> PDF and returns a canonical summary.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn render_xslt_pdf_report(
     xml: &str,
     stylesheet: &str,

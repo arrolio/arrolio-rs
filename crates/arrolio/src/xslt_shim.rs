@@ -8,13 +8,44 @@
 //! `exsl:node-set` at stylesheet compile time (see [`super::xslt::normalize_stylesheet`]).
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use fancy_regex::Regex;
-use moxml::extension::{Arity, ExtensionError, ExtensionFunction, ExtensionFunctions};
+#[cfg(not(target_arch = "wasm32"))]
+use moxml::extension::{Arity, ExtensionFunction, ExtensionFunctions};
+
+/// Failure raised by the Metanorma/Xalan helper subset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionError {
+    message: String,
+}
+
+impl ExtensionError {
+    /// Creates an error with the given message.
+    pub fn new(message: impl Into<String>) -> Self {
+        ExtensionError {
+            message: message.into(),
+        }
+    }
+
+    /// The error message.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for ExtensionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ExtensionError {}
 
 const IMAGE_TOKEN_PREFIX: &str = "__arrolio_img__:";
 const DATE_TOKEN_PREFIX: &str = "__arrolio_date__:";
@@ -493,12 +524,22 @@ fn byte_array_stream(args: &[String]) -> Result<String, ExtensionError> {
     Ok(args.first().cloned().unwrap_or_default())
 }
 
+fn now_millis() -> u128 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or(0)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        0
+    }
+}
+
 fn date_new(_args: &[String]) -> Result<String, ExtensionError> {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or(0);
-    Ok(format!("{DATE_TOKEN_PREFIX}{millis}"))
+    Ok(format!("{DATE_TOKEN_PREFIX}{}", now_millis()))
 }
 
 fn date_get_time(args: &[String]) -> Result<String, ExtensionError> {
@@ -623,10 +664,30 @@ fn variables_set(
     Ok(String::new())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn moxml_extension_error(error: ExtensionError) -> moxml::extension::ExtensionError {
+    moxml::extension::ExtensionError::new(error.message())
+}
+
+/// Wraps a string-valued helper for moxml's extension-function registry.
+#[cfg(not(target_arch = "wasm32"))]
+fn native_wrap<F>(
+    handler: F,
+) -> impl Fn(&[String]) -> std::result::Result<String, moxml::extension::ExtensionError>
+       + Send
+       + Sync
+       + 'static
+where
+    F: Fn(&[String]) -> Result<String, ExtensionError> + Send + Sync + 'static,
+{
+    move |args| handler(args).map_err(moxml_extension_error)
+}
+
 /// Builds the per-transform Metanorma/Xalan Java helper function registry.
 /// The registry is created for one transform and dropped with its options;
 /// the Variables map inside is therefore per-render state and cannot leak
 /// between documents or threads.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn extension_functions() -> ExtensionFunctions {
     let variables: Arc<Mutex<BTreeMap<String, String>>> = Arc::new(Mutex::new(BTreeMap::new()));
     let get_state = Arc::clone(&variables);
@@ -635,147 +696,378 @@ pub fn extension_functions() -> ExtensionFunctions {
         .with(
             ExtensionFunction::new(
                 "java:org.metanorma.fop.global.Variables.getVariable",
-                move |args: &[String]| variables_get(&get_state, args),
+                move |args: &[String]| {
+                    variables_get(&get_state, args).map_err(moxml_extension_error)
+                },
             )
             .with_arity(Arity::exact(1)),
         )
         .with(
             ExtensionFunction::new(
                 "java:org.metanorma.fop.global.Variables.setVariable",
-                move |args: &[String]| variables_set(&set_state, args),
+                move |args: &[String]| {
+                    variables_set(&set_state, args).map_err(moxml_extension_error)
+                },
             )
             .with_arity(Arity::exact(2)),
         )
         .with(
-            ExtensionFunction::new("java:java.lang.String.new", string_constructor)
-                .with_arity(Arity::exact(1)),
-        )
-        .with(ExtensionFunction::new("java:replaceAll", replace_all).with_arity(Arity::exact(3)))
-        .with(ExtensionFunction::new("java:matches", matches).with_arity(Arity::exact(2)))
-        .with(ExtensionFunction::new("java:toUpperCase", upper).with_arity(Arity::exact(1)))
-        .with(ExtensionFunction::new("java:toLowerCase", lower).with_arity(Arity::exact(1)))
-        .with(ExtensionFunction::new("java:trim", trim).with_arity(Arity::exact(1)))
-        .with(ExtensionFunction::new("java:endsWith", ends_with).with_arity(Arity::exact(2)))
-        .with(ExtensionFunction::new("java:startsWith", starts_with).with_arity(Arity::exact(2)))
-        .with(
-            ExtensionFunction::new("java:java.lang.Character.toUpperCase", character_upper)
+            ExtensionFunction::new("java:java.lang.String.new", native_wrap(string_constructor))
                 .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:java.lang.Character.toLowerCase", character_lower)
+            ExtensionFunction::new("java:replaceAll", native_wrap(replace_all))
+                .with_arity(Arity::exact(3)),
+        )
+        .with(
+            ExtensionFunction::new("java:matches", native_wrap(matches))
+                .with_arity(Arity::exact(2)),
+        )
+        .with(
+            ExtensionFunction::new("java:toUpperCase", native_wrap(upper))
                 .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:java.lang.Character.isUpperCase", character_is_upper)
+            ExtensionFunction::new("java:toLowerCase", native_wrap(lower))
                 .with_arity(Arity::exact(1)),
         )
+        .with(ExtensionFunction::new("java:trim", native_wrap(trim)).with_arity(Arity::exact(1)))
         .with(
-            ExtensionFunction::new("java:java.lang.Character.isLowerCase", character_is_lower)
-                .with_arity(Arity::exact(1)),
+            ExtensionFunction::new("java:endsWith", native_wrap(ends_with))
+                .with_arity(Arity::exact(2)),
         )
         .with(
-            ExtensionFunction::new("java:java.lang.Character.toChars", character_to_chars)
-                .with_arity(Arity::exact(1)),
+            ExtensionFunction::new("java:startsWith", native_wrap(starts_with))
+                .with_arity(Arity::exact(2)),
         )
-        .with(
-            ExtensionFunction::new("java:java.lang.Integer.parseInt", integer_parse)
-                .with_arity(Arity::exact(1)),
-        )
-        .with(
-            ExtensionFunction::new("java:java.util.Date.new", date_new).with_arity(Arity::exact(0)),
-        )
-        .with(ExtensionFunction::new("java:getTime", date_get_time).with_arity(Arity::exact(1)))
-        .with(ExtensionFunction::new("java:java.io.File.new", file_new).with_arity(Arity::exact(1)))
-        .with(ExtensionFunction::new("java:exists", file_exists).with_arity(Arity::exact(1)))
-        .with(ExtensionFunction::new("java:toPath", file_to_path).with_arity(Arity::exact(1)))
         .with(
             ExtensionFunction::new(
-                "java:java.nio.file.Files.deleteIfExists",
-                files_delete_if_exists,
+                "java:java.lang.Character.toUpperCase",
+                native_wrap(character_upper),
             )
             .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:javax.imageio.ImageIO.read", image_read)
+            ExtensionFunction::new(
+                "java:java.lang.Character.toLowerCase",
+                native_wrap(character_lower),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new(
+                "java:java.lang.Character.isUpperCase",
+                native_wrap(character_is_upper),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new(
+                "java:java.lang.Character.isLowerCase",
+                native_wrap(character_is_lower),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new(
+                "java:java.lang.Character.toChars",
+                native_wrap(character_to_chars),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new(
+                "java:java.lang.Integer.parseInt",
+                native_wrap(integer_parse),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new("java:java.util.Date.new", native_wrap(date_new))
+                .with_arity(Arity::exact(0)),
+        )
+        .with(
+            ExtensionFunction::new("java:getTime", native_wrap(date_get_time))
                 .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:getWidth", |args: &[String]| {
-                image_token_dimension(args, true)
-            })
-            .with_arity(Arity::exact(1)),
+            ExtensionFunction::new("java:java.io.File.new", native_wrap(file_new))
+                .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:getHeight", |args: &[String]| {
-                image_token_dimension(args, false)
-            })
-            .with_arity(Arity::exact(1)),
+            ExtensionFunction::new("java:exists", native_wrap(file_exists))
+                .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:java.util.Base64.getDecoder", base64_decoder)
-                .with_arity(Arity::exact(0)),
-        )
-        .with(ExtensionFunction::new("java:decode", base64_decode).with_arity(Arity::exact(2)))
-        .with(
-            ExtensionFunction::new("java:java.io.ByteArrayInputStream.new", byte_array_stream)
+            ExtensionFunction::new("java:toPath", native_wrap(file_to_path))
                 .with_arity(Arity::exact(1)),
         )
         .with(
             ExtensionFunction::new(
+                "java:java.nio.file.Files.deleteIfExists",
+                native_wrap(files_delete_if_exists),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new("java:javax.imageio.ImageIO.read", native_wrap(image_read))
+                .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new(
+                "java:getWidth",
+                native_wrap(|args: &[String]| image_token_dimension(args, true)),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new(
+                "java:getHeight",
+                native_wrap(|args: &[String]| image_token_dimension(args, false)),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new(
+                "java:java.util.Base64.getDecoder",
+                native_wrap(base64_decoder),
+            )
+            .with_arity(Arity::exact(0)),
+        )
+        .with(
+            ExtensionFunction::new("java:decode", native_wrap(base64_decode))
+                .with_arity(Arity::exact(2)),
+        )
+        .with(
+            ExtensionFunction::new(
+                "java:java.io.ByteArrayInputStream.new",
+                native_wrap(byte_array_stream),
+            )
+            .with_arity(Arity::exact(1)),
+        )
+        .with(
+            ExtensionFunction::new(
                 "java:org.metanorma.fop.utils.ImageUtils.getImageScale",
-                image_scale,
+                native_wrap(image_scale),
             )
             .with_arity(Arity::exact(3)),
         )
         .with(
             ExtensionFunction::new(
                 "java:org.metanorma.fop.utils.ImageUtils.getImageWidth",
-                image_width,
+                native_wrap(image_width),
             )
             .with_arity(Arity::exact(3)),
         )
         .with(
             ExtensionFunction::new(
                 "java:org.metanorma.fop.utils.ImageUtils.convertWebPtoPNG",
-                convert_webp,
+                native_wrap(convert_webp),
             )
             .with_arity(Arity::exact(1)),
         )
         .with(
             ExtensionFunction::new(
                 "java:org.metanorma.fop.Util.getFilenameFromPath",
-                filename_from_path,
+                native_wrap(filename_from_path),
             )
             .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:org.metanorma.fop.Util.unescape", unescape_xml)
-                .with_arity(Arity::exact(1)),
+            ExtensionFunction::new(
+                "java:org.metanorma.fop.Util.unescape",
+                native_wrap(unescape_xml),
+            )
+            .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:org.metanorma.fop.Util.getURIFromPath", uri_from_path)
-                .with_arity(Arity::exact(1)),
+            ExtensionFunction::new(
+                "java:org.metanorma.fop.Util.getURIFromPath",
+                native_wrap(uri_from_path),
+            )
+            .with_arity(Arity::exact(1)),
         )
         .with(
-            ExtensionFunction::new("java:org.metanorma.fop.Util.getStringWidth", string_width)
-                .with_arity(Arity::exact(2)),
+            ExtensionFunction::new(
+                "java:org.metanorma.fop.Util.getStringWidth",
+                native_wrap(string_width),
+            )
+            .with_arity(Arity::exact(2)),
         )
         .with(
             ExtensionFunction::new(
                 "java:org.metanorma.fop.Util.getStringWidthByFontSize",
-                string_width_by_font_size,
+                native_wrap(string_width_by_font_size),
             )
             .with_arity(Arity::exact(3)),
         )
         .with(
             ExtensionFunction::new(
                 "java:org.metanorma.fop.Util.syntaxHighlight",
-                syntax_highlight,
+                native_wrap(syntax_highlight),
             )
             .with_arity(Arity::exact(2)),
         )
         .with(
-            ExtensionFunction::new("java:org.metanorma.fop.Util.parseCSS", parse_css)
-                .with_arity(Arity::exact(1)),
+            ExtensionFunction::new(
+                "java:org.metanorma.fop.Util.parseCSS",
+                native_wrap(parse_css),
+            )
+            .with_arity(Arity::exact(1)),
         )
+}
+
+/// Xalan's `java:` namespace URI used by the Metanorma Java helper calls.
+#[cfg(target_arch = "wasm32")]
+const JAVA_NS: &str = "http://xml.apache.org/xalan/java";
+
+/// Registers the Metanorma/Xalan Java helper subset on a libleptris XSLT
+/// stylesheet for the WebAssembly runtime (moxml's XSLT wrapper is
+/// native-only, so the wasm path binds the same helpers directly through
+/// the `leptris::xslt::Stylesheet` extension-function API).
+///
+/// The Variables map is shared by the `getVariable` / `setVariable`
+/// registrations for the lifetime of this stylesheet handle; `transform`
+/// compiles a fresh stylesheet per call, so no state leaks between
+/// transforms.
+#[cfg(target_arch = "wasm32")]
+pub fn register_wasm_functions(
+    stylesheet: &mut leptris::xslt::Stylesheet,
+) -> std::result::Result<(), String> {
+    use leptris::xslt::{FnCall, FnError, FnReturn};
+
+    fn call_args(call: &FnCall<'_>) -> Vec<String> {
+        (0..call.arg_count())
+            .map(|index| call.arg_string(index).unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn register_fn<F>(
+        stylesheet: &mut leptris::xslt::Stylesheet,
+        local: &str,
+        arity: i32,
+        handler: F,
+    ) -> std::result::Result<(), String>
+    where
+        F: Fn(&[String]) -> Result<String, ExtensionError> + Send + Sync + 'static,
+    {
+        stylesheet
+            .register_function(JAVA_NS, local, arity, arity, move |call| {
+                let args = call_args(call);
+                handler(&args)
+                    .map(FnReturn::String)
+                    .map_err(|error| FnError::message(error.message()))
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    let variables: Arc<Mutex<BTreeMap<String, String>>> = Arc::new(Mutex::new(BTreeMap::new()));
+    let get_state = Arc::clone(&variables);
+    let set_state = Arc::clone(&variables);
+
+    stylesheet
+        .register_function(
+            JAVA_NS,
+            "org.metanorma.fop.global.Variables.getVariable",
+            1,
+            1,
+            move |call| {
+                let args = call_args(call);
+                variables_get(&get_state, &args)
+                    .map(FnReturn::String)
+                    .map_err(|error| FnError::message(error.message()))
+            },
+        )
+        .map_err(|error| error.to_string())?;
+    stylesheet
+        .register_function(
+            JAVA_NS,
+            "org.metanorma.fop.global.Variables.setVariable",
+            2,
+            2,
+            move |call| {
+                let args = call_args(call);
+                variables_set(&set_state, &args)
+                    .map(FnReturn::String)
+                    .map_err(|error| FnError::message(error.message()))
+            },
+        )
+        .map_err(|error| error.to_string())?;
+
+    type SimpleHandler = fn(&[String]) -> Result<String, ExtensionError>;
+    type SimpleEntry = (&'static str, i32, SimpleHandler);
+    let simple: &[SimpleEntry] = &[
+        ("java.lang.String.new", 1, string_constructor),
+        ("replaceAll", 3, replace_all),
+        ("matches", 2, matches),
+        ("toUpperCase", 1, upper),
+        ("toLowerCase", 1, lower),
+        ("trim", 1, trim),
+        ("endsWith", 2, ends_with),
+        ("startsWith", 2, starts_with),
+        ("java.lang.Character.toUpperCase", 1, character_upper),
+        ("java.lang.Character.toLowerCase", 1, character_lower),
+        ("java.lang.Character.isUpperCase", 1, character_is_upper),
+        ("java.lang.Character.isLowerCase", 1, character_is_lower),
+        ("java.lang.Character.toChars", 1, character_to_chars),
+        ("java.lang.Integer.parseInt", 1, integer_parse),
+        ("java.util.Date.new", 0, date_new),
+        ("getTime", 1, date_get_time),
+        ("java.io.File.new", 1, file_new),
+        ("exists", 1, file_exists),
+        ("toPath", 1, file_to_path),
+        (
+            "java.nio.file.Files.deleteIfExists",
+            1,
+            files_delete_if_exists,
+        ),
+        ("javax.imageio.ImageIO.read", 1, image_read),
+        ("java.util.Base64.getDecoder", 0, base64_decoder),
+        ("decode", 2, base64_decode),
+        ("java.io.ByteArrayInputStream.new", 1, byte_array_stream),
+        (
+            "org.metanorma.fop.utils.ImageUtils.getImageScale",
+            3,
+            image_scale,
+        ),
+        (
+            "org.metanorma.fop.utils.ImageUtils.getImageWidth",
+            3,
+            image_width,
+        ),
+        (
+            "org.metanorma.fop.utils.ImageUtils.convertWebPtoPNG",
+            1,
+            convert_webp,
+        ),
+        (
+            "org.metanorma.fop.Util.getFilenameFromPath",
+            1,
+            filename_from_path,
+        ),
+        ("org.metanorma.fop.Util.unescape", 1, unescape_xml),
+        ("org.metanorma.fop.Util.getURIFromPath", 1, uri_from_path),
+        ("org.metanorma.fop.Util.getStringWidth", 2, string_width),
+        (
+            "org.metanorma.fop.Util.getStringWidthByFontSize",
+            3,
+            string_width_by_font_size,
+        ),
+        (
+            "org.metanorma.fop.Util.syntaxHighlight",
+            2,
+            syntax_highlight,
+        ),
+        ("org.metanorma.fop.Util.parseCSS", 1, parse_css),
+    ];
+    for (local, arity, handler) in simple {
+        register_fn(stylesheet, local, *arity, *handler)?;
+    }
+    register_fn(stylesheet, "getWidth", 1, |args| {
+        image_token_dimension(args, true)
+    })?;
+    register_fn(stylesheet, "getHeight", 1, |args| {
+        image_token_dimension(args, false)
+    })?;
+    Ok(())
 }

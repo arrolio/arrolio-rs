@@ -1414,9 +1414,9 @@ dependencies = [
 
 [[package]]
 name = "leptris"
-version = "1.10.39"
+version = "1.10.40"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8aa1d2a37ce2290958ceb19a491a46c988539a7a20f19991ae9bf9712ddeda13"
+checksum = "9e3be14ab07ddaac8a6ca8d4d2aca3667b852a5a5215b814018663c15e5c9674"
 dependencies = [
  "cc",
  "js-sys",
@@ -2276,7 +2276,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
