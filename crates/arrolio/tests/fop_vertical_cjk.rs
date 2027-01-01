@@ -1,12 +1,16 @@
 //! FOP fork vertical/CJK port tests: Japanese numerals (JapaneseToNumbers),
 //! XSL-FO page-number formats, and the Metanorma FOP fork fixtures.
 
+use arrolio::canonical::canonical_compact_json;
 use arrolio::common::Direction;
 use arrolio::fo::{compile, layout_compiled};
 use arrolio::numerals::{
     format_page_number, is_supported_page_number_format, japanese_numeral, PageNumberFormat,
 };
-use arrolio::psm::{BoxItem, DocumentInfo, LayoutDocument, Run};
+use arrolio::pps::lower_psm;
+use arrolio::provenance::sha256_hex;
+use arrolio::psm::{BoxItem, DocumentInfo, LayoutDocument, Orientation, Run, TextDirection};
+use arrolio::render_pdf::{render_document_with_options, DocumentMetadata, PdfPage, RenderOptions};
 
 const PAGE_NUMBER_FIXTURE: &str = include_str!("fixtures/fop/page-number_japanese_issue7.xml");
 const PDF_VERT_FIXTURE: &str = include_str!("fixtures/fop/PDFVert.fo");
@@ -166,6 +170,111 @@ fn fop_japanese_page_number_fixture_matches_reference() {
         .map(|page| page.concat().trim().to_string())
         .collect();
     assert_eq!(pages, vec!["一", "二", "二十", "二十一"]);
+}
+
+#[test]
+fn fop_pdf_vert_fixture_lays_out_vertical_with_japanese_page_numbers() {
+    let compiled = compile(PDF_VERT_FIXTURE).expect("PDFVert.fo compiles");
+    let outcome = layout_compiled(&compiled, None, document_info()).expect("PDFVert.fo lays out");
+    let document = &outcome.document;
+    let numbers: Vec<u32> = document.pages.iter().map(|page| page.number).collect();
+    assert_eq!(numbers, vec![123, 124, 125]);
+
+    let texts = page_texts(document);
+    let pages: Vec<String> = texts.iter().map(|page| page.concat()).collect();
+    assert!(pages[0].contains("百二十三"), "first footer page number");
+    assert!(pages[1].contains("百二十四"), "second footer page number");
+    assert!(pages[2].contains("百二十五"), "third footer page number");
+
+    let mut runs = Vec::new();
+    for page in &document.pages {
+        for region in &page.regions {
+            for item in &region.items {
+                if let BoxItem::TextBlock(block) = item {
+                    for line in &block.lines {
+                        for run in &line.items {
+                            if let Run::TextRun(run) = run {
+                                if let Some(text) = &run.text {
+                                    runs.push((text.clone(), run.direction, run.orientation));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(runs.iter().any(|(_, direction, orientation)| {
+        *direction == TextDirection::Ttb && *orientation == Orientation::Upright
+    }));
+    assert!(runs.iter().any(|(_, direction, orientation)| {
+        *direction == TextDirection::Ttb && *orientation == Orientation::Rotated
+    }));
+    assert!(
+        runs.iter()
+            .any(|(text, direction, orientation)| text == "百二十三"
+                && *direction == TextDirection::Ttb
+                && *orientation == Orientation::Upright),
+        "Japanese page number is set vertically upright"
+    );
+
+    let psm_json = canonical_compact_json(document).expect("PSM serializes");
+    let psm_digest = sha256_hex(psm_json.as_bytes());
+    let pps = lower_psm(document);
+    let pps_json = canonical_compact_json(&pps).expect("PPS serializes");
+    let pps_digest = sha256_hex(pps_json.as_bytes());
+    let pdf_pages: Vec<PdfPage<'_>> = pps
+        .iter()
+        .zip(document.pages.iter())
+        .map(|(presentation, page)| PdfPage {
+            presentation,
+            width: page.media_box.width,
+            height: page.media_box.height,
+        })
+        .collect();
+    let metadata = DocumentMetadata {
+        title: Some("PDFVert".to_string()),
+        lang: Some("ja".to_string()),
+        ..DocumentMetadata::default()
+    };
+    let pdf =
+        render_document_with_options(&pdf_pages, Some(&metadata), &[], &RenderOptions::default())
+            .expect("PDFVert PDF renders");
+    assert!(pdf.starts_with(b"%PDF-"));
+    let pdf_digest = sha256_hex(&pdf);
+
+    let manifest = serde_json::json!({
+        "schema": "arrolio.fop.vertical-goldens",
+        "version": 1,
+        "fixture": "PDFVert.fo",
+        "fixture_sha256": sha256_hex(PDF_VERT_FIXTURE.as_bytes()),
+        "pages": numbers,
+        "psm_sha256": psm_digest,
+        "pps_sha256": pps_digest,
+        "pdf_sha256": pdf_digest,
+    });
+    let golden_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/golden/fop_pdfvert.json");
+    if std::env::var("ARROLIO_UPDATE_FOP_GOLDEN").is_ok_and(|value| value == "1") {
+        std::fs::write(
+            &golden_path,
+            format!("{}\n", serde_json::to_string_pretty(&manifest).unwrap()),
+        )
+        .expect("write FOP golden");
+    }
+    let golden: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&golden_path).expect("FOP golden exists"))
+            .expect("FOP golden JSON");
+    assert_eq!(golden, manifest, "PDFVert layout/PDF goldens match");
+
+    // Deterministic across repeated compile/layout/render.
+    let again = compile(PDF_VERT_FIXTURE).expect("compiles again");
+    let outcome_again = layout_compiled(&again, None, document_info()).expect("lays out again");
+    let psm_again = canonical_compact_json(&outcome_again.document).unwrap();
+    assert_eq!(sha256_hex(psm_again.as_bytes()), psm_digest);
+    let pps_again = lower_psm(&outcome_again.document);
+    let pps_again_json = canonical_compact_json(&pps_again).unwrap();
+    assert_eq!(sha256_hex(pps_again_json.as_bytes()), pps_digest);
 }
 
 #[test]

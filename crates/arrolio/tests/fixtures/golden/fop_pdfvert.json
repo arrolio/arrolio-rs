@@ -1,0 +1,14 @@
+{
+  "schema": "arrolio.fop.vertical-goldens",
+  "version": 1,
+  "fixture": "PDFVert.fo",
+  "fixture_sha256": "49dc2a6101754f578c4e85eecc4459c59831fbce6247df61c8085f38de0e9643",
+  "pages": [
+    123,
+    124,
+    125
+  ],
+  "psm_sha256": "df90c3039d19e0475e4cf0bdae26d19fb7c649ca5b849fe598b8409f7455890a",
+  "pps_sha256": "e9297b34eedb92e31fef6d1f9844edeaf33bdc481d1f4328ab78248edf350125",
+  "pdf_sha256": "d24448d5de09ddc73bb48615d02250699d254cac00b8ff8c5041165495db200c"
+}

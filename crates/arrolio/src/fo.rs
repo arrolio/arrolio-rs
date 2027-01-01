@@ -784,6 +784,8 @@ struct Context {
     table_markers: Option<BTreeMap<String, String>>,
     /// Page-sequence AXF attributes preserved for downstream consumers.
     axf_page_sequence: BTreeMap<String, Value>,
+    /// Page-master writing modes (`writing-mode` on `fo:simple-page-master`).
+    master_writing_modes: BTreeMap<String, WritingMode>,
 }
 
 impl Context {
@@ -1163,10 +1165,19 @@ impl Context {
         if !marks.is_empty() {
             self.page_marks.insert(name.clone(), marks);
         }
+        if let Some(raw) = element.attr("writing-mode") {
+            match parse_writing_mode(raw) {
+                Some(mode) => {
+                    self.master_writing_modes.insert(name.clone(), mode);
+                }
+                None => self.bad_value(element, "writing-mode", raw),
+            }
+        }
         self.check_attributes(
             element,
             &[
                 "master-name",
+                "writing-mode",
                 "page-width",
                 "page-height",
                 "size",
@@ -1645,7 +1656,7 @@ impl Context {
     }
 
     fn compile_page_sequence(&mut self, element: &Element) {
-        let sequence_style = self.apply_properties(
+        let mut sequence_style = self.apply_properties(
             element,
             &FoStyle::default(),
             &[
@@ -1679,6 +1690,14 @@ impl Context {
         if let Some(reference) = &master_reference {
             self.page_master_reference
                 .get_or_insert_with(|| reference.clone());
+        }
+        if sequence_style.writing_mode.is_none() {
+            if let Some(mode) = master_reference
+                .as_deref()
+                .and_then(|reference| self.master_writing_modes.get(reference).copied())
+            {
+                sequence_style.writing_mode = Some(mode);
+            }
         }
         if let Some(language) = element.attr("language") {
             let language = language.trim().to_string();
@@ -1805,6 +1824,9 @@ impl Context {
         }
         if let Some(format) = page_number_format {
             start = start.with_page_number_format(format);
+        }
+        if let Some(mode) = sequence_style.writing_mode {
+            start = start.with_writing_mode(mode);
         }
         self.flowables.push(Flowable::PageSequence(start));
         self.flowables.extend(sequence_flowables);
