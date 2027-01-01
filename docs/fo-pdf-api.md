@@ -82,7 +82,11 @@ arrolio fo-pdf input.fo -o out.pdf \
 
 `--profile` accepts all names in the table above. `--icc-profile <path>` and
 `--output-condition <id>` feed `pdfx4`/`pdfx1a2003`. `--events <path>` writes
-the canonical `arrolio.layout_stream` v1 JSON Lines.
+the canonical `arrolio.layout_stream` v1 JSON Lines. `--manifest <path>`
+writes the normalized golden manifest JSON (PDF structure read back through
+eikogram-pdf: 1-based page boxes, actual PDF font dictionaries with
+embedded/subset flags, structure tags, links/outlines, XMP/output-intent
+digests, text hashes, diagnostics and deterministic PDF digest).
 
 ## C ABI / wasm / Ruby
 

@@ -36,6 +36,7 @@ pub mod flavor;
 pub mod flow_context;
 pub mod flowables;
 pub mod fo;
+pub mod fo_manifest;
 pub mod fo_pdf;
 pub mod font;
 pub mod font_embed;
@@ -100,6 +101,7 @@ pub use envelope::{
     KNOWN_SCHEMAS, LAYOUTSPEC_SCHEMA, PPS_SCHEMA, PSM_SCHEMA, SCHEMA_VERSION,
 };
 pub use error::{ModelError, Result};
+pub use fo_manifest::normalized_manifest_json;
 pub use fo_pdf::{render_pdf as render_fo_pdf, FoOutputProfile, FoRenderOptions, FoRenderReport};
 pub use fontmetrics::GlyphMeasurer;
 pub use geometry::{length_to_pt, page_size_pt, PageGeometry};
