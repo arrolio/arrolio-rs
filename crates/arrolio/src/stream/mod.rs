@@ -39,9 +39,9 @@ pub mod store;
 
 pub use deferred::{DeferredItem, DeferredKind, DeferredState};
 pub use events::{
-    flow_kind, page_kind, ArtifactPagePayload, DeferredResolvedPayload, DocumentEndPayload,
-    DocumentStartPayload, EventDecoder, EventEnvelope, FlowEvent, HeadingPayload,
-    InlineBreakPayload, LinkPayload, MarkerPayload, NoteRefPayload, PageBoxPayload,
+    flow_kind, page_kind, AnchorPayload, ArtifactPagePayload, DeferredResolvedPayload,
+    DocumentEndPayload, DocumentStartPayload, EventDecoder, EventEnvelope, FlowEvent,
+    HeadingPayload, InlineBreakPayload, LinkPayload, MarkerPayload, NoteRefPayload, PageBoxPayload,
     PageBreakPayload, PageDeferredPayload, PageEndPayload, PageEvent, PageFootnotePayload,
     PageStartPayload, ParagraphEndPayload, ParagraphStartPayload, StreamEndPayload,
     StyleDefPayload, TextRunPayload, DEFAULT_MAX_LINE_BYTES, PROTOCOL_VERSION,
