@@ -1299,6 +1299,10 @@ pub struct ImageFlowable {
     pub natural_width: f64,
     pub natural_height: f64,
     pub display_width: Option<f64>,
+    /// Explicit display height for `scaling="non-uniform"` or explicit
+    /// `content-height`/`height` targets; when unset the aspect ratio is
+    /// preserved from the display width.
+    pub display_height: Option<f64>,
     /// Display width as a percentage of the available width (XSL-FO
     /// `width="100%"` / `content-width="74%"`); takes precedence over
     /// `display_width`.
@@ -1314,6 +1318,7 @@ impl ImageFlowable {
             natural_width,
             natural_height,
             display_width: None,
+            display_height: None,
             width_percent: None,
             alt: None,
             style: TextStyle::default(),
@@ -1322,6 +1327,11 @@ impl ImageFlowable {
 
     pub fn with_display_width(mut self, display_width: f64) -> Self {
         self.display_width = Some(display_width);
+        self
+    }
+
+    pub fn with_display_height(mut self, display_height: f64) -> Self {
+        self.display_height = Some(display_height);
         self
     }
 
@@ -1351,6 +1361,9 @@ impl ImageFlowable {
     }
 
     pub fn height(&self, width: f64) -> f64 {
+        if let Some(display_height) = self.display_height {
+            return display_height.max(0.0);
+        }
         if self.natural_width == 0.0 {
             return 0.0;
         }
@@ -1359,11 +1372,15 @@ impl ImageFlowable {
     }
 
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
-        if self.natural_width == 0.0 {
+        if self.natural_width == 0.0 && self.display_height.is_none() {
             return (Vec::new(), 0.0);
         }
         let actual_w = self.actual_width(width);
-        let actual_h = actual_w * (self.natural_height / self.natural_width);
+        let actual_h = match self.display_height {
+            Some(display_height) => display_height.max(0.0),
+            None if self.natural_width == 0.0 => 0.0,
+            None => actual_w * (self.natural_height / self.natural_width),
+        };
         let offset = match self.style.align {
             Alignment::Center => (width - actual_w).max(0.0) / 2.0,
             Alignment::Right => (width - actual_w).max(0.0),

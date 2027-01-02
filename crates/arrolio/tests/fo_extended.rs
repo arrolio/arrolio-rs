@@ -774,6 +774,12 @@ fn images_and_block_containers_compile_to_flowables() {
           <svg width="10pt" height="5pt"/>
         </fo:instream-foreign-object>
       </fo:block>
+      <fo:block>
+        <fo:instream-foreign-object content-width="197mm" content-height="2.75mm"
+            scaling="non-uniform">
+          <svg viewBox="0 0 80 40"/>
+        </fo:instream-foreign-object>
+      </fo:block>
     </fo:flow>
   </fo:page-sequence>
 </fo:root>
@@ -834,6 +840,16 @@ fn images_and_block_containers_compile_to_flowables() {
     );
     assert_eq!(instream.display_width, Some(40.0));
     assert!((instream.height(80.0) - 20.0).abs() < 0.01);
+
+    let stretched = match &compiled.flowables[6] {
+        Flowable::Image(image) => image,
+        other => panic!("expected instream image flowable, got {other:?}"),
+    };
+    let width_mm = 197.0 * 72.0 / 25.4;
+    let height_mm = 2.75 * 72.0 / 25.4;
+    assert!((stretched.display_width.unwrap() - width_mm).abs() < 0.01);
+    assert!((stretched.display_height.unwrap() - height_mm).abs() < 0.01);
+    assert!((stretched.height(500.0) - height_mm).abs() < 0.01);
     validate_layout(&compiled);
 }
 
