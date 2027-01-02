@@ -7,8 +7,81 @@ use std::collections::{BTreeMap, BTreeSet};
 use ttf_parser::cmap;
 use ttf_parser::{hmtx, maxp, vhea, GlyphId, PlatformId, RawFace, Tag};
 
-pub(crate) fn raw_face(data: &[u8]) -> Option<RawFace<'_>> {
-    RawFace::parse(data, 0).ok()
+pub(crate) fn raw_face_at(data: &[u8], face_index: u32) -> Option<RawFace<'_>> {
+    RawFace::parse(data, face_index).ok()
+}
+
+/// Number of faces in a font file: the collection count for a TrueType
+/// Collection (`.ttc`), `1` for a single-face font.
+pub(crate) fn fonts_in_collection(data: &[u8]) -> u32 {
+    ttf_parser::fonts_in_collection(data).unwrap_or(1)
+}
+
+fn collection_name(face: &ttf_parser::Face<'_>, id: u16) -> Option<String> {
+    face.names()
+        .into_iter()
+        .find(|name| name.name_id == id && name.platform_id == PlatformId::Windows)
+        .map(|name| {
+            let units: Vec<u16> = name
+                .name
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_be_bytes(*pair))
+                .collect();
+            let mut text = String::from_utf16_lossy(&units);
+            if name.name.len() % 2 == 1 {
+                text.push('\u{FFFD}');
+            }
+            text.trim_matches(|character: char| {
+                character == '\0' || character.is_ascii_whitespace()
+            })
+            .to_string()
+        })
+}
+
+fn normalize_font_name(name: &str) -> String {
+    name.chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
+}
+
+/// Selects the face in a TrueType Collection matching `font_name`
+/// (family, full, PostScript or typographic name), falling back to face
+/// `0` for single-face files or when nothing matches.
+pub(crate) fn face_index_for_name(data: &[u8], font_name: &str) -> u32 {
+    let count = fonts_in_collection(data);
+    if count <= 1 {
+        return 0;
+    }
+    let wanted = normalize_font_name(font_name);
+    if wanted.is_empty() {
+        return 0;
+    }
+    for index in 0..count {
+        let Ok(face) = ttf_parser::Face::parse(data, index) else {
+            continue;
+        };
+        let mut candidates: Vec<String> = Vec::new();
+        for id in [1u16, 2, 4, 6, 16, 17] {
+            if let Some(name) = collection_name(&face, id) {
+                candidates.push(name);
+            }
+        }
+        if let (Some(family), Some(subfamily)) =
+            (collection_name(&face, 1), collection_name(&face, 2))
+        {
+            candidates.push(format!("{family} {subfamily}"));
+        }
+        if candidates
+            .iter()
+            .any(|candidate| normalize_font_name(candidate) == wanted)
+        {
+            return index;
+        }
+    }
+    0
 }
 
 pub(crate) fn table<'a>(face: &RawFace<'a>, tag: &[u8; 4]) -> Option<&'a [u8]> {
@@ -21,8 +94,12 @@ pub(crate) fn table<'a>(face: &RawFace<'a>, tag: &[u8; 4]) -> Option<&'a [u8]> {
 /// subtable; only format 4 and format 12 subtables are read, and glyph 0
 /// mappings are omitted.
 pub(crate) fn unicode_mappings(data: &[u8]) -> BTreeMap<u32, u16> {
+    unicode_mappings_at(data, 0)
+}
+
+pub(crate) fn unicode_mappings_at(data: &[u8], face_index: u32) -> BTreeMap<u32, u16> {
     let mut mappings = BTreeMap::new();
-    let Some(face) = raw_face(data) else {
+    let Some(face) = raw_face_at(data, face_index) else {
         return mappings;
     };
     let Some(cmap_data) = table(&face, b"cmap") else {
@@ -154,9 +231,9 @@ fn read_u32(data: &[u8], offset: usize) -> Option<u32> {
 /// in the font. The format is documented in the OpenType spec: a header
 /// of `varSelector` records points at `defaultUVS` ranges and
 /// `nonDefaultUVS` mappings, with all offsets relative to the subtable.
-pub(crate) fn variation_mappings(data: &[u8]) -> VariationMappings {
+pub(crate) fn variation_mappings_at(data: &[u8], face_index: u32) -> VariationMappings {
     let mut mappings = VariationMappings::default();
-    let Some(face) = raw_face(data) else {
+    let Some(face) = raw_face_at(data, face_index) else {
         return mappings;
     };
     let Some(cmap_data) = table(&face, b"cmap") else {

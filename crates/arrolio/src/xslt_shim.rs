@@ -146,7 +146,12 @@ fn replace_all(args: &[String]) -> Result<String, ExtensionError> {
 fn matches(args: &[String]) -> Result<String, ExtensionError> {
     let input = args.first().map(String::as_str).unwrap_or("");
     let pattern = args.get(1).map(String::as_str).unwrap_or("");
-    let regex = compile_java_regex(pattern)?;
+    // Java's String.matches (and Xalan's java:matches binding) requires the
+    // whole input to match the pattern, not a substring match. Anchor the
+    // translated pattern so flavour XSL guards such as `java:matches(..., '_guid')`
+    // behave as on the JVM.
+    let anchored = format!("^(?:{pattern})$");
+    let regex = compile_java_regex(&anchored)?;
     let matched = regex
         .is_match(input)
         .map_err(|err| error(format!("regex evaluation failed: {err}")))?;

@@ -182,6 +182,7 @@ pub struct EmbedOptions<'a> {
 pub struct Embedder {
     font_path: PathBuf,
     base_font_name: String,
+    face_index: u32,
     data: Vec<u8>,
     unicode_to_gid: BTreeMap<u32, u16>,
     variations: font_tables::VariationMappings,
@@ -211,11 +212,18 @@ impl Embedder {
                 font_path.display()
             ))
         })?;
-        let face = font_tables::raw_face(&data).ok_or_else(|| {
+        let base_font_name = base_font_name.map(str::to_string).unwrap_or_else(|| {
+            font_path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "EmbeddedFont".to_string())
+        });
+        let face_index = font_tables::face_index_for_name(&data, &base_font_name);
+        let face = font_tables::raw_face_at(&data, face_index).ok_or_else(|| {
             ModelError::Validation(format!("failed to parse font {}", font_path.display()))
         })?;
-        let unicode_to_gid = font_tables::unicode_mappings(&data);
-        let variations = font_tables::variation_mappings(&data);
+        let unicode_to_gid = font_tables::unicode_mappings_at(&data, face_index);
+        let variations = font_tables::variation_mappings_at(&data, face_index);
         let advances = font_tables::glyph_advances(&face).unwrap_or_default();
         let vertical_advances = font_tables::vertical_glyph_advances(&face);
         let vhea_table =
@@ -263,15 +271,10 @@ impl Embedder {
             .and_then(|table| table.capital_height())
             .map(|value| scale_floor(i64::from(value), units_per_em))
             .unwrap_or(700);
-        let base_font_name = base_font_name.map(str::to_string).unwrap_or_else(|| {
-            font_path
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "EmbeddedFont".to_string())
-        });
         Ok(Self {
             font_path,
             base_font_name,
+            face_index,
             data,
             unicode_to_gid,
             variations,
@@ -839,7 +842,7 @@ impl Embedder {
         vertical: bool,
         localized_maps: &[&LocalizedSubstitutions],
     ) -> Result<SubsetBuild> {
-        let face = font_tables::raw_face(&self.data).ok_or_else(|| {
+        let face = font_tables::raw_face_at(&self.data, self.face_index).ok_or_else(|| {
             ModelError::Validation(format!("failed to parse font {}", self.font_path.display()))
         })?;
         let maxp_table = font_tables::table(&face, b"maxp")

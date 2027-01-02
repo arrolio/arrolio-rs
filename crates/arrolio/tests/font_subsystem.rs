@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use arrolio::error::ModelError;
 use arrolio::font_embed::{Embedder, TextEncoder, VerticalMetrics};
-use arrolio::font_scanner::{default_directories, read_font_info, FontScanner};
+use arrolio::font_scanner::{default_directories, read_font_info, read_font_infos, FontScanner};
 use arrolio::fontmetrics::{standard_metrics, GlyphMeasurer, Metrics, Registry, TrueTypeMetrics};
 
 mod common;
@@ -380,6 +380,106 @@ fn font_scanner_indexes_families_and_resolves_lazily() {
             "Bold Family Typo".to_string(),
         ]
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Combines standalone TrueType fonts into a TrueType Collection with a
+/// shared table area and one table directory per face, rewriting table
+/// offsets to TTC-absolute positions.
+fn build_ttc(fonts: &[Vec<u8>]) -> Vec<u8> {
+    let header_len = 12 + 4 * fonts.len();
+    let dirs: Vec<Vec<u8>> = fonts
+        .iter()
+        .map(|font| {
+            let num_tables = u16::from_be_bytes([font[4], font[5]]) as usize;
+            font[..12 + num_tables * 16].to_vec()
+        })
+        .collect();
+    let dirs_total: usize = dirs.iter().map(Vec::len).sum();
+    let data_start = (header_len + dirs_total + 3) & !3;
+    let mut face_offsets = Vec::with_capacity(fonts.len());
+    let mut cursor = header_len;
+    for dir in &dirs {
+        face_offsets.push(cursor as u32);
+        cursor += dir.len();
+    }
+    let mut header = Vec::with_capacity(12 + 4 * fonts.len());
+    header.extend_from_slice(b"ttcf");
+    header.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+    header.extend_from_slice(&(fonts.len() as u32).to_be_bytes());
+    for offset in &face_offsets {
+        header.extend_from_slice(&offset.to_be_bytes());
+    }
+    let mut out = header;
+    let mut data = vec![0u8; data_start - header_len - dirs_total];
+    let mut data_cursor = data_start;
+    for (font, dir) in fonts.iter().zip(dirs.iter()) {
+        let mut rewritten = dir.clone();
+        let num_tables = u16::from_be_bytes([font[4], font[5]]) as usize;
+        for index in 0..num_tables {
+            let record = 12 + index * 16;
+            let old_offset = u32::from_be_bytes([
+                font[record + 8],
+                font[record + 9],
+                font[record + 10],
+                font[record + 11],
+            ]) as usize;
+            let length = u32::from_be_bytes([
+                font[record + 12],
+                font[record + 13],
+                font[record + 14],
+                font[record + 15],
+            ]) as usize;
+            let aligned = (data_cursor + 3) & !3;
+            data.resize(data.len() + (aligned - data_cursor), 0);
+            data_cursor = aligned;
+            let absolute = data_cursor as u32;
+            rewritten[record + 8..record + 12].copy_from_slice(&absolute.to_be_bytes());
+            data.extend_from_slice(&font[old_offset..old_offset + length]);
+            data_cursor += length;
+        }
+        out.extend_from_slice(&rewritten);
+    }
+    out.resize(data_start, 0);
+    out.extend_from_slice(&data);
+    out
+}
+
+#[test]
+fn font_scanner_and_metrics_read_ttc_faces() {
+    let root = temp_path("ttc-scanner");
+    let path = root.join("Collection.ttc");
+    let regular = build_font(&FontSpec::default());
+    let math = build_font(&FontSpec {
+        family: "Collection Math",
+        units_per_em: 2000,
+        ..FontSpec::default()
+    });
+    let collection = build_ttc(&[regular, math]);
+    // The TTC fixture parses as a collection with two faces.
+    fs::create_dir_all(&root).expect("create fixture dir");
+    fs::write(&path, &collection).expect("write ttc");
+    let infos = read_font_infos(&path);
+    assert_eq!(infos.len(), 2);
+    assert_eq!(infos[0].family.as_deref(), Some("Test Family"));
+    assert_eq!(infos[1].family.as_deref(), Some("Collection Math"));
+
+    let mut scanner = FontScanner::new(vec![root.clone()]);
+    let expected = path.to_string_lossy().into_owned();
+    assert_eq!(
+        scanner.resolve("Test Family").as_deref(),
+        Some(expected.as_str())
+    );
+    assert_eq!(
+        scanner.resolve("Collection Math").as_deref(),
+        Some(expected.as_str())
+    );
+    let math_metrics =
+        TrueTypeMetrics::from_file("Collection Math", &path).expect("math face parses");
+    assert_eq!(math_metrics.units_per_em(), 2000.0);
+    let regular_metrics =
+        TrueTypeMetrics::from_file("Test Family", &path).expect("regular face parses");
+    assert_eq!(regular_metrics.units_per_em(), 1000.0);
     let _ = fs::remove_dir_all(&root);
 }
 
