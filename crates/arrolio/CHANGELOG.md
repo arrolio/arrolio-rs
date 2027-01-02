@@ -2,6 +2,12 @@
 
 ### Added
 
+- FOP-compatible line breaking, footnote layout and next-gen FO flow parity by @[object]
+- TrueType Collection font support and XSLT base-uri/Java-match parity by @[object]
+
+
+### Added
+
 - Complete Java-free XSLT->FO->PDF flavor parity ([#193](https://github.com/arrolio/arrolio-rs/pull/193)) by @[object]
 - Enable Java-free XSLT pipeline in WebAssembly via libleptris by @[object]
 - Add flavor XSLT parity harness and complete Xalan compatibility normalization by @[object]
