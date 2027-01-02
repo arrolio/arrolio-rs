@@ -318,13 +318,14 @@ impl TrueTypeMetrics {
     }
 
     pub fn from_bytes(font_name: &str, data: &[u8]) -> Result<Self> {
-        let face = font_tables::raw_face(data)
+        let face_index = font_tables::face_index_for_name(data, font_name);
+        let face = font_tables::raw_face_at(data, face_index)
             .ok_or_else(|| ModelError::Validation(format!("failed to parse font '{font_name}'")))?;
         let units_per_em = font_tables::table(&face, b"head")
             .and_then(ttf_parser::head::Table::parse)
             .map(|head| head.units_per_em)
             .unwrap_or(1000);
-        let cmap = font_tables::unicode_mappings(data);
+        let cmap = font_tables::unicode_mappings_at(data, face_index);
         let advances = font_tables::glyph_advances(&face);
         let hhea = font_tables::table(&face, b"hhea").and_then(ttf_parser::hhea::Table::parse);
         let cap_height = font_tables::table(&face, b"OS/2")

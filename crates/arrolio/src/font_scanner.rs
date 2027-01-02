@@ -32,23 +32,40 @@ pub struct FontInfo {
     pub style_suffix: Option<String>,
 }
 
-/// Reads a font's name-table family variants, `OS/2` weight and the
-/// synthesised Bold/Italic style suffix. Returns `None` when the file is
-/// not a parseable font or has no name table.
+/// Reads the name-table family variants, `OS/2` weight and the
+/// synthesised Bold/Italic style suffix of the first face. Returns `None`
+/// when the file is not a parseable font or has no name table.
 pub fn read_font_info(path: &Path) -> Option<FontInfo> {
-    let data = std::fs::read(path).ok()?;
-    let face = ttf_parser::Face::parse(&data, 0).ok()?;
-    face.tables().name?;
-    let names = extract_names(&face);
-    let family = name_id(&face, 1);
-    let weight = extract_weight(&face);
-    let style_suffix = extract_style_suffix(&face);
-    Some(FontInfo {
-        names,
-        family,
-        weight,
-        style_suffix,
-    })
+    read_font_infos(path).into_iter().next()
+}
+
+/// Reads one [`FontInfo`] per face from a font file, supporting TrueType
+/// Collections (`.ttc`) as well as single-face fonts.
+pub fn read_font_infos(path: &Path) -> Vec<FontInfo> {
+    let Ok(data) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let count = crate::font_tables::fonts_in_collection(&data);
+    let mut infos = Vec::new();
+    for index in 0..count {
+        let Ok(face) = ttf_parser::Face::parse(&data, index) else {
+            continue;
+        };
+        if face.tables().name.is_none() {
+            continue;
+        }
+        let names = extract_names(&face);
+        let family = name_id(&face, 1);
+        let weight = extract_weight(&face);
+        let style_suffix = extract_style_suffix(&face);
+        infos.push(FontInfo {
+            names,
+            family,
+            weight,
+            style_suffix,
+        });
+    }
+    infos
 }
 
 /// Scans font directories and builds a family-name → file-path index,
@@ -119,7 +136,7 @@ fn scan_directory(
     let mut files = Vec::new();
     collect_files(directory, &mut files);
     files.sort();
-    for extension in ["ttf", "TTF"] {
+    for extension in ["ttf", "TTF", "ttc", "TTC"] {
         for path in &files {
             if path.extension().and_then(OsStr::to_str) == Some(extension) {
                 add_to_index(path, index, regular_keys);
@@ -157,32 +174,37 @@ fn add_to_index(
     index: &mut HashMap<String, String>,
     regular_keys: &mut HashSet<String>,
 ) {
-    let Some(info) = read_font_info(path) else {
+    let infos = read_font_infos(path);
+    if infos.is_empty() {
         return;
-    };
+    }
     let path_text = path.to_string_lossy().into_owned();
-    // A regular-weight upright face owns its family-name keys. Styled files
-    // (Bold/Italic) are encountered alphabetically first for several
-    // families ("Arial Bold.ttf" < "Arial.ttf"), so without this preference
-    // the family lookup would embed the Bold face for regular text.
-    let is_regular = info.style_suffix.is_none() && info.weight.unwrap_or(400) < 600;
-    let mut insert = |index: &mut HashMap<String, String>, key: String| {
-        if is_regular {
-            if regular_keys.insert(key.clone()) {
-                index.insert(key, path_text.clone());
+    for info in infos {
+        // A regular-weight upright face owns its family-name keys. Styled files
+        // (Bold/Italic) are encountered alphabetically first for several
+        // families ("Arial Bold.ttf" < "Arial.ttf"), so without this preference
+        // the family lookup would embed the Bold face for regular text.
+        let is_regular = info.style_suffix.is_none() && info.weight.unwrap_or(400) < 600;
+        let mut insert = |index: &mut HashMap<String, String>, key: String| {
+            if is_regular {
+                if regular_keys.insert(key.clone()) {
+                    index.insert(key, path_text.clone());
+                }
+            } else {
+                index.entry(key).or_insert_with(|| path_text.clone());
             }
-        } else {
-            index.entry(key).or_insert_with(|| path_text.clone());
+        };
+        for name in info.names {
+            insert(index, name);
         }
-    };
-    for name in info.names {
-        insert(index, name);
-    }
-    if let (Some(family), Some(style_suffix)) = (info.family.as_ref(), info.style_suffix.as_ref()) {
-        insert(index, format!("{family} {style_suffix}"));
-    }
-    if let Some(family) = info.family {
-        insert(index, family);
+        if let (Some(family), Some(style_suffix)) =
+            (info.family.as_ref(), info.style_suffix.as_ref())
+        {
+            insert(index, format!("{family} {style_suffix}"));
+        }
+        if let Some(family) = info.family {
+            insert(index, family);
+        }
     }
 }
 

@@ -1074,15 +1074,34 @@ pub fn transform(
     stylesheet: &str,
     params: &BTreeMap<String, String>,
 ) -> Result<XsltTransform> {
+    transform_with_base_uri(xml, stylesheet, params, None)
+}
+
+/// Transforms an XML source document with an XSLT stylesheet, resolving the
+/// stylesheet's relative `xsl:import` / `xsl:include` and `document()`
+/// references against `stylesheet_base_uri` (normally the absolute path or
+/// `file:` URI of the main stylesheet). `None` keeps the engine's default
+/// (current working directory) resolution.
+pub fn transform_with_base_uri(
+    xml: &str,
+    stylesheet: &str,
+    params: &BTreeMap<String, String>,
+    stylesheet_base_uri: Option<&str>,
+) -> Result<XsltTransform> {
     let normalized = normalize_stylesheet(stylesheet);
     #[cfg(not(target_arch = "wasm32"))]
     let output = {
         let document = moxml::document::Document::parse(xml.as_bytes()).map_err(|error| {
             ModelError::Validation(format!("XSLT source XML parse failed: {error}"))
         })?;
-        let sheet = moxml::xslt::Stylesheet::compile(&normalized).map_err(|error| {
-            ModelError::Validation(format!("XSLT stylesheet compile failed: {error}"))
-        })?;
+        let sheet = match stylesheet_base_uri {
+            Some(base_uri) => {
+                let options = moxml::xslt::CompileOptions::new().base_uri(base_uri);
+                moxml::xslt::Stylesheet::compile_with_options(&normalized, &options)
+            }
+            None => moxml::xslt::Stylesheet::compile(&normalized),
+        }
+        .map_err(|error| ModelError::Validation(format!("XSLT stylesheet compile failed: {error}")))?;
         let parameter_map: HashMap<String, String> = params
             .iter()
             .map(|(name, value)| (name.clone(), value.clone()))
@@ -1097,6 +1116,7 @@ pub fn transform(
     };
     #[cfg(target_arch = "wasm32")]
     let output = {
+        let _ = stylesheet_base_uri;
         // moxml's XSLT module is native-only, but libleptris's XSLT engine
         // (including extension functions) is linked into the wasm build, so
         // drive it through the leptris crate directly.
