@@ -673,6 +673,8 @@ impl BuildContext<'_> {
         let definition = self.resolve(&run.style_id);
         ParagraphRun {
             text: run.text.clone(),
+            no_break: false,
+            is_leader: false,
             font: Some(definition.font_name.clone()),
             font_fallbacks: definition.font_fallbacks.clone(),
             font_size: definition.font_size,
@@ -1402,6 +1404,8 @@ fn with_block_gap(mut image: ImageFlowable, gap: f64) -> ImageFlowable {
 fn paragraph_run_with_definition(text: &str, definition: &Definition) -> ParagraphRun {
     ParagraphRun {
         text: text.to_string(),
+        no_break: false,
+        is_leader: false,
         font: Some(definition.font_name.clone()),
         font_fallbacks: definition.font_fallbacks.clone(),
         font_size: definition.font_size,

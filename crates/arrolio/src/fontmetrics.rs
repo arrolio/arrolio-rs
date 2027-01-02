@@ -287,6 +287,53 @@ pub fn standard_metrics(font_name: &str) -> Option<&'static AfmMetrics> {
     standard_fonts().get(font_name)
 }
 
+/// Mirrors FOP's `OpenFont.convertTTFUnit2PDFUnit` (integer arithmetic
+/// and truncation exactly as Java).
+fn fop_convert_unit(value: i64, upem: i64) -> i64 {
+    if value < 0 {
+        let rest1 = value % upem;
+        let storrest = 1000 * rest1;
+        let ledd2 = if storrest != 0 { rest1 / storrest } else { 0 };
+        -((-1000 * value) / upem - ledd2)
+    } else {
+        (value / upem) * 1000 + ((value % upem) * 1000) / upem
+    }
+}
+
+/// FOP's `OpenFont.determineAscDesc` + `convertTTFUnit2PDFUnit` for
+/// both vertical metrics, in per-mille em units.
+fn fop_vertical_metrics_mille(
+    os2: Option<&[u8]>,
+    hhea: Option<(i32, i32)>,
+    upem: i32,
+) -> (i32, i32) {
+    let (os2_asc, os2_desc) = os2
+        .filter(|bytes| bytes.len() >= 72)
+        .map(|bytes| {
+            (
+                i32::from(i16::from_be_bytes([bytes[68], bytes[69]])),
+                i32::from(i16::from_be_bytes([bytes[70], bytes[71]])),
+            )
+        })
+        .unwrap_or((0, 0));
+    let (hhea_asc, hhea_desc) = hhea.unwrap_or((0, 0));
+    let upem = i64::from(upem.max(1));
+    let os2_box = i64::from(os2_asc) - i64::from(os2_desc);
+    let hhea_box = i64::from(hhea_asc) - i64::from(hhea_desc);
+    let (ascender, descender) = if os2_asc > 0 && os2_box <= upem {
+        (os2_asc, os2_desc)
+    } else if hhea_asc > 0 && hhea_box <= upem {
+        (hhea_asc, hhea_desc)
+    } else if os2_asc > 0 {
+        (os2_asc, os2_desc)
+    } else {
+        (hhea_asc, hhea_desc)
+    };
+    let ascender = i32::try_from(fop_convert_unit(i64::from(ascender), upem)).unwrap_or(0);
+    let descender = i32::try_from(fop_convert_unit(i64::from(descender), upem)).unwrap_or(0);
+    (ascender, descender)
+}
+
 /// Glyph-width lookup from a TrueType/OpenType font file, mirroring Ruby
 /// `Arrolio::FontMetrics::TrueTypeMetrics`.
 #[derive(Debug, Clone, PartialEq)]
@@ -297,6 +344,13 @@ pub struct TrueTypeMetrics {
     advances: Option<Vec<u16>>,
     ascender: Option<i16>,
     descender: Option<i16>,
+    /// FOP's chosen ascender/descender in per-mille em units
+    /// (`OpenFont.determineAscDesc` + `convertTTFUnit2PDFUnit`). FOP's
+    /// line box uses these vertical metrics for each inline box, so
+    /// runs in another face (e.g. Arial Bold inside an Arial/Black
+    /// paragraph) can grow the line beyond the paragraph line-height.
+    fop_ascender_mille: i32,
+    fop_descender_mille: i32,
     cap_height: Option<i16>,
     vertical_advances: Option<Vec<u16>>,
     vertical_ascender: Option<i16>,
@@ -327,10 +381,17 @@ impl TrueTypeMetrics {
             .unwrap_or(1000);
         let cmap = font_tables::unicode_mappings_at(data, face_index);
         let advances = font_tables::glyph_advances(&face);
-        let hhea = font_tables::table(&face, b"hhea").and_then(ttf_parser::hhea::Table::parse);
-        let cap_height = font_tables::table(&face, b"OS/2")
+        let hhea_table = font_tables::table(&face, b"hhea");
+        let hhea = hhea_table.and_then(ttf_parser::hhea::Table::parse);
+        let os2_bytes = font_tables::table(&face, b"OS/2");
+        let cap_height = os2_bytes
             .and_then(ttf_parser::os2::Table::parse)
             .map(|os2| os2.capital_height().unwrap_or(700));
+        let (fop_ascender_mille, fop_descender_mille) = fop_vertical_metrics_mille(
+            os2_bytes,
+            hhea.map(|table| (i32::from(table.ascender), i32::from(table.descender))),
+            i32::from(units_per_em),
+        );
         let vertical_advances = font_tables::vertical_glyph_advances(&face);
         let vhea = font_tables::table(&face, b"vhea").and_then(ttf_parser::vhea::Table::parse);
         let vertical_substitutions = font_tables::table(&face, b"GSUB")
@@ -353,6 +414,8 @@ impl TrueTypeMetrics {
             advances,
             ascender: hhea.map(|table| table.ascender),
             descender: hhea.map(|table| table.descender),
+            fop_ascender_mille,
+            fop_descender_mille,
             cap_height,
             vertical_advances,
             vertical_ascender: vhea.map(|table| table.ascender),
@@ -361,6 +424,23 @@ impl TrueTypeMetrics {
             vertical_substitutions,
             kerning,
         })
+    }
+
+    /// FOP's chosen vertical metrics in per-mille em units:
+    /// `(ascender, descender)`; descender may be positive for fonts like
+    /// Arial Black whose OS/2 `sTypoDescender` is anomalous.
+    pub fn fop_vertical_metrics_mille(&self) -> (i32, i32) {
+        (self.fop_ascender_mille, self.fop_descender_mille)
+    }
+
+    /// Extra line height FOP adds to a line containing a leader when the
+    /// paragraph font's chosen descender is positive.
+    pub fn leader_extra(&self, font_size: f64) -> f64 {
+        if self.fop_descender_mille > 0 {
+            f64::from(self.fop_descender_mille) * font_size / 1000.0
+        } else {
+            0.0
+        }
     }
 
     pub fn font_name(&self) -> &str {
@@ -628,6 +708,25 @@ impl Metrics {
         match self {
             Metrics::Afm(metrics) => metrics.descender(font_size),
             Metrics::TrueType(metrics) => metrics.descender(font_size),
+        }
+    }
+
+    /// FOP's vertical metrics in per-mille em units; `None` for
+    /// standard-14 AFM metrics (the engine keeps the plain line-height
+    /// behaviour for those).
+    pub fn fop_vertical_metrics_mille(&self) -> Option<(i32, i32)> {
+        match self {
+            Metrics::Afm(_) => None,
+            Metrics::TrueType(metrics) => Some(metrics.fop_vertical_metrics_mille()),
+        }
+    }
+
+    /// Extra line height FOP adds to a line containing a leader for this
+    /// font (zero for standard-14 AFM metrics).
+    pub fn leader_extra(&self, font_size: f64) -> f64 {
+        match self {
+            Metrics::Afm(_) => 0.0,
+            Metrics::TrueType(metrics) => metrics.leader_extra(font_size),
         }
     }
 
@@ -901,6 +1000,23 @@ impl GlyphMeasurer {
 
     pub fn metrics(&self) -> Option<&Metrics> {
         self.metrics.as_ref()
+    }
+
+    /// Extra line height FOP adds to a line containing a leader for the
+    /// primary font, given the paragraph font size in points.
+    pub fn leader_extra(&self, font_size: f64) -> f64 {
+        self.metrics
+            .as_ref()
+            .map(|metrics| metrics.leader_extra(font_size))
+            .unwrap_or(0.0)
+    }
+
+    /// FOP's vertical metrics `(ascender, descender)` in per-mille em
+    /// units for the primary font, or `None` for AFM/unknown fonts.
+    pub fn fop_vertical_metrics_mille(&self) -> Option<(i32, i32)> {
+        self.metrics
+            .as_ref()
+            .and_then(|metrics| metrics.fop_vertical_metrics_mille())
     }
 
     /// Whether the primary font or any fallback font covers `character`.

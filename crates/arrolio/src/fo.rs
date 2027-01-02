@@ -68,7 +68,7 @@ use crate::flow_context::FlowContext;
 use crate::flowables::{
     Flowable, Footnote, FootnoteMarkerFlowable, GroupFlowable, ImageFlowable, ListFlowable,
     ListItem, ListKind, ListMarker, PageBreak, PageSequenceStart, PositionedBlock, Spacer,
-    TextFlowable, TextStyle, TocLineFlowable,
+    StaticFurniture, TextFlowable, TextStyle, TocLineFlowable,
 };
 use crate::layoutspec::{
     BookmarkSpec, Columns, Flow, Generated, LayoutSpec, Margins, PageMaster, PageSize,
@@ -117,7 +117,7 @@ fn is_vendor_element(element: &Element) -> bool {
 
 fn is_block_level_element(element: &Element) -> bool {
     if is_vendor_element(element) {
-        return element.prefix == "fox" && element.name == "destination";
+        return false;
     }
     match element.name.as_str() {
         "block" | "block-container" | "list-block" | "table" => true,
@@ -344,6 +344,9 @@ struct FoStyle {
     widows: Option<u32>,
     orphans: Option<u32>,
     keep_together: Option<bool>,
+    /// `keep-together.within-line="always"` (FOP extension): runs produced
+    /// under this inline cannot be broken across lines.
+    keep_together_within_line: bool,
     keep_with_next: Option<bool>,
     keep_with_previous: Option<bool>,
     page_break_before: Option<bool>,
@@ -501,6 +504,7 @@ impl FoStyle {
             text = format!("{padding_left}{text}{padding_right}");
         }
         let mut run = ParagraphRun::plain(text, style.font_size);
+        run.no_break = self.keep_together_within_line;
         run.font = Some(style.font_name.clone());
         run.font_fallbacks = style.font_fallbacks.clone();
         run.fill_color = style.fill_color.clone();
@@ -794,30 +798,63 @@ struct StaticContent {
     region: String,
     text: String,
     align: Option<Alignment>,
+    furniture: Option<StaticFurniture>,
 }
 
 /// Resolves relative external resource references against `base_dir`.
 /// Absolute paths, URI-qualified references (`file:`, `http:`, `data:`,
 /// etc.) and missing base directories are returned unchanged.
+fn percent_decode_uri(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hi = (bytes[index + 1] as char).to_digit(16);
+            let lo = (bytes[index + 2] as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                out.push(((hi << 4) | lo) as u8);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn resolve_resource_src(src: &str, base_dir: Option<&Path>) -> String {
     let trimmed = src.trim();
-    if let Some(base) = base_dir {
-        let path = Path::new(trimmed);
-        let qualified =
-            trimmed.contains("://") || trimmed.starts_with("file:") || trimmed.starts_with("data:");
-        if !qualified && !path.is_absolute() {
-            let relative = trimmed.replace('/', std::path::MAIN_SEPARATOR_STR);
+    // Absolute `file:` URIs resolve to local paths independently of the
+    // base directory: FO written after image extraction (or by Java's
+    // XSLT) embeds `url(file:////tmp/...)` paths that must be readable
+    // even when no `--base-dir` was supplied.
+    if let Some(rest) = trimmed.strip_prefix("file://") {
+        let rest = percent_decode_uri(rest);
+        // `file:///tmp/x` → `/tmp/x`; Java's XSLT emits
+        // `url(file:////tmp/x)` (four slashes) for extracted assets.
+        if let Some(stripped) = rest.strip_prefix("//") {
+            return format!("/{}", stripped.trim_start_matches('/'));
+        }
+        return rest;
+    }
+    if let Some(rest) = trimmed.strip_prefix("file:") {
+        let decoded = percent_decode_uri(rest.trim_start_matches("//"));
+        if Path::new(&decoded).is_absolute() {
+            return decoded;
+        }
+        if let Some(base) = base_dir {
+            let relative = decoded.replace('/', std::path::MAIN_SEPARATOR_STR);
             return base.join(relative).to_string_lossy().into_owned();
         }
-        if let Some(rest) = trimmed.strip_prefix("file://") {
-            return rest.to_string();
-        }
-        if let Some(rest) = trimmed.strip_prefix("file:") {
-            let decoded = rest.trim_start_matches("//");
-            if Path::new(decoded).is_absolute() {
-                return decoded.to_string();
-            }
-            let relative = decoded.replace('/', std::path::MAIN_SEPARATOR_STR);
+        return decoded;
+    }
+    if let Some(base) = base_dir {
+        let path = Path::new(trimmed);
+        let qualified = trimmed.contains("://") || trimmed.starts_with("data:");
+        if !qualified && !path.is_absolute() {
+            let relative = trimmed.replace('/', std::path::MAIN_SEPARATOR_STR);
             return base.join(relative).to_string_lossy().into_owned();
         }
     }
@@ -1814,6 +1851,7 @@ impl Context {
         let mut header_align: Option<Alignment> = None;
         let mut footer_align: Option<Alignment> = None;
         let mut sequence_static: BTreeMap<String, (String, Option<Alignment>)> = BTreeMap::new();
+        let mut sequence_static_furniture: BTreeMap<String, StaticFurniture> = BTreeMap::new();
         let mut sequence_flowables: Vec<Flowable> = Vec::new();
         let sequence_base = self.base_style.clone().merged_with(&sequence_style);
         let previous_base = std::mem::replace(&mut self.base_style, sequence_base);
@@ -1839,6 +1877,9 @@ impl Context {
                         content.flow_name.clone(),
                         (content.text.clone(), content.align),
                     );
+                    if let Some(furniture) = content.furniture.clone() {
+                        sequence_static_furniture.insert(content.flow_name.clone(), furniture);
+                    }
                     let flow = Flow::Running(stream_running_name(&content.flow_name));
                     self.add_stream(flow, content.region.clone());
                     let mut object = Map::new();
@@ -1889,6 +1930,7 @@ impl Context {
         self.base_style = previous_base;
         let mut start = PageSequenceStart::new(role);
         start.static_content = sequence_static;
+        start.static_furniture = sequence_static_furniture;
         if let Some(template) = header_template {
             start = start.with_header_template(template);
         }
@@ -1941,6 +1983,7 @@ impl Context {
             .unwrap_or_else(|| region_from_flow_name(&flow_name));
         let mut parts: Vec<String> = Vec::new();
         let mut align: Option<Alignment> = None;
+        let mut furniture: Option<StaticFurniture> = None;
         for child in &element.children {
             match child {
                 Node::Element(node) => {
@@ -1952,6 +1995,33 @@ impl Context {
                             if is_fo_element(block)
                                 && matches!(block.name.as_str(), "block" | "block-container")
                             {
+                                // A wrapper block around a table (the usual
+                                // header layout: block-container > block
+                                // padding-top > table) must keep the table's
+                                // cell content; flattening the block text
+                                // would drop empty elements such as
+                                // fo:page-number.
+                                let mut nested_tables: Vec<&Element> = Vec::new();
+                                for inner in &block.children {
+                                    if let Node::Element(nested) = inner {
+                                        if is_fo_element(nested) && nested.name == "table" {
+                                            nested_tables.push(nested);
+                                        }
+                                    }
+                                }
+                                if !nested_tables.is_empty() {
+                                    for table in nested_tables {
+                                        if furniture.is_none() {
+                                            furniture =
+                                                self.static_table_furniture(node, block, table);
+                                        }
+                                        let text = self.static_table_text(table);
+                                        if !text.is_empty() {
+                                            parts.push(text);
+                                        }
+                                    }
+                                    continue;
+                                }
                                 let mut footnotes = Vec::new();
                                 let (text, block_align) = self.block_text_and_align(
                                     block,
@@ -1960,6 +2030,27 @@ impl Context {
                                 );
                                 if align.is_none() {
                                     align = block_align;
+                                }
+                                if furniture.is_none() && !text.is_empty() {
+                                    let padding_bottom = block
+                                        .attr("padding-bottom")
+                                        .and_then(length)
+                                        .unwrap_or(0.0);
+                                    let space_leader = contains_space_leader(block);
+                                    if padding_bottom > 0.0 || space_leader {
+                                        let final_align = if space_leader {
+                                            Some(Alignment::Right)
+                                        } else {
+                                            block_align
+                                        };
+                                        furniture = Some(StaticFurniture::text(
+                                            text.clone(),
+                                            final_align,
+                                            static_font_size(node, block),
+                                            static_font_family(node, block, &self.base_style),
+                                            padding_bottom,
+                                        ));
+                                    }
                                 }
                                 parts.push(text);
                             } else if is_fo_element(block) && block.name == "table" {
@@ -2002,7 +2093,77 @@ impl Context {
             region,
             text: parts.join("\n"),
             align,
+            furniture,
         }
+    }
+
+    fn static_table_furniture(
+        &mut self,
+        container: &Element,
+        wrapper: &Element,
+        table: &Element,
+    ) -> Option<StaticFurniture> {
+        let mut weights: Vec<f64> = Vec::new();
+        for child in &table.children {
+            let Node::Element(node) = child else { continue };
+            if is_fo_element(node) && node.name == "table-column" {
+                let raw = node.attr("column-width").map(str::trim).unwrap_or("");
+                let weight = raw
+                    .strip_prefix("proportional-column-width(")
+                    .and_then(|rest| rest.strip_suffix(')'))
+                    .and_then(|value| value.trim().parse::<f64>().ok())
+                    .filter(|value| value.is_finite() && *value > 0.0);
+                weights.push(weight?);
+            }
+        }
+        if weights.is_empty() {
+            return None;
+        }
+        let row = find_first_element(table, "table-row")?;
+        let mut columns: Vec<Option<String>> = Vec::new();
+        let mut aligns: Vec<Option<Alignment>> = Vec::new();
+        for child in &row.children {
+            let Node::Element(cell) = child else { continue };
+            if !(is_fo_element(cell) && cell.name == "table-cell") {
+                continue;
+            }
+            let cell_style = self.apply_properties(cell, &self.base_style.clone(), &[]);
+            let mut cell_align = cell_style.align;
+            let mut cell_parts: Vec<String> = Vec::new();
+            for inner in &cell.children {
+                let Node::Element(block) = inner else {
+                    continue;
+                };
+                if is_fo_element(block)
+                    && matches!(block.name.as_str(), "block" | "block-container")
+                {
+                    let mut footnotes = Vec::new();
+                    let (text, block_align) =
+                        self.block_text_and_align(block, RenderMode::Template, &mut footnotes);
+                    if cell_align.is_none() {
+                        cell_align = block_align;
+                    }
+                    if !text.is_empty() {
+                        cell_parts.push(text);
+                    }
+                }
+            }
+            let text = cell_parts.join(" ").trim().to_string();
+            columns.push(if text.is_empty() { None } else { Some(text) });
+            aligns.push(cell_align);
+        }
+        if columns.len() != weights.len() {
+            return None;
+        }
+        let padding_top = wrapper.attr("padding-top").and_then(length).unwrap_or(0.0);
+        Some(StaticFurniture::columns(
+            columns,
+            weights,
+            aligns,
+            static_font_size(container, wrapper),
+            static_font_family(container, wrapper, &self.base_style),
+            padding_top,
+        ))
     }
 
     fn static_table_text(&mut self, table: &Element) -> String {
@@ -2247,10 +2408,15 @@ impl Context {
             .children
             .iter()
             .any(|child| matches!(child, Node::Element(node) if is_block_level_element(node)));
+        let wrap_horizontal =
+            has_block_children && (text_style.margin_left != 0.0 || text_style.margin_right != 0.0);
         let mut sink = InlineSink::default();
         let mut footnotes = Vec::new();
         let mut out: Vec<Flowable> = Vec::new();
         let mut anchored = false;
+        let mut inline_emitted = false;
+        let mut saw_block_child = false;
+        let mut first_content_is_block = false;
         for child in &block.children {
             match child {
                 Node::Text(text) => {
@@ -2264,13 +2430,34 @@ impl Context {
                         continue;
                     }
                     if has_block_children && is_block_level_element(node) {
+                        if !saw_block_child {
+                            saw_block_child = true;
+                            first_content_is_block = !inline_emitted && out.is_empty();
+                        }
+                        // Anonymous inline fragments between block children
+                        // keep the block's leading margin only on the first
+                        // fragment; the block's trailing margin belongs to
+                        // the final content, not every intermediate line.
+                        let mut drain_style = text_style.clone();
+                        if inline_emitted {
+                            drain_style.margin_top = 0.0;
+                        }
+                        drain_style.margin_bottom = 0.0;
+                        if wrap_horizontal {
+                            drain_style.margin_left = 0.0;
+                            drain_style.margin_right = 0.0;
+                        }
+                        let before = out.len();
                         self.drain_inline_sink(
                             &mut sink,
-                            &text_style,
+                            &drain_style,
                             anchor.as_deref(),
                             &mut anchored,
                             &mut out,
                         );
+                        if out.len() > before {
+                            inline_emitted = true;
+                        }
                         let base = style.inherited();
                         let _ = self.compile_block_level_element(node, &base, &mut out);
                     } else {
@@ -2286,13 +2473,48 @@ impl Context {
                 }
             }
         }
+        let mut final_style = text_style.clone();
+        if has_block_children && inline_emitted {
+            final_style.margin_top = 0.0;
+        }
+        if wrap_horizontal {
+            final_style.margin_left = 0.0;
+            final_style.margin_right = 0.0;
+        }
+        let before_final = out.len();
         self.drain_inline_sink(
             &mut sink,
-            &text_style,
+            &final_style,
             anchor.as_deref(),
             &mut anchored,
             &mut out,
         );
+        let final_inline_emitted = out.len() > before_final;
+        if has_block_children && saw_block_child {
+            // A block's own margins collapse with its first/last content
+            // when those are block-level children (no leading/trailing
+            // inline fragment carried them).
+            if first_content_is_block && !out.is_empty() {
+                let top = text_style.margin_top;
+                out[0].collapse_space_before(top);
+            }
+            if !final_inline_emitted && !out.is_empty() {
+                let bottom = text_style.margin_bottom;
+                if let Some(last) = out.last_mut() {
+                    last.collapse_space_after(bottom);
+                }
+            }
+        }
+        if wrap_horizontal && !out.is_empty() {
+            let mut group_style = text_style.clone();
+            group_style.margin_top = 0.0;
+            group_style.margin_bottom = 0.0;
+            out = vec![Flowable::Group(
+                GroupFlowable::new(out)
+                    .with_style(group_style)
+                    .with_keep_together(false),
+            )];
+        }
         let mut markers: Vec<Flowable> = footnotes
             .iter()
             .map(|footnote| Flowable::FootnoteMarker(FootnoteMarkerFlowable::new(footnote.clone())))
@@ -2305,7 +2527,24 @@ impl Context {
             // zero-height placeholder so page breaks and sequence
             // boundaries are preserved.
             if markers.is_empty() && out.is_empty() {
-                markers.push(Flowable::Spacer(Spacer::new(0.0)));
+                // An empty block still occupies its vertical margins in
+                // FOP. The FO generator emits `<fo:block
+                // margin-bottom="12pt">` spacer blocks whose only content
+                // is U+2028 LINE SEPARATOR; FOP treats that as a blank
+                // line (full line height) within the block plus the
+                // block's margins, which then collapse against adjacent
+                // flowables' spacing.
+                let content_height = if block.children.iter().any(|child| match child {
+                    Node::Text(text) => text.chars().any(|c| c == '\u{2028}' || c == '\u{2029}'),
+                    Node::Element(_) => false,
+                }) {
+                    text_style.line_height(&text_style.measurer())
+                } else {
+                    0.0
+                };
+                let spacer = Spacer::new(content_height)
+                    .with_vertical_margins(text_style.margin_top, text_style.margin_bottom);
+                markers.push(Flowable::Spacer(spacer));
             }
             markers.extend(out);
             if break_after_page {
@@ -2398,10 +2637,27 @@ impl Context {
             )
         } else {
             let keep_together = style.keep_together.unwrap_or(false);
+            let content_width = element.attr("width").and_then(length);
+            let content_height = element.attr("height").and_then(length);
+            let display_align = element
+                .attr("display-align")
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
             Flowable::Group(
                 GroupFlowable::new(children)
                     .with_style(style.to_text_style())
-                    .with_keep_together(keep_together),
+                    .with_keep_together(keep_together)
+                    .with_content_width(content_width)
+                    .with_content_height(content_height)
+                    .with_background_color(style.background_color.clone())
+                    .with_borders(
+                        block_border_side(&style.extra, "top"),
+                        block_border_side(&style.extra, "right"),
+                        block_border_side(&style.extra, "bottom"),
+                        block_border_side(&style.extra, "left"),
+                    )
+                    .with_display_align(display_align),
             )
         }
     }
@@ -2597,9 +2853,11 @@ impl Context {
                         let count =
                             ((span / (font_size * 0.5)).round() as i64).clamp(1, 500) as usize;
                         let text = LEADER_CHAR.to_string().repeat(count);
-                        sink.push_run(child_style.run(text, href.map(str::to_string), None));
+                        let mut run = child_style.run(text, href.map(str::to_string), None);
+                        run.is_leader = true;
+                        sink.push_run(run);
                     }
-                    "none" | "rule" => {}
+                    "none" | "rule" | "space" => {}
                     other => self.bad_value(node, "leader-pattern", other),
                 }
             }
@@ -2714,7 +2972,130 @@ impl Context {
                     ),
                 }
             }
+            // FOP tolerates block-level children nested in inline content
+            // (for example an fo:block-container Note inside an fo:inline
+            // paragraph): pending inline runs end the current line and the
+            // block flows as a separate block-level item.
+            "block-container" | "block" | "list-block" | "table" => {
+                let base = style.inherited();
+                let mut flowables = Vec::new();
+                if self.compile_block_level_element(node, &base, &mut flowables) {
+                    for flowable in flowables {
+                        sink.push_flow(flowable);
+                    }
+                } else {
+                    self.unsupported_element(node);
+                }
+            }
             _ => self.unsupported_element(node),
+        }
+    }
+
+    fn footnote_runs_blocks(
+        &mut self,
+        node: &Element,
+        base: &FoStyle,
+        footnotes: &mut Vec<Footnote>,
+        runs: &mut Vec<ParagraphRun>,
+        style_out: &mut Option<FoStyle>,
+    ) {
+        match node.name.as_str() {
+            "block-container" => {
+                let structural = [
+                    "position",
+                    "absolute-position",
+                    "top",
+                    "left",
+                    "right",
+                    "bottom",
+                    "width",
+                    "height",
+                    "display-align",
+                ];
+                let block_style = self.apply_properties(node, base, &structural);
+                for child in &node.children {
+                    if let Node::Element(el) = child {
+                        if is_fo_element(el)
+                            && matches!(el.name.as_str(), "block" | "block-container")
+                        {
+                            self.footnote_runs_blocks(el, &block_style, footnotes, runs, style_out);
+                        } else if is_vendor_element(el)
+                            && el.prefix == "fox"
+                            && el.name == "destination"
+                        {
+                            self.register_destination(el);
+                        }
+                    }
+                }
+            }
+            "block" => {
+                let block_style = self.apply_properties(node, base, &[]);
+                let mut sink = InlineSink::default();
+                for child in &node.children {
+                    match child {
+                        Node::Text(text) => {
+                            let normalized = normalize_text(text);
+                            if !normalized.is_empty() {
+                                sink.push_run(block_style.run(normalized, None, None));
+                            }
+                        }
+                        Node::Element(el) => {
+                            if is_fo_element(el) && el.name == "initial-property-set" {
+                                continue;
+                            }
+                            if is_vendor_element(el)
+                                && el.prefix == "fox"
+                                && el.name == "destination"
+                            {
+                                self.register_destination(el);
+                                continue;
+                            }
+                            if is_fo_element(el)
+                                && matches!(el.name.as_str(), "block" | "block-container")
+                            {
+                                sink.flush();
+                                self.footnote_runs_blocks(
+                                    el,
+                                    &block_style,
+                                    footnotes,
+                                    runs,
+                                    style_out,
+                                );
+                                for segment in sink.segments.drain(..) {
+                                    if let BlockSegment::Runs(seg_runs) = segment {
+                                        runs.extend(seg_runs);
+                                    }
+                                }
+                                continue;
+                            }
+                            self.compile_inline_element(
+                                el,
+                                &block_style,
+                                None,
+                                RenderMode::Body,
+                                &mut sink,
+                                footnotes,
+                            );
+                        }
+                    }
+                }
+                sink.flush();
+                trim_segments(&mut sink.segments);
+                for segment in sink.segments.drain(..) {
+                    match segment {
+                        BlockSegment::Runs(seg_runs) => runs.extend(seg_runs),
+                        BlockSegment::Flow(flow) => {
+                            if let Flowable::Text(text) = *flow {
+                                runs.extend(text.runs.clone());
+                            }
+                        }
+                    }
+                }
+                if style_out.is_none() {
+                    *style_out = Some(block_style);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -2727,8 +3108,10 @@ impl Context {
     ) {
         let footnote_base = self.apply_properties(node, style, &[]);
         let mut marker_runs: Vec<ParagraphRun> = Vec::new();
-        let mut marker_style = footnote_base;
+        let mut marker_style = footnote_base.clone();
         let mut body_paragraphs: Vec<String> = Vec::new();
+        let mut body_runs: Vec<ParagraphRun> = Vec::new();
+        let mut body_style: Option<FoStyle> = None;
         let mut id = node
             .attr("id")
             .map(str::trim)
@@ -2767,13 +3150,20 @@ impl Context {
                                             ) =>
                                     {
                                         let mut nested = Vec::new();
-                                        let (text, _) = self.block_text_and_align(
+                                        let before = body_runs.len();
+                                        self.footnote_runs_blocks(
                                             block,
-                                            RenderMode::Body,
+                                            &footnote_base,
                                             &mut nested,
+                                            &mut body_runs,
+                                            &mut body_style,
                                         );
-                                        if !text.is_empty() {
-                                            body_paragraphs.push(text);
+                                        let text: String = body_runs[before..]
+                                            .iter()
+                                            .map(|run| run.text.as_str())
+                                            .collect();
+                                        if !text.trim().is_empty() {
+                                            body_paragraphs.push(text.trim().to_string());
                                         }
                                     }
                                     Node::Element(other)
@@ -2827,6 +3217,11 @@ impl Context {
             marker_text
         };
         let mut footnote = Footnote::new(marker.clone(), body_paragraphs);
+        if let Some(footnote_style) = body_style {
+            if !body_runs.is_empty() {
+                footnote = footnote.with_runs(body_runs, footnote_style.to_text_style());
+            }
+        }
         if let Some(id) = id {
             footnote = footnote.with_id(id);
         }
@@ -2991,7 +3386,12 @@ impl Context {
             } else {
                 ListMarker::Text(label_text)
             };
-            items.push(ListItem::new(marker, body_flowables));
+            let item_text_style = item_style.to_text_style();
+            items.push(
+                ListItem::new(marker, body_flowables)
+                    .with_space_before(item_text_style.margin_top)
+                    .with_space_after(item_text_style.margin_bottom),
+            );
         }
         let kind = if saw_label && all_numeric {
             ListKind::Ordered
@@ -3492,69 +3892,40 @@ impl Context {
         let mut width = self
             .optional_image_length(element, "width")
             .or_else(|| self.optional_image_length(element, "content-width"));
-        let mut height = self
+        let height = self
             .optional_image_length(element, "height")
             .or_else(|| self.optional_image_length(element, "content-height"));
         let mut width_percent: Option<f64> = None;
         let mut display_width: Option<f64> = None;
-        if !instream {
-            let abs_content = content_width_attr
-                .as_deref()
-                .and_then(length)
-                .filter(|value| *value > 0.0);
-            let abs_width = width_attr
-                .as_deref()
-                .and_then(length)
-                .filter(|value| *value > 0.0);
-            let pct_width = width_attr
-                .as_deref()
-                .and_then(|raw| raw.strip_suffix('%'))
-                .and_then(|raw| raw.trim().parse::<f64>().ok());
-            let pct_content = content_width_attr
-                .as_deref()
-                .and_then(|raw| raw.strip_suffix('%'))
-                .and_then(|raw| raw.trim().parse::<f64>().ok());
-            if let Some(value) = abs_content.or(abs_width) {
-                display_width = Some(value);
-                width = Some(value);
-            } else if let Some(percent) = pct_width.or(pct_content) {
-                width_percent = Some(percent.max(0.0));
-            }
-            // `width="100%"` with `content-height="scale-to-fit"` scales
-            // the image uniformly to the available column width in FOP.
-            if width.is_none() && height_attr.is_none() && content_height_attr.is_none() {
-                height = None;
-            }
-        }
+        let abs_height = height_attr
+            .as_deref()
+            .and_then(length)
+            .or_else(|| content_height_attr.as_deref().and_then(length))
+            .filter(|value| *value > 0.0);
+        let mut inline_svg: Option<String> = None;
         let src = if instream {
             self.instream_counter += 1;
-            if width.is_none() || height.is_none() {
-                for child in &element.children {
-                    if let Node::Element(child_el) = child {
-                        if child_el.name.eq_ignore_ascii_case("svg") {
-                            if width.is_none() {
-                                if let Some(raw) = child_el.attr("width") {
-                                    width = length(raw);
-                                }
-                            }
-                            if height.is_none() {
-                                if let Some(raw) = child_el.attr("height") {
-                                    height = length(raw);
-                                }
-                            }
-                            break;
-                        }
-                    }
+            let svg_element = element.children.iter().find_map(|child| match child {
+                Node::Element(child_el) if child_el.name.eq_ignore_ascii_case("svg") => {
+                    Some(child_el)
                 }
+                _ => None,
+            });
+            if let Some(svg_el) = svg_element {
+                let serialized = serialize_svg_element(svg_el);
+                let src = encode_svg_data_uri(&serialized);
+                inline_svg = Some(serialized);
+                src
+            } else {
+                format!("instream-foreign-object-{}", self.instream_counter)
             }
-            format!("instream-foreign-object-{}", self.instream_counter)
         } else {
             match element
                 .attr("src")
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
             {
-                Some(src) => resolve_resource_src(src, self.base_dir.as_deref()),
+                Some(src) => resolve_resource_src(&clean_uri(src), self.base_dir.as_deref()),
                 None => {
                     self.diagnose(
                         "ARO-FO-002",
@@ -3565,10 +3936,50 @@ impl Context {
             }
         };
         let intrinsic = if instream {
-            None
+            inline_svg
+                .as_deref()
+                .and_then(svg_intrinsic_size)
+                .or_else(|| {
+                    let side = width.or(height)?;
+                    Some((side, side))
+                })
         } else {
             image_intrinsic_size(&src)
         };
+        let abs_content = content_width_attr
+            .as_deref()
+            .and_then(length)
+            .filter(|value| *value > 0.0);
+        let abs_width = width_attr
+            .as_deref()
+            .and_then(length)
+            .filter(|value| *value > 0.0);
+        let pct_width = width_attr
+            .as_deref()
+            .and_then(|raw| raw.strip_suffix('%'))
+            .and_then(|raw| raw.trim().parse::<f64>().ok());
+        let pct_content = content_width_attr
+            .as_deref()
+            .and_then(|raw| raw.strip_suffix('%'))
+            .and_then(|raw| raw.trim().parse::<f64>().ok());
+        if let Some(value) = abs_content.or(abs_width) {
+            display_width = Some(value);
+            width = Some(value);
+        } else if let Some((iw, ih)) = intrinsic {
+            if let Some(percent) = pct_content {
+                // FOP resolves a percentage `content-width` against the
+                // image's intrinsic (DPI-resolved) width.
+                display_width = Some(iw * percent.max(0.0) / 100.0);
+            } else if let Some(h) = abs_height {
+                display_width = Some(if ih > 0.0 { h * iw / ih } else { iw });
+            } else {
+                // `width="100%"` sizes the image area; the content keeps
+                // its intrinsic DPI-resolved size (clamped by actual_width).
+                display_width = Some(iw);
+            }
+        } else if let Some(percent) = pct_content.or(pct_width) {
+            width_percent = Some(percent.max(0.0));
+        }
         let (natural_width, natural_height) = if let Some((iw, ih)) = intrinsic {
             (iw, ih)
         } else {
@@ -3700,7 +4111,8 @@ impl Context {
                     if prefix == "fo" {
                         local.to_string()
                     } else {
-                        if prefix == "fox" && matches!(local, "alt-text" | "title" | "actual-text")
+                        if prefix == "fox"
+                            && matches!(local, "alt-text" | "title" | "actual-text" | "placement")
                         {
                             continue;
                         }
@@ -3880,11 +4292,17 @@ impl Context {
             },
             "line-height" => self.apply_line_height(element, style, raw),
             "space-before" => match length(raw) {
-                Some(value) => style.space_before.plain = Some(value),
+                Some(value) => {
+                    style.space_before.plain = Some(value);
+                    style.margin_top = None;
+                }
                 None => self.bad_value(element, key, raw),
             },
             "space-after" => match length(raw) {
-                Some(value) => style.space_after.plain = Some(value),
+                Some(value) => {
+                    style.space_after.plain = Some(value);
+                    style.margin_bottom = None;
+                }
                 None => self.bad_value(element, key, raw),
             },
             _ if key.starts_with("space-before.") || key.starts_with("space-after.") => {
@@ -3928,11 +4346,17 @@ impl Context {
                 None => self.bad_value(element, key, raw),
             },
             "margin-top" => match length(raw) {
-                Some(value) => style.margin_top = Some(value),
+                Some(value) => {
+                    style.margin_top = Some(value);
+                    style.space_before = SpaceParts::default();
+                }
                 None => self.bad_value(element, key, raw),
             },
             "margin-bottom" => match length(raw) {
-                Some(value) => style.margin_bottom = Some(value),
+                Some(value) => {
+                    style.margin_bottom = Some(value);
+                    style.space_after = SpaceParts::default();
+                }
                 None => self.bad_value(element, key, raw),
             },
             "keep-together" => match parse_keyword_bool(raw) {
@@ -3961,6 +4385,8 @@ impl Context {
                             } else {
                                 style.keep_together = Some(value);
                             }
+                        } else if key == "keep-together.within-line" {
+                            style.keep_together_within_line = value;
                         }
                         style
                             .extra
@@ -4396,7 +4822,11 @@ fn collapse_ws(raw: &str) -> String {
     let mut out = String::new();
     let mut in_whitespace = false;
     for ch in raw.chars() {
-        if ch.is_whitespace() {
+        // XSL-FO white-space collapsing applies to XML whitespace only
+        // (space, tab, CR, LF). Unicode spacing characters such as thin
+        // space U+2009 and no-break space U+00A0 are preserved and rendered
+        // through the font fallback chain, as FOP does.
+        if matches!(ch, ' ' | '\t' | '\r' | '\n') {
             if !in_whitespace {
                 out.push(' ');
                 in_whitespace = true;
@@ -4409,36 +4839,39 @@ fn collapse_ws(raw: &str) -> String {
     out
 }
 
-/// Normalizes FO content text: whitespace runs collapse, and a whitespace
-/// run containing a newline becomes a forced line break (`\n`) — FO
-/// sources use literal newlines for line breaks in addresses and similar
-/// blocks. Whitespace-only nodes keep collapsing to a single space.
+/// Normalizes FO content text the way FOP does for the default
+/// `linefeed-treatment` / XML whitespace rules: every whitespace run
+/// (including newlines and source indentation between inline elements)
+/// collapses to a single space. Unicode LINE SEPARATOR (U+2028) and
+/// PARAGRAPH SEPARATOR (U+2029) are mandatory line breaks in FOP's text
+/// layout — the Metanorma FO generator uses U+2028 to separate flattened
+/// list items and address lines — so they are preserved as internal
+/// forced breaks.
 fn normalize_text(raw: &str) -> String {
-    if raw.chars().all(char::is_whitespace) {
-        return collapse_ws(raw);
-    }
-    let mut out = String::new();
-    let mut pending_space = false;
-    let mut pending_newline = false;
+    let mut out = String::with_capacity(raw.len());
+    let mut in_whitespace = false;
     for ch in raw.chars() {
-        if ch == '\n' || ch == '\r' || ch == '\u{2028}' || ch == '\u{2029}' {
-            pending_newline = true;
-            pending_space = false;
-        } else if ch.is_whitespace() {
-            pending_space = true;
-        } else {
-            if pending_newline {
-                out.push('\n');
-            } else if pending_space && !out.ends_with('\n') {
-                out.push(' ');
+        if ch == '\u{2028}' || ch == '\u{2029}' {
+            if out.ends_with(' ') {
+                out.pop();
             }
-            pending_space = false;
-            pending_newline = false;
-            out.push(ch);
+            out.push('\n');
+            in_whitespace = true;
+            continue;
         }
-    }
-    if pending_space && !pending_newline && !out.is_empty() && !out.ends_with('\n') {
-        out.push(' ');
+        // XSL-FO white-space collapsing applies to XML whitespace only
+        // (space, tab, CR, LF). Unicode spacing characters such as thin
+        // space U+2009 and no-break space U+00A0 are preserved and rendered
+        // through the font fallback chain, as FOP does.
+        if matches!(ch, ' ' | '\t' | '\r' | '\n') {
+            if !in_whitespace {
+                out.push(' ');
+                in_whitespace = true;
+            }
+        } else {
+            out.push(ch);
+            in_whitespace = false;
+        }
     }
     out
 }
@@ -4839,6 +5272,122 @@ fn proportional_column_weight(raw: &str) -> Option<f64> {
         .filter(|value| value.is_finite() && *value > 0.0)
 }
 
+/// Parses an XSL-FO `border` shorthand (`0.5pt solid black`,
+/// `1.25pt solid rgb(0, 21, 50)`) into a [`BorderSide`].
+fn parse_border_shorthand(raw: &str) -> Option<crate::flowables::BorderSide> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || matches!(trimmed, "none" | "hidden") {
+        return None;
+    }
+    let mut rest = trimmed;
+    let mut width = 1.0;
+    if let Some((first, tail)) = trimmed.split_once(char::is_whitespace) {
+        let token = first.trim();
+        match token {
+            "thin" => width = 0.5,
+            "medium" => width = 1.0,
+            "thick" => width = 2.0,
+            "none" | "hidden" => return None,
+            other => match length(other) {
+                Some(value) => width = value,
+                None => width = 1.0,
+            },
+        }
+        rest = tail.trim();
+    }
+    let style_keywords = [
+        "solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset",
+    ];
+    let mut color = String::new();
+    for keyword in style_keywords {
+        if let Some(position) = rest.find(keyword) {
+            let after = rest[position + keyword.len()..].trim();
+            if !after.is_empty() {
+                color = after.to_string();
+            }
+            break;
+        }
+    }
+    if rest.trim() == "none" || rest.trim() == "hidden" {
+        return None;
+    }
+    if color.is_empty() {
+        color = "black".to_string();
+    }
+    if width <= 0.0 {
+        return None;
+    }
+    Some(crate::flowables::BorderSide { width, color })
+}
+
+fn block_border_side(
+    extra: &BTreeMap<String, Value>,
+    side: &str,
+) -> Option<crate::flowables::BorderSide> {
+    let specific = format!("border_{side}");
+    extra
+        .get(&specific)
+        .or_else(|| extra.get("border"))
+        .and_then(Value::as_str)
+        .and_then(parse_border_shorthand)
+}
+
+fn find_first_element<'a>(element: &'a Element, name: &str) -> Option<&'a Element> {
+    for child in &element.children {
+        if let Node::Element(node) = child {
+            if node.name == name {
+                return Some(node);
+            }
+            if let Some(found) = find_first_element(node, name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn contains_space_leader(element: &Element) -> bool {
+    for child in &element.children {
+        if let Node::Element(node) = child {
+            if is_fo_element(node)
+                && node.name == "leader"
+                && node.attr("leader-pattern").map(str::trim) == Some("space")
+            {
+                return true;
+            }
+            if contains_space_leader(node) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn static_font_size(container: &Element, block: &Element) -> Option<f64> {
+    for element in [block, container] {
+        if let Some(raw) = element.attr("font-size").map(str::trim) {
+            if let Some(value) = length(raw).filter(|value| *value > 0.0) {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+fn static_font_family(container: &Element, block: &Element, base: &FoStyle) -> Option<String> {
+    for element in [block, container] {
+        if let Some(raw) = element.attr("font-family") {
+            if let Some(first) = raw.split(',').next().map(str::trim) {
+                let first = first.trim_matches(|ch| ch == '"' || ch == '\'');
+                if !first.is_empty() {
+                    return Some(first.to_string());
+                }
+            }
+        }
+    }
+    base.font_name.clone()
+}
+
 fn length(raw: &str) -> Option<f64> {
     let text = raw.trim();
     let (number, factor) = if let Some(value) = text.strip_suffix("mm") {
@@ -4902,6 +5451,7 @@ fn attach_anchor_to_flowables(flowables: &mut [Flowable], id: &str) -> bool {
                 {
                     for cell in &mut row.cells {
                         if attach_anchor_to_flowables(&mut cell.blocks, id) {
+                            table.rebuild_grid();
                             return true;
                         }
                     }
@@ -4978,36 +5528,79 @@ pub(crate) fn decode_data_uri(src: &str) -> Option<(String, Vec<u8>)> {
     Some((mime, bytes))
 }
 
-fn png_dimensions(bytes: &[u8]) -> Option<(f64, f64)> {
+const DEFAULT_IMAGE_DPI: f64 = 96.0;
+
+fn pixels_to_points(width: f64, height: f64, dpi_x: f64, dpi_y: f64) -> (f64, f64) {
+    let dpi_x = if dpi_x > 0.0 {
+        dpi_x
+    } else {
+        DEFAULT_IMAGE_DPI
+    };
+    let dpi_y = if dpi_y > 0.0 {
+        dpi_y
+    } else {
+        DEFAULT_IMAGE_DPI
+    };
+    (width / dpi_x * 72.0, height / dpi_y * 72.0)
+}
+
+/// PNG intrinsic size in points, resolving the `pHYs` physical pixel
+/// density (pixels per metre) and defaulting to 96 DPI.
+fn png_intrinsic_size(bytes: &[u8]) -> Option<(f64, f64)> {
     if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
         return None;
     }
-    let width = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
-    let height = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
-    if width == 0 || height == 0 {
+    let width = u32::from_be_bytes(bytes[16..20].try_into().ok()?) as f64;
+    let height = u32::from_be_bytes(bytes[20..24].try_into().ok()?) as f64;
+    if width == 0.0 || height == 0.0 {
         return None;
     }
-    Some((width as f64, height as f64))
+    let mut dpi_x = DEFAULT_IMAGE_DPI;
+    let mut dpi_y = DEFAULT_IMAGE_DPI;
+    let mut pos = 8usize;
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().ok()?) as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        if kind == b"pHYs" && len >= 9 && pos + 8 + 9 <= bytes.len() {
+            let data = &bytes[pos + 8..pos + 8 + len];
+            let ppu_x = u32::from_be_bytes(data[0..4].try_into().ok()?) as f64;
+            let ppu_y = u32::from_be_bytes(data[4..8].try_into().ok()?) as f64;
+            if data[8] == 1 && ppu_x > 0.0 {
+                dpi_x = ppu_x * 0.0254;
+                dpi_y = if ppu_y > 0.0 { ppu_y * 0.0254 } else { dpi_x };
+            }
+            break;
+        }
+        if kind == b"IDAT" || kind == b"IEND" {
+            break;
+        }
+        let next = pos.checked_add(12)?.checked_add(len)?;
+        if next <= pos {
+            break;
+        }
+        pos = next;
+    }
+    Some(pixels_to_points(width, height, dpi_x, dpi_y))
 }
 
-fn jpeg_dimensions(bytes: &[u8]) -> Option<(f64, f64)> {
+/// JPEG intrinsic size in points, resolving JFIF density units and
+/// defaulting to 96 DPI.
+fn jpeg_intrinsic_size(bytes: &[u8]) -> Option<(f64, f64)> {
     if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
         return None;
     }
+    let mut dpi_x = DEFAULT_IMAGE_DPI;
+    let mut dpi_y = DEFAULT_IMAGE_DPI;
     let mut index = 2usize;
-    while index + 9 < bytes.len() {
+    while index + 4 <= bytes.len() {
         if bytes[index] != 0xFF {
             index += 1;
             continue;
         }
         let marker = bytes[index + 1];
-        if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
-            let height = u16::from_be_bytes([bytes[index + 5], bytes[index + 6]]) as f64;
-            let width = u16::from_be_bytes([bytes[index + 7], bytes[index + 8]]) as f64;
-            if width > 0.0 && height > 0.0 {
-                return Some((width, height));
-            }
-            return None;
+        if marker == 0xFF {
+            index += 1;
+            continue;
         }
         if matches!(marker, 0xD8 | 0xD9) || (0xD0..=0xD7).contains(&marker) {
             index += 2;
@@ -5017,25 +5610,289 @@ fn jpeg_dimensions(bytes: &[u8]) -> Option<(f64, f64)> {
         if segment_len < 2 {
             return None;
         }
-        index += 2 + segment_len;
+        let payload_start = index + 4;
+        let payload_end = index + 2 + segment_len;
+        if payload_end > bytes.len() {
+            break;
+        }
+        let payload = &bytes[payload_start..payload_end];
+        if marker == 0xE0 && payload.len() >= 12 && &payload[0..5] == b"JFIF\0" {
+            let units = payload[7];
+            let dx = u16::from_be_bytes([payload[8], payload[9]]) as f64;
+            let dy = u16::from_be_bytes([payload[10], payload[11]]) as f64;
+            if dx > 0.0 {
+                match units {
+                    1 => {
+                        dpi_x = dx;
+                        dpi_y = if dy > 0.0 { dy } else { dx };
+                    }
+                    2 => {
+                        dpi_x = dx * 2.54;
+                        dpi_y = if dy > 0.0 { dy * 2.54 } else { dpi_x };
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF)
+            && payload.len() >= 5
+        {
+            let height = u16::from_be_bytes([payload[1], payload[2]]) as f64;
+            let width = u16::from_be_bytes([payload[3], payload[4]]) as f64;
+            if width > 0.0 && height > 0.0 {
+                return Some(pixels_to_points(width, height, dpi_x, dpi_y));
+            }
+            return None;
+        }
+        index = payload_end;
     }
     None
 }
 
-fn image_intrinsic_size(src: &str) -> Option<(f64, f64)> {
-    let bytes = if let Some((mime, bytes)) = decode_data_uri(src) {
-        if mime.contains("png") || mime.contains("jpeg") || mime.contains("jpg") {
-            bytes
-        } else {
-            return None;
+/// GIF logical-screen size in points at the default 96 DPI.
+fn gif_intrinsic_size(bytes: &[u8]) -> Option<(f64, f64)> {
+    if bytes.len() < 10 || (&bytes[..6] != b"GIF87a" && &bytes[..6] != b"GIF89a") {
+        return None;
+    }
+    let width = u16::from_le_bytes([bytes[6], bytes[7]]) as f64;
+    let height = u16::from_le_bytes([bytes[8], bytes[9]]) as f64;
+    if width == 0.0 || height == 0.0 {
+        return None;
+    }
+    Some(pixels_to_points(
+        width,
+        height,
+        DEFAULT_IMAGE_DPI,
+        DEFAULT_IMAGE_DPI,
+    ))
+}
+
+/// Serializes a parsed instream SVG subtree back to standalone SVG XML.
+fn serialize_svg_element(element: &Element) -> String {
+    let mut out = String::new();
+    serialize_svg_node(element, &mut out, true);
+    out
+}
+
+fn serialize_svg_node(element: &Element, out: &mut String, root: bool) {
+    out.push('<');
+    if !element.prefix.is_empty() {
+        out.push_str(&element.prefix);
+        out.push(':');
+    }
+    out.push_str(&element.name);
+    if root {
+        out.push_str(" xmlns=\"http://www.w3.org/2000/svg\"");
+    }
+    for (key, value) in &element.attributes {
+        out.push(' ');
+        out.push_str(key);
+        out.push_str("=\"");
+        for character in value.chars() {
+            match character {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                other => out.push(other),
+            }
         }
+        out.push('"');
+    }
+    if element.children.is_empty() {
+        out.push_str("/>");
+        return;
+    }
+    out.push('>');
+    for child in &element.children {
+        match child {
+            Node::Element(nested) => serialize_svg_node(nested, out, false),
+            Node::Text(text) => {
+                for character in text.chars() {
+                    match character {
+                        '&' => out.push_str("&amp;"),
+                        '<' => out.push_str("&lt;"),
+                        '>' => out.push_str("&gt;"),
+                        other => out.push(other),
+                    }
+                }
+            }
+        }
+    }
+    out.push_str("</");
+    if !element.prefix.is_empty() {
+        out.push_str(&element.prefix);
+        out.push(':');
+    }
+    out.push_str(&element.name);
+    out.push('>');
+}
+
+fn encode_svg_data_uri(svg: &str) -> String {
+    use base64::Engine as _;
+    format!(
+        "data:image/svg+xml;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(svg.as_bytes())
+    )
+}
+
+/// Parses the root `<svg>` element attributes without a full XML parser
+/// (used for SVG intrinsic sizing from inline/data-URI/external sources).
+fn svg_root_attributes(svg: &str) -> Vec<(String, String)> {
+    let Some(start) = svg.find("<svg") else {
+        return Vec::new();
+    };
+    let bytes = svg.as_bytes();
+    let mut index = start + 4;
+    let mut attributes = Vec::new();
+    loop {
+        while index < bytes.len() && (bytes[index] as char).is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] == b'>' || bytes[index] == b'/' {
+            break;
+        }
+        let name_start = index;
+        while index < bytes.len()
+            && !(bytes[index] as char).is_ascii_whitespace()
+            && bytes[index] != b'='
+            && bytes[index] != b'>'
+            && bytes[index] != b'/'
+        {
+            index += 1;
+        }
+        let name = svg[name_start..index].to_string();
+        while index < bytes.len() && (bytes[index] as char).is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] != b'=' {
+            continue;
+        }
+        index += 1;
+        while index < bytes.len() && (bytes[index] as char).is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() || (bytes[index] != b'"' && bytes[index] != b'\'') {
+            continue;
+        }
+        let quote = bytes[index];
+        index += 1;
+        let value_start = index;
+        while index < bytes.len() && bytes[index] != quote {
+            index += 1;
+        }
+        let value = svg[value_start..index].to_string();
+        if index < bytes.len() {
+            index += 1;
+        }
+        attributes.push((name, value));
+    }
+    attributes
+}
+
+fn svg_attribute(attributes: &[(String, String)], name: &str) -> Option<String> {
+    attributes
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.clone())
+}
+
+fn svg_length_points(raw: &str) -> Option<f64> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.ends_with('%') {
+        return None;
+    }
+    let split = raw
+        .char_indices()
+        .find(|(_, character)| {
+            !(*character == '+'
+                || *character == '-'
+                || *character == '.'
+                || character.is_ascii_digit()
+                || *character == 'e'
+                || *character == 'E')
+        })
+        .map(|(index, _)| index)
+        .unwrap_or(raw.len());
+    let number: f64 = raw[..split].parse().ok()?;
+    let unit = raw[split..].trim().to_ascii_lowercase();
+    let factor = match unit.as_str() {
+        "" | "px" => 0.75,
+        "pt" => 1.0,
+        "pc" => 12.0,
+        "in" => 72.0,
+        "cm" => 72.0 / 2.54,
+        "mm" => 72.0 / 25.4,
+        "q" => 72.0 / 101.6,
+        _ => return None,
+    };
+    Some(number * factor)
+}
+
+/// Intrinsic SVG size in points from the root `width`/`height` attributes
+/// or the `viewBox` (user units treated as CSS px at 96 dpi).
+fn svg_intrinsic_size(svg: &str) -> Option<(f64, f64)> {
+    let attributes = svg_root_attributes(svg);
+    let width = svg_attribute(&attributes, "width").and_then(|raw| svg_length_points(&raw));
+    let height = svg_attribute(&attributes, "height").and_then(|raw| svg_length_points(&raw));
+    let view_box: Option<Vec<f64>> = svg_attribute(&attributes, "viewBox").and_then(|raw| {
+        let numbers: Vec<f64> = raw
+            .split(|character: char| {
+                character.is_ascii_whitespace() || character == ',' || character == ';'
+            })
+            .filter(|part| !part.is_empty())
+            .filter_map(|part| part.parse::<f64>().ok())
+            .collect();
+        (numbers.len() == 4).then_some(numbers)
+    });
+    match (width, height, view_box) {
+        (Some(w), Some(h), _) if w > 0.0 && h > 0.0 => Some((w, h)),
+        (Some(w), None, Some(vb)) if w > 0.0 && vb[2] > 0.0 => Some((w, w * vb[3] / vb[2])),
+        (None, Some(h), Some(vb)) if h > 0.0 && vb[3] > 0.0 => Some((h * vb[2] / vb[3], h)),
+        (_, _, Some(vb)) if vb[2] > 0.0 && vb[3] > 0.0 => Some((vb[2] * 0.75, vb[3] * 0.75)),
+        _ => None,
+    }
+}
+
+fn image_intrinsic_size(src: &str) -> Option<(f64, f64)> {
+    let bytes = if let Some((_mime, bytes)) = decode_data_uri(src) {
+        bytes
     } else {
         std::fs::read(src).ok()?
     };
-    if let Some(size) = png_dimensions(&bytes) {
+    if let Some(size) = png_intrinsic_size(&bytes) {
         return Some(size);
     }
-    jpeg_dimensions(&bytes)
+    if let Some(size) = jpeg_intrinsic_size(&bytes) {
+        return Some(size);
+    }
+    if let Some(size) = gif_intrinsic_size(&bytes) {
+        return Some(size);
+    }
+    let is_svg = src
+        .trim_start()
+        .to_ascii_lowercase()
+        .starts_with("data:image/svg")
+        || std::path::Path::new(src)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
+    if is_svg {
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            return svg_intrinsic_size(text);
+        }
+    }
+    // WebP and other raster formats: ask claricle for intrinsic metrics
+    // (CSS pixels → points at 96 dpi).
+    if let Ok(metrics) = claricle::image_metrics(&bytes) {
+        if metrics.width > 0 && metrics.height > 0 {
+            let scale = 72.0 / 96.0;
+            return Some((
+                f64::from(metrics.width) * scale,
+                f64::from(metrics.height) * scale,
+            ));
+        }
+    }
+    None
 }
 
 fn collect_flowable_paragraphs(flowables: &[Flowable], out: &mut Vec<String>) {
@@ -5164,6 +6021,7 @@ fn resolve_flowable_placeholders(
                     cell.blocks = resolve_placeholders(&cell.blocks, targets, markers, page_count);
                 }
             }
+            table.rebuild_grid();
             for footnote in &mut table.table.footnotes {
                 footnote.marker = resolve(&footnote.marker);
                 for paragraph in &mut footnote.body {
@@ -5263,6 +6121,23 @@ fn refresh_flowable_measurers(flowables: &mut [Flowable]) {
             Flowable::PositionedBlock(block) => {
                 refresh_flowable_measurers(&mut block.children);
             }
+            Flowable::TwoColumnBlock(block) => {
+                refresh_flowable_measurers(&mut block.left_flowables);
+                refresh_flowable_measurers(&mut block.right_flowables);
+            }
+            Flowable::Table(table) => {
+                for row in table
+                    .table
+                    .header
+                    .iter_mut()
+                    .chain(table.table.body.iter_mut())
+                {
+                    for cell in &mut row.cells {
+                        refresh_flowable_measurers(&mut cell.blocks);
+                    }
+                }
+                table.rebuild_grid();
+            }
             _ => {}
         }
     }
@@ -5294,7 +6169,19 @@ fn collect_flowable_fonts(flowables: &[Flowable], names: &mut Vec<String>) {
                     collect_flowable_fonts(&item.body, names);
                 }
             }
-            Flowable::Table(table) => push(names, &table.style),
+            Flowable::Table(table) => {
+                push(names, &table.style);
+                for row in table.table.header.iter().chain(table.table.body.iter()) {
+                    for cell in &row.cells {
+                        collect_flowable_fonts(&cell.blocks, names);
+                    }
+                }
+            }
+            Flowable::TwoColumnBlock(block) => {
+                push(names, &block.style);
+                collect_flowable_fonts(&block.left_flowables, names);
+                collect_flowable_fonts(&block.right_flowables, names);
+            }
             Flowable::PositionedBlock(block) => {
                 push(names, &block.style);
                 collect_flowable_fonts(&block.children, names);

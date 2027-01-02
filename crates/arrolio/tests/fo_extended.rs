@@ -825,7 +825,13 @@ fn images_and_block_containers_compile_to_flowables() {
         Flowable::Image(image) => image,
         other => panic!("expected instream image flowable, got {other:?}"),
     };
-    assert_eq!(instream.src, "instream-foreign-object-1");
+    // Inline SVG becomes a self-contained SVG data URI so the renderer can
+    // rasterize it without a side-channel table.
+    assert!(
+        instream.src.starts_with("data:image/svg+xml;base64,"),
+        "{}",
+        instream.src
+    );
     assert_eq!(instream.display_width, Some(40.0));
     assert!((instream.height(80.0) - 20.0).abs() < 0.01);
     validate_layout(&compiled);

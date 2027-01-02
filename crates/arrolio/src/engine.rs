@@ -13,10 +13,10 @@ use crate::diagnostics::{
 };
 use crate::flow_context::{FlowContext, HeadingEntry, PageFurniture, RunningElementValue};
 use crate::flowables::{
-    margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, ImageFlowable, ListFlowable,
-    ListMarker, NoteFlowable, NoteLabelMode, PageSequenceStart, PlacedBox, PlacedRect,
-    PlacedRotatedText, PlacedTextBlock, TableFlowable, TextFlowable, TextStyle, TocLineFlowable,
-    BLOCK_LABEL_GAP,
+    margin_overlap, Footnote, FootnoteMarkerFlowable, FootnotePage, GroupFlowable, ImageFlowable,
+    ListFlowable, ListMarker, NoteFlowable, NoteLabelMode, PageSequenceStart, PlacedBox,
+    PlacedRect, PlacedRotatedText, PlacedTextBlock, StaticFurniture, TableFlowable, TextFlowable,
+    TextStyle, TocLineFlowable, BLOCK_LABEL_GAP,
 };
 use crate::fontmetrics::GlyphMeasurer;
 use crate::geometry::{ColumnGeometry, PageGeometry};
@@ -64,6 +64,8 @@ struct PageBuilder {
     role: String,
     header_template: Option<String>,
     footer_template: Option<String>,
+    header_furniture: Option<StaticFurniture>,
+    footer_furniture: Option<StaticFurniture>,
     header_align: Option<Alignment>,
     footer_align: Alignment,
     title_template: Option<String>,
@@ -87,11 +89,13 @@ impl PageBuilder {
             diagnostics: Vec::new(),
             cursor: top,
             fresh: true,
-            discard_leading_space: false,
+            discard_leading_space: true,
             previous_space_after: 0.0,
             role: "body".to_string(),
             header_template: None,
             footer_template: None,
+            header_furniture: None,
+            footer_furniture: None,
             header_align: None,
             footer_align: Alignment::Center,
             title_template: None,
@@ -156,6 +160,7 @@ struct SequenceState {
     force_page_count: Option<String>,
     page_number_format: Option<String>,
     static_content: BTreeMap<String, (String, Option<Alignment>)>,
+    static_furniture: BTreeMap<String, StaticFurniture>,
 }
 
 impl Default for SequenceState {
@@ -170,6 +175,7 @@ impl Default for SequenceState {
             force_page_count: None,
             page_number_format: None,
             static_content: BTreeMap::new(),
+            static_furniture: BTreeMap::new(),
         }
     }
 }
@@ -203,8 +209,13 @@ impl SequenceState {
                 ),
                 None => (self.footer_template.clone(), self.footer_align),
             };
+        let header_furniture =
+            before_name.and_then(|name| self.static_furniture.get(name).cloned());
+        let footer_furniture = after_name.and_then(|name| self.static_furniture.get(name).cloned());
         page.header_template = header_template;
         page.footer_template = footer_template;
+        page.header_furniture = header_furniture;
+        page.footer_furniture = footer_furniture;
         page.header_align = header_align;
         page.footer_align = footer_align;
         page.title_template = self.title_template.clone();
@@ -331,7 +342,157 @@ pub fn layout_flowables_with_context(
     )
 }
 
+/// Lifts [`Flowable::FootnoteMarker`] entries nested inside containers
+/// (list items, tables, groups, figures, positioned blocks, two-column
+/// blocks) to top level right before their enclosing flowable. The page
+/// layout loop only registers footnote markers at top level; markers left
+/// inside a list item body would otherwise be silently dropped and the
+/// footnote never rendered or reserved on the page.
+fn hoist_footnote_markers(flowables: &[Flowable]) -> Vec<Flowable> {
+    let mut out: Vec<Flowable> = Vec::with_capacity(flowables.len());
+    for flowable in flowables {
+        let (cleaned, mut markers) = extract_footnote_markers(flowable.clone());
+        out.append(&mut markers);
+        out.push(cleaned);
+    }
+    out
+}
+
+fn drain_footnote_markers(flowables: Vec<Flowable>) -> (Vec<Flowable>, Vec<Flowable>) {
+    let mut kept = Vec::new();
+    let mut markers = Vec::new();
+    for flowable in flowables {
+        if let Flowable::FootnoteMarker(marker) = flowable {
+            markers.push(Flowable::FootnoteMarker(marker));
+            continue;
+        }
+        let (cleaned, mut nested) = extract_footnote_markers(flowable);
+        kept.push(cleaned);
+        markers.append(&mut nested);
+    }
+    (kept, markers)
+}
+
+fn extract_footnote_markers(flowable: Flowable) -> (Flowable, Vec<Flowable>) {
+    match flowable {
+        Flowable::List(mut list) => {
+            let mut markers = Vec::new();
+            for item in &mut list.items {
+                let body = std::mem::take(&mut item.body);
+                let (body, mut found) = drain_footnote_markers(body);
+                item.body = body;
+                markers.append(&mut found);
+            }
+            (Flowable::List(list), markers)
+        }
+        Flowable::Group(mut group) => {
+            let parts = std::mem::take(&mut group.parts);
+            let (parts, markers) = drain_footnote_markers(parts);
+            group.parts = parts;
+            (Flowable::Group(group), markers)
+        }
+        Flowable::Figure(mut figure) => {
+            let parts = std::mem::take(&mut figure.parts);
+            let (parts, markers) = drain_footnote_markers(parts);
+            figure.parts = parts;
+            (Flowable::Figure(figure), markers)
+        }
+        Flowable::PositionedBlock(mut positioned) => {
+            let children = std::mem::take(&mut positioned.children);
+            let (children, markers) = drain_footnote_markers(children);
+            positioned.children = children;
+            (Flowable::PositionedBlock(positioned), markers)
+        }
+        Flowable::TwoColumnBlock(mut block) => {
+            let left = std::mem::take(&mut block.left_flowables);
+            let (left, mut markers) = drain_footnote_markers(left);
+            block.left_flowables = left;
+            let right = std::mem::take(&mut block.right_flowables);
+            let (right, mut right_markers) = drain_footnote_markers(right);
+            block.right_flowables = right;
+            markers.append(&mut right_markers);
+            (Flowable::TwoColumnBlock(block), markers)
+        }
+        Flowable::Table(mut table) => {
+            let mut markers = Vec::new();
+            for row in table
+                .table
+                .header
+                .iter_mut()
+                .chain(table.table.body.iter_mut())
+            {
+                for cell in &mut row.cells {
+                    let blocks = std::mem::take(&mut cell.blocks);
+                    let (blocks, mut found) = drain_footnote_markers(blocks);
+                    cell.blocks = blocks;
+                    markers.append(&mut found);
+                }
+            }
+            table.rebuild_grid();
+            (Flowable::Table(table), markers)
+        }
+        other => (other, Vec::new()),
+    }
+}
+
 /// Like [`layout_flowables_with_context`], with explicit [`LayoutOptions`].
+/// Expands breakable top-level groups (no keep-together, zero vertical
+/// margins) into their parts so pagination runs directly over the parts.
+/// When the group carries horizontal margins, each part is wrapped in a
+/// single-part group carrying those margins.
+fn expand_top_level_groups(flowables: &[Flowable]) -> Vec<Flowable> {
+    let mut out: Vec<Flowable> = Vec::with_capacity(flowables.len());
+    for flowable in flowables {
+        let Flowable::Group(group) = flowable else {
+            out.push(flowable.clone());
+            continue;
+        };
+        let expandable = group.parts.len() > 1
+            && !group.keep_together
+            && group.content_width.is_none()
+            && group.content_height.is_none()
+            && !group.style.keep_together
+            && group.style.margin_top == 0.0
+            && group.style.margin_bottom == 0.0
+            && !group.style.page_break_before
+            && !group.style.page_break_after;
+        if !expandable {
+            out.push(flowable.clone());
+            continue;
+        }
+        let has_horizontal = group.style.margin_left != 0.0 || group.style.margin_right != 0.0;
+        if has_horizontal {
+            let mut style = group.style.clone();
+            style.margin_top = 0.0;
+            style.margin_bottom = 0.0;
+            style.keep_together = false;
+            style.keep_with_next = false;
+            style.page_break_before = false;
+            style.page_break_after = false;
+            style.running = None;
+            style.page = None;
+            for part in &group.parts {
+                out.push(Flowable::Group(GroupFlowable {
+                    parts: vec![part.clone()],
+                    style: style.clone(),
+                    keep_together: false,
+                    content_width: None,
+                    content_height: None,
+                    background_color: group.background_color.clone(),
+                    border_top: group.border_top.clone(),
+                    border_right: group.border_right.clone(),
+                    border_bottom: group.border_bottom.clone(),
+                    border_left: group.border_left.clone(),
+                    display_align: group.display_align.clone(),
+                }));
+            }
+        } else {
+            out.extend(group.parts.iter().cloned());
+        }
+    }
+    out
+}
+
 pub fn layout_flowables_with_context_and_options(
     master: &PageMaster,
     page_master_name: &str,
@@ -355,6 +516,14 @@ pub fn layout_flowables_with_context_and_options(
         }
         None => flowables,
     };
+    // A non-positioned block-container wraps its children in a group.
+    // Expanding a breakable top-level group whose vertical margins are zero
+    // into its parts lets the engine paginate the children directly instead
+    // of cloning and re-measuring the remaining group on every page; group
+    // horizontal margins are preserved on per-part wrappers.
+    let hoisted = hoist_footnote_markers(flowables);
+    let expanded_groups = expand_top_level_groups(&hoisted);
+    let flowables: &[Flowable] = &expanded_groups;
     let geometries = PageGeometries::new(master, page_master_name, layout_spec);
     let page_sequence_writing_mode = flowables.iter().find_map(|flowable| match flowable {
         Flowable::PageSequence(sequence) => sequence.writing_mode,
@@ -385,8 +554,30 @@ pub fn layout_flowables_with_context_and_options(
             Flowable::FootnoteMarker(marker) => {
                 if !state.current.footnotes.contains(&marker.footnote) {
                     let height = marker.height(state.flow_body.width);
+                    // XSL-FO footnotes are laid out in a bottom-anchored area
+                    // whose height is exactly the sum of the footnote block
+                    // heights (including their own margins). The Ruby layout
+                    // path keeps the historical zone-gap padding.
+                    let reserve = if marker.footnote.style.is_some() {
+                        // The FO footnote separator (xsl-footnote-separator
+                        // leader rule) occupies one default 10pt line above
+                        // the footnote area on each page that has footnotes.
+                        let separator = if state
+                            .current
+                            .footnotes
+                            .iter()
+                            .any(|footnote| footnote.style.is_some())
+                        {
+                            0.0
+                        } else {
+                            12.0
+                        };
+                        height + separator
+                    } else {
+                        height + 2.0 * crate::flowables::ZONE_GAP
+                    };
                     state.current.footnotes.push(marker.footnote.clone());
-                    state.reserve_bottom(height + 2.0 * crate::flowables::ZONE_GAP);
+                    state.reserve_bottom(reserve);
                 }
                 continue;
             }
@@ -989,7 +1180,7 @@ impl<'a> PagedState<'a> {
         self.page_top = body.y + body.height;
         let mut next = PageBuilder::new(self.page_number, self.page_top);
         next.character_grid = self.character_grid;
-        next.discard_leading_space = false;
+        next.discard_leading_space = true;
         next.page_name = self.page_name.clone();
         let furniture = self.geometries.furniture_regions(
             self.page_name.as_deref(),
@@ -1161,6 +1352,7 @@ impl<'a> PagedState<'a> {
             force_page_count: sequence.force_page_count.clone(),
             page_number_format: sequence.page_number_format.clone(),
             static_content: sequence.static_content.clone(),
+            static_furniture: sequence.static_furniture.clone(),
         };
         let role = sequence.role.clone();
         let role_known = self.geometries.has_named(&role);
@@ -1182,7 +1374,7 @@ impl<'a> PagedState<'a> {
         );
         let state = self.sequence.clone();
         state.apply(&mut self.current, furniture);
-        self.current.discard_leading_space = false;
+        self.current.discard_leading_space = true;
         self.current.previous_space_after = 0.0;
     }
 
@@ -1389,9 +1581,23 @@ impl<'a> PagedState<'a> {
             return;
         }
         if moved_page || self.at_frame_top() {
-            // Already on a fresh frame and still no fitting head — draw
-            // the flowable overflowing rather than looping.
-            self.emit_checked(flowable, "ARO-ENGINE-001");
+            // Already on a fresh frame and still no fitting head. If the
+            // flowable is a group whose leading part is an unsplittable
+            // piece taller than the page, emit that piece overflowing and
+            // keep the remainder for following pages instead of dumping
+            // the whole group onto one page.
+            if let Some((first, rest)) = peel_leading_unsplittable(flowable) {
+                self.emit_checked(&first, "ARO-ENGINE-001");
+                if let Some(rest) = rest {
+                    if self.next_frame() {
+                        self.current.continues_from_previous = true;
+                    }
+                    self.place(&rest, true);
+                }
+            } else {
+                // Draw the flowable overflowing rather than looping.
+                self.emit_checked(flowable, "ARO-ENGINE-001");
+            }
             return;
         }
         // The flowable's first chunk does not fit the remainder; retry
@@ -1616,6 +1822,47 @@ impl<'a> PagedState<'a> {
     }
 }
 
+/// Splits a group whose leading part cannot fit even at the top of a fresh
+/// frame into `(first_leaf, rest_of_group)` so the engine can emit the
+/// oversized leaf overflowing on its own page and continue with the rest.
+fn peel_leading_unsplittable(flowable: &Flowable) -> Option<(Flowable, Option<Flowable>)> {
+    let Flowable::Group(group) = flowable else {
+        return None;
+    };
+    let first = group.parts.first()?.clone();
+    let tail_parts: Vec<Flowable> = group.parts[1..].to_vec();
+    let rebuild = |parts: Vec<Flowable>| {
+        if parts.is_empty() {
+            None
+        } else {
+            Some(Flowable::Group(crate::flowables::GroupFlowable {
+                parts,
+                style: group.style.clone(),
+                keep_together: group.keep_together,
+                content_width: group.content_width,
+                content_height: group.content_height,
+                background_color: group.background_color.clone(),
+                border_top: group.border_top.clone(),
+                border_right: group.border_right.clone(),
+                border_bottom: group.border_bottom.clone(),
+                border_left: group.border_left.clone(),
+                display_align: group.display_align.clone(),
+            }))
+        }
+    };
+    if matches!(first, Flowable::Group(_)) {
+        if let Some((leaf, inner_rest)) = peel_leading_unsplittable(&first) {
+            let mut rest_parts = Vec::new();
+            if let Some(inner_rest) = inner_rest {
+                rest_parts.push(inner_rest);
+            }
+            rest_parts.extend(tail_parts);
+            return Some((leaf, rebuild(rest_parts)));
+        }
+    }
+    Some((first, rebuild(tail_parts)))
+}
+
 /// Whether the remainder of a split flowable can emit a chunk on the
 /// current page without drawing past the body region. A chunk's trailing
 /// margin is not drawn, so its drawn extent (`height - space_after`) is
@@ -1782,7 +2029,97 @@ fn emit_at(
         Flowable::FootnoteMarker(marker) => marker.emit(x, y, width).1,
         Flowable::List(list) => emit_list(page, list, x, y, width, context),
         Flowable::Note(note) => emit_note(page, note, x, y, width, context),
-        Flowable::Group(group) => emit_group(page, &group.parts, x, y, width, context),
+        Flowable::Group(group) => {
+            let inner_width = group.inner_width(width);
+            let parts_h = group.stacked_parts_height(inner_width);
+            let used_h = match group.content_height {
+                Some(configured) => parts_h.max(configured),
+                None => parts_h,
+            };
+            // Paint the block-container background and borders behind the
+            // content, then emit the children aligned within the fixed
+            // content height (`display-align`).
+            let bottom = y - used_h;
+            let mut paint_rect = |bottom: f64, height: f64, fill: Option<String>| {
+                if height <= 0.0 || inner_width <= 0.0 {
+                    return;
+                }
+                let rect = PlacedRect {
+                    x,
+                    y: bottom,
+                    width: inner_width,
+                    height,
+                    stroke_width: 0.0,
+                    stroke_color: None,
+                    fill_color: fill,
+                };
+                let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+                page.items.push(PageItem::Path(to_psm_rect_path(
+                    &rect,
+                    &box_id,
+                    context.page_height,
+                )));
+            };
+            if group.background_color.is_some() {
+                paint_rect(bottom, used_h, group.background_color.clone());
+            }
+            if let Some(side) = &group.border_top {
+                paint_rect(y - side.width, side.width, Some(side.color.clone()));
+            }
+            if let Some(side) = &group.border_bottom {
+                paint_rect(bottom, side.width, Some(side.color.clone()));
+            }
+            if let Some(side) = &group.border_left {
+                if used_h > 0.0 {
+                    let rect = PlacedRect {
+                        x,
+                        y: bottom,
+                        width: side.width,
+                        height: used_h,
+                        stroke_width: 0.0,
+                        stroke_color: None,
+                        fill_color: Some(side.color.clone()),
+                    };
+                    let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+                    page.items.push(PageItem::Path(to_psm_rect_path(
+                        &rect,
+                        &box_id,
+                        context.page_height,
+                    )));
+                }
+            }
+            if let Some(side) = &group.border_right {
+                if used_h > 0.0 {
+                    let rect = PlacedRect {
+                        x: x + inner_width - side.width,
+                        y: bottom,
+                        width: side.width,
+                        height: used_h,
+                        stroke_width: 0.0,
+                        stroke_color: None,
+                        fill_color: Some(side.color.clone()),
+                    };
+                    let box_id = format!("pg{}-body-b{}", page.number, page.items.len());
+                    page.items.push(PageItem::Path(to_psm_rect_path(
+                        &rect,
+                        &box_id,
+                        context.page_height,
+                    )));
+                }
+            }
+            let slack = (used_h - parts_h).max(0.0);
+            let offset = match group.display_align.as_deref() {
+                Some("after") => slack,
+                Some("center") => slack / 2.0,
+                _ => 0.0,
+            };
+            let mut consumed =
+                offset + emit_group(page, &group.parts, x, y - offset, inner_width, context);
+            if let Some(configured) = group.content_height {
+                consumed = consumed.max(configured);
+            }
+            consumed
+        }
         Flowable::Figure(figure) => emit_group(page, figure.parts(), x, y, width, context),
         Flowable::RotatedText(rotated) => emit_rotated(page, rotated, x, y, context),
         Flowable::PositionedBlock(block) => emit_positioned(page, block, x, y, context),
@@ -2081,7 +2418,9 @@ fn emit_list(
             }
         }
 
-        let mut item_h = 0.0;
+        let count = item.body.len();
+        let mut cursor_body = cursor - item.space_before;
+        let mut item_h = item.space_before;
         let mut previous_space_after = 0.0;
         for (index, flowable) in item.body.iter().enumerate() {
             let overlap = if index == 0 {
@@ -2090,19 +2429,30 @@ fn emit_list(
                 margin_overlap(previous_space_after, flowable.space_before())
             };
             let fh = flowable.height(body_width);
+            let skip_before = if index == 0 {
+                flowable.space_before()
+            } else {
+                0.0
+            };
             emit_at(
                 page,
                 flowable,
                 body_x,
-                cursor + overlap,
+                cursor_body + overlap + skip_before,
                 body_width,
                 context,
             );
-            let consumed_height = fh - overlap;
-            cursor -= consumed_height;
+            let mut consumed_height = fh - overlap - skip_before;
+            if index + 1 == count {
+                consumed_height -= flowable.space_after();
+            }
+            let consumed_height = consumed_height.max(0.0);
+            cursor_body -= consumed_height;
             item_h += consumed_height;
             previous_space_after = flowable.space_after();
         }
+        item_h += item.space_after;
+        cursor = cursor_body - item.space_after;
         if idx + 1 < list.items.len() && list.item_spacing > 0.0 {
             cursor -= list.item_spacing;
             item_h += list.item_spacing;
@@ -2544,8 +2894,7 @@ pub(crate) fn to_psm_block(
     character_grid: Option<CharacterGrid>,
 ) -> (TextBlock, Option<Anchor>) {
     let top_y = page_height - (block.y + block.height);
-    let measurer = style.measurer();
-    let ascender = measurer.ascender(style.font_size);
+    let ascender = block.baseline_ascent;
     let mut offset = 0.0;
     let mut lines = Vec::new();
     let mut text_length = 0usize;
@@ -2555,7 +2904,11 @@ pub(crate) fn to_psm_block(
             .get(index)
             .copied()
             .unwrap_or(block.line_height);
-        let drop = slot_height - block.line_height;
+        let drop = block
+            .line_drops
+            .get(index)
+            .copied()
+            .unwrap_or(slot_height - block.line_height);
         let baseline_y = top_y + offset + ascender + drop;
         let indent = if index == 0 {
             block.first_line_indent
@@ -2610,13 +2963,19 @@ pub(crate) fn to_psm_block(
         } else {
             line.width
         };
-        let mut extra_offset = 0.0;
         let mut items = Vec::new();
+        let mut run_offset = 0.0;
         for (run_index, placed) in line.placed_runs.iter().enumerate() {
             let run = &placed.run;
             let base_font = run.font.clone().unwrap_or_else(|| style.font_name.clone());
             let size = run.font_size * run.font_size_scale;
             let run_measurer = run_measurer_for(run, style);
+            // Segment offsets accumulate the fallback-font segments inside
+            // this placed run only; `placed.x_offset` already carries the
+            // run's natural position from the start of the line and
+            // `run_offset` carries the justification stretch (and spacing)
+            // contributed by the preceding placed runs.
+            let mut extra_offset = 0.0;
             let text = run.text.clone();
             text_length += text.chars().count();
             let next_char = following_chars.get(run_index).copied().flatten();
@@ -2633,6 +2992,24 @@ pub(crate) fn to_psm_block(
                 style.font_kerning || run.font_kerning,
                 line_end,
             );
+            // `placed.x_offset` is the run's natural position from the line
+            // origin; `run_offset` carries only the justification stretch
+            // applied by the preceding runs, so the two never double-count
+            // the base advances.
+            let natural_run_width: f64 = formatted_advances(
+                run,
+                &text,
+                size,
+                &run_measurer,
+                0.0,
+                0.0,
+                next_char,
+                style.text_autospace,
+                style.font_kerning || run.font_kerning,
+                line_end,
+            )
+            .iter()
+            .sum();
             let chars: Vec<char> = text.chars().collect();
             let segments = font_segments(&text, &run_measurer, &base_font);
             let multiple = segments.len() > 1;
@@ -2644,17 +3021,11 @@ pub(crate) fn to_psm_block(
             for (segment_index, segment) in segments.iter().enumerate() {
                 let segment_text: String = chars[segment.start..segment.end].iter().collect();
                 let segment_advances = advances[segment.start..segment.end].to_vec();
-                let offsets = run_offsets(run, placed.x_offset + extra_offset);
-                let mut stretched_chars = segment_text.chars().count() as f64;
-                if line_end && segment.end == chars.len() && stretched_chars > 0.0 {
-                    stretched_chars -= 1.0;
-                }
-                extra_offset += segment_text
-                    .chars()
-                    .filter(|character| *character == ' ')
-                    .count() as f64
-                    * stretch
-                    + stretched_chars * inter_character_stretch;
+                let offsets = run_offsets(run, placed.x_offset + run_offset + extra_offset);
+                // Advance the next fallback-font segment by this segment's
+                // full advance (base glyph widths plus any justification
+                // stretch, already folded into `segment_advances`).
+                extra_offset += segment_advances.iter().sum::<f64>();
                 let mut run_style = Style {
                     font: Some(segment.font.clone()),
                     size: Some(Length::Float(size)),
@@ -2688,6 +3059,7 @@ pub(crate) fn to_psm_block(
                     decorations: (!decorations.is_empty()).then_some(decorations.clone()),
                 }));
             }
+            run_offset += advances.iter().sum::<f64>() - natural_run_width;
         }
         lines.push(Line {
             kind: LineKind::Line,
@@ -3582,6 +3954,9 @@ fn build_document(
             diagnostics: page_diagnostics,
             character_grid,
             page_name,
+            header_furniture,
+            footer_furniture,
+            page_number_format,
             ..
         } = builder;
         diagnostics.extend(page_diagnostics);
@@ -3670,71 +4045,111 @@ fn build_document(
             items: body_items,
         }];
 
-        if let Some(header_text) = &page_furniture.header_text {
-            if !header_text.is_empty() {
-                let region_pdf = before_region_rect(geometry);
-                let box_id = format!("pg{number}-header-b0");
-                if let Some(block) = furniture_text_block(
-                    header_text,
-                    page_furniture.header_align,
+        {
+            let region_pdf = before_region_rect(geometry);
+            let mut blocks: Vec<TextBlock> = Vec::new();
+            if let Some(spec) = &header_furniture {
+                blocks = furniture_spec_blocks(
+                    spec,
+                    page_furniture,
                     &region_pdf,
+                    number,
+                    page_number_format.as_deref(),
                     false,
                     inferred_writing_mode.unwrap_or(WritingMode::LrTb),
-                    PsmEmitContext {
-                        box_id: &box_id,
-                        page_number: number,
-                        page_height,
-                        character_grid,
-                    },
-                ) {
-                    regions.push(Region {
-                        name: "before".to_string(),
-                        rect: canonical_rect(&region_pdf, page_height),
-                        items: vec![BoxItem::TextBlock(block)],
-                    });
-                    header_fragments.push(Fragment {
-                        id: Some(format!("frag-header-{number}")),
-                        page: number,
-                        region: "before".to_string(),
-                        item_range: [0, 1],
-                        break_kind: BreakKind::None,
-                        continuation: None,
-                    });
+                    character_grid,
+                    page_height,
+                    "header",
+                );
+            } else if let Some(header_text) = &page_furniture.header_text {
+                if !header_text.is_empty() {
+                    let box_id = format!("pg{number}-header-b0");
+                    if let Some(block) = furniture_text_block(
+                        header_text,
+                        page_furniture.header_align,
+                        &region_pdf,
+                        false,
+                        inferred_writing_mode.unwrap_or(WritingMode::LrTb),
+                        PsmEmitContext {
+                            box_id: &box_id,
+                            page_number: number,
+                            page_height,
+                            character_grid,
+                        },
+                    ) {
+                        blocks.push(block);
+                    }
                 }
+            }
+            if !blocks.is_empty() {
+                let item_count = blocks.len() as u32;
+                regions.push(Region {
+                    name: "before".to_string(),
+                    rect: canonical_rect(&region_pdf, page_height),
+                    items: blocks.into_iter().map(BoxItem::TextBlock).collect(),
+                });
+                header_fragments.push(Fragment {
+                    id: Some(format!("frag-header-{number}")),
+                    page: number,
+                    region: "before".to_string(),
+                    item_range: [0, item_count],
+                    break_kind: BreakKind::None,
+                    continuation: None,
+                });
             }
         }
 
-        if let Some(footer_text) = &page_furniture.footer_text {
-            if !footer_text.is_empty() {
-                let region_pdf = after_region_rect(geometry);
-                let box_id = format!("pg{number}-footer-b0");
-                if let Some(block) = furniture_text_block(
-                    footer_text,
-                    page_furniture.footer_align,
+        {
+            let region_pdf = after_region_rect(geometry);
+            let mut blocks: Vec<TextBlock> = Vec::new();
+            if let Some(spec) = &footer_furniture {
+                blocks = furniture_spec_blocks(
+                    spec,
+                    page_furniture,
                     &region_pdf,
+                    number,
+                    page_number_format.as_deref(),
                     true,
                     inferred_writing_mode.unwrap_or(WritingMode::LrTb),
-                    PsmEmitContext {
-                        box_id: &box_id,
-                        page_number: number,
-                        page_height,
-                        character_grid,
-                    },
-                ) {
-                    regions.push(Region {
-                        name: "after".to_string(),
-                        rect: canonical_rect(&region_pdf, page_height),
-                        items: vec![BoxItem::TextBlock(block)],
-                    });
-                    footer_fragments.push(Fragment {
-                        id: Some(format!("frag-footer-{number}")),
-                        page: number,
-                        region: "after".to_string(),
-                        item_range: [0, 1],
-                        break_kind: BreakKind::None,
-                        continuation: None,
-                    });
+                    character_grid,
+                    page_height,
+                    "footer",
+                );
+            } else if let Some(footer_text) = &page_furniture.footer_text {
+                if !footer_text.is_empty() {
+                    let box_id = format!("pg{number}-footer-b0");
+                    if let Some(block) = furniture_text_block(
+                        footer_text,
+                        page_furniture.footer_align,
+                        &region_pdf,
+                        true,
+                        inferred_writing_mode.unwrap_or(WritingMode::LrTb),
+                        PsmEmitContext {
+                            box_id: &box_id,
+                            page_number: number,
+                            page_height,
+                            character_grid,
+                        },
+                    ) {
+                        blocks.push(block);
+                    }
                 }
+            }
+            if !blocks.is_empty() {
+                let item_count = blocks.len() as u32;
+                regions.push(Region {
+                    name: "after".to_string(),
+                    rect: canonical_rect(&region_pdf, page_height),
+                    items: blocks.into_iter().map(BoxItem::TextBlock).collect(),
+                });
+                footer_fragments.push(Fragment {
+                    id: Some(format!("frag-footer-{number}")),
+                    page: number,
+                    region: "after".to_string(),
+                    item_range: [0, item_count],
+                    break_kind: BreakKind::None,
+                    continuation: None,
+                });
             }
         }
 
@@ -3772,9 +4187,11 @@ fn build_document(
                 for box_ in &block.boxes {
                     let id = format!("pg{number}-footnote-b{counter}");
                     counter += 1;
+                    let footnote_block_style =
+                        block.footnote.style.as_deref().unwrap_or(&footnote_style);
                     let (text_block, _) = to_psm_block(
                         box_,
-                        &footnote_style,
+                        footnote_block_style,
                         &id,
                         number,
                         page_height,
@@ -4134,6 +4551,7 @@ fn furniture_text_style(align: Alignment) -> TextStyle {
         font_name: HEADER_FOOTER_FONT_NAME.to_string(),
         font_size: HEADER_FOOTER_FONT_SIZE,
         align,
+        line_break: crate::flowables::LineBreak::KnuthPlass,
         ..TextStyle::default()
     }
 }
@@ -4193,6 +4611,125 @@ struct PsmEmitContext<'a> {
     page_number: u32,
     page_height: f64,
     character_grid: Option<CharacterGrid>,
+}
+
+/// Lays out structured static-content furniture (table header columns or a
+/// padded footer block) inside `region` (PDF bottom-left coordinates).
+#[allow(clippy::too_many_arguments)]
+fn furniture_spec_blocks(
+    spec: &StaticFurniture,
+    page_furniture: &PageFurniture,
+    region: &Rect,
+    page_number: u32,
+    page_number_format: Option<&str>,
+    bottom_align: bool,
+    writing_mode: WritingMode,
+    character_grid: Option<CharacterGrid>,
+    page_height: f64,
+    kind: &str,
+) -> Vec<TextBlock> {
+    if writing_mode.vertical() {
+        return Vec::new();
+    }
+    let mut blocks = Vec::new();
+    if !spec.columns.is_empty() {
+        let total_weight: f64 = spec.weights.iter().copied().sum();
+        if total_weight <= 0.0 {
+            return blocks;
+        }
+        let top_pdf = region.y + region.height - spec.padding_top;
+        let mut x = region.x;
+        for (index, column) in spec.columns.iter().enumerate() {
+            let weight = spec.weights.get(index).copied().unwrap_or(0.0);
+            let column_width = region.width * weight / total_weight;
+            if let Some(text) = column {
+                let formatted = format_template(
+                    Some(text.as_str()),
+                    page_number,
+                    page_number_format,
+                    &page_furniture.strings,
+                    &page_furniture.counters,
+                )
+                .unwrap_or_default();
+                if !formatted.is_empty() {
+                    let align = spec
+                        .column_aligns
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .or(spec.align)
+                        .unwrap_or(Alignment::Left);
+                    let mut style = furniture_text_style(align);
+                    style.font_name = spec
+                        .font_family
+                        .clone()
+                        .unwrap_or_else(|| "Arial".to_string());
+                    style.font_size = spec.font_size.unwrap_or(HEADER_FOOTER_FONT_SIZE);
+                    style.writing_mode = writing_mode;
+                    let run = style.run(formatted);
+                    let flowable = TextFlowable::new(vec![run], style.clone());
+                    let (block, _) = flowable.emit(x, top_pdf, column_width);
+                    if let Some(block) = block {
+                        let box_id = format!("pg{page_number}-{kind}-b{index}");
+                        let (text_block, _) = to_psm_block(
+                            &block,
+                            &style,
+                            &box_id,
+                            page_number,
+                            page_height,
+                            character_grid,
+                        );
+                        blocks.push(text_block);
+                    }
+                }
+            }
+            x += column_width;
+        }
+        return blocks;
+    }
+    let Some(text) = &spec.text else {
+        return blocks;
+    };
+    let formatted = format_template(
+        Some(text.as_str()),
+        page_number,
+        page_number_format,
+        &page_furniture.strings,
+        &page_furniture.counters,
+    )
+    .unwrap_or_default();
+    if formatted.is_empty() {
+        return blocks;
+    }
+    let align = spec.align.unwrap_or(Alignment::Left);
+    let mut style = furniture_text_style(align);
+    style.font_name = spec
+        .font_family
+        .clone()
+        .unwrap_or_else(|| "Arial".to_string());
+    style.font_size = spec.font_size.unwrap_or(HEADER_FOOTER_FONT_SIZE);
+    style.writing_mode = writing_mode;
+    let run = style.run(formatted);
+    let flowable = TextFlowable::new(vec![run], style.clone());
+    let y = if bottom_align {
+        region.y + spec.padding_bottom + flowable.height(region.width)
+    } else {
+        region.y + region.height - spec.padding_top
+    };
+    let (block, _) = flowable.emit(region.x, y, region.width);
+    if let Some(block) = block {
+        let box_id = format!("pg{page_number}-{kind}-b0");
+        let (text_block, _) = to_psm_block(
+            &block,
+            &style,
+            &box_id,
+            page_number,
+            page_height,
+            character_grid,
+        );
+        blocks.push(text_block);
+    }
+    blocks
 }
 
 fn furniture_text_block(

@@ -220,6 +220,15 @@ pub enum BaselineShift {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParagraphRun {
     pub text: String,
+    /// True when the run belongs to an XSL-FO inline with
+    /// `keep-together.within-line="always"`: the line breaker must not
+    /// break inside it (and between adjacent runs that share the flag).
+    pub no_break: bool,
+    /// True when this run was produced by an `fo:leader` (dots pattern).
+    /// FOP places leader baseline boxes at the line bottom, which affects
+    /// line height when the paragraph font has an anomalous positive
+    /// descender; line layout uses this flag to mirror that behaviour.
+    pub is_leader: bool,
     pub font: Option<String>,
     /// Font fallback chain for this run: font names tried per character
     /// when `font` (or the paragraph font) has no glyph for it. Empty
@@ -279,6 +288,8 @@ impl ParagraphRun {
     pub fn plain(text: impl Into<String>, font_size: f64) -> Self {
         Self {
             text: text.into(),
+            no_break: false,
+            is_leader: false,
             font: None,
             font_fallbacks: Vec::new(),
             font_size,
@@ -602,8 +613,34 @@ fn scan_breaks(
         width_before.push(cumulative);
     }
 
+    // Break points inside (or between adjacent runs of) an inline with
+    // `keep-together.within-line="always"` are suppressed; a cut at the
+    // very start of a no-break run is allowed when the preceding run is
+    // not itself no-break, and a cut at the very end of the last no-break
+    // run is allowed because the next owner is not no-break.
+    let suppressed_by_no_break = |cut: usize| -> bool {
+        let Some(&(run_index, _)) = owners.get(cut) else {
+            return false;
+        };
+        let run = &runs[run_index];
+        let run_start = run_starts[run_index];
+        if run.no_break && cut > run_start {
+            return true;
+        }
+        if run.no_break && cut == run_start {
+            if let Some(&(prev_run, _)) = cut.checked_sub(1).and_then(|i| owners.get(i)) {
+                if runs[prev_run].no_break {
+                    return true;
+                }
+            }
+        }
+        false
+    };
     let mut pending: Vec<(usize, u8, f64, BreakOpportunity)> = Vec::new();
     for cut in uax14_break_cuts(&text) {
+        if suppressed_by_no_break(cut) {
+            continue;
+        }
         if let Some(&(run_index, char_offset)) = owners.get(cut) {
             pending.push((
                 cut,
@@ -619,6 +656,9 @@ fn scan_breaks(
         }
     }
     for (run_index, run) in runs.iter().enumerate() {
+        if run.no_break {
+            continue;
+        }
         let Some(hyphenator) = run_hyphenator(run) else {
             continue;
         };

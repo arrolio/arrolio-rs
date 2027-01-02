@@ -508,6 +508,28 @@ impl<'a> AutoLayout<'a> {
                 }
             }
         }
+        if let Some(widths) = &self.table.column_widths {
+            if widths.len() == column_count
+                && widths.iter().all(|width| width.is_finite() && *width > 0.0)
+            {
+                let total: f64 = widths.iter().sum();
+                // Explicit column widths (fo:table-column column-width)
+                // describe the physical grid; when the declared table is
+                // narrower than the available area keep the physical widths
+                // (FOP fixed table layout), and only scale down when the
+                // grid overflows the available width.
+                if total > 0.0 {
+                    if total > self.available_width + 0.5 {
+                        let ratio = self.available_width / total;
+                        return widths
+                            .iter()
+                            .map(|width| (width * ratio).max(MIN_COLUMN_WIDTH))
+                            .collect();
+                    }
+                    return widths.clone();
+                }
+            }
+        }
         let natural = self.natural_widths();
         self.distribute(&natural)
     }
@@ -613,6 +635,14 @@ pub struct TableFlowable {
 }
 
 impl TableFlowable {
+    /// Rebuilds the placement grid from `self.table` after the table's
+    /// header/body cells have been mutated (measurer refresh, placeholder
+    /// resolution, footnote-marker drain). `Grid` holds cloned cells, so
+    /// mutations to `self.table` alone would not reach emission.
+    pub fn rebuild_grid(&mut self) {
+        self.grid = Grid::build(&self.table);
+    }
+
     pub fn new(table: Table) -> Self {
         let style = TextStyle::default();
         let footnote_font_size = round_to_one_decimal(style.font_size * 0.9);
@@ -1107,6 +1137,7 @@ impl TableFlowable {
                             .collect();
                     }
                 }
+                table.rebuild_grid();
                 Flowable::Table(table)
             }
             other => other.clone(),
