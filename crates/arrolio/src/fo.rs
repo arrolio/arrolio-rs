@@ -3993,6 +3993,15 @@ impl Context {
         } else if let Some(display) = display_width.or(width) {
             image = image.with_display_width(display.max(0.0));
         }
+        let non_uniform = element
+            .attr("scaling")
+            .map(str::trim)
+            .is_some_and(|value| value.eq_ignore_ascii_case("non-uniform"));
+        if non_uniform {
+            if let Some(display_height) = abs_height {
+                image = image.with_display_height(display_height.max(0.0));
+            }
+        }
         if let Some(alt) = element
             .attr("alt-text")
             .or_else(|| element.attr("alt"))
