@@ -8,6 +8,18 @@
 
 ### Other
 
+- Release v0.1.34 by @[object]
+- Ignore feature-only rb-sys in cargo-machete by @[object]
+
+
+### Fixed
+
+- Honor non-uniform scaling with explicit content height by @[object]
+- Preserve Unicode separators and NBSP in stylesheet text by @[object]
+- Enable rb-sys stable-api compiled fallback for Ruby 4.1 by @[object]
+
+### Other
+
 - Ignore feature-only rb-sys in cargo-machete by @[object]
 
 
