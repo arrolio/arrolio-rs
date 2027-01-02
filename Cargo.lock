@@ -150,7 +150,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "arrolio"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "base64 0.22.1",
  "claricle",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "arrolio-ffi"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "arrolio",
  "serde_json",
@@ -2036,9 +2036,9 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "leptris"
-version = "1.10.48"
+version = "1.10.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6aa455271d4403531fed7736ee8713a1fabc6e4f7d52c416d051ca46e71fcfa4"
+checksum = "8a66f481c4441efeee2f9fad5cf8948e3a1deda8cd629f3542350df05a3d686f"
 dependencies = [
  "cc",
  "js-sys",
@@ -2388,9 +2388,9 @@ dependencies = [
 
 [[package]]
 name = "parsanol"
-version = "1.8.46"
+version = "1.8.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16d7895c8ce611f22c0a6aea88064f8dc05772b4debe57c6c27eef22aae749e8"
+checksum = "7632ba4f8fd57755b4557c7154f23bdfca32322205a8a006c681beccd2b53dc8"
 dependencies = [
  "ahash",
  "getrandom 0.3.4",
