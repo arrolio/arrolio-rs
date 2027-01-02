@@ -1082,7 +1082,7 @@ fn strip_stylesheet_whitespace(stylesheet: &str) -> String {
         let Some(rel) = stylesheet[index..].find('<') else {
             let text = &stylesheet[index..];
             let preserve = stack.last().copied().unwrap_or(false);
-            if preserve || !text.trim().is_empty() {
+            if preserve || !is_xml_whitespace_only(text) {
                 out.push_str(text);
             }
             break;
@@ -1091,7 +1091,7 @@ fn strip_stylesheet_whitespace(stylesheet: &str) -> String {
         if lt > index {
             let text = &stylesheet[index..lt];
             let preserve = stack.last().copied().unwrap_or(false);
-            if preserve || !text.trim().is_empty() {
+            if preserve || !is_xml_whitespace_only(text) {
                 out.push_str(text);
             }
         }
@@ -1145,6 +1145,16 @@ fn strip_stylesheet_whitespace(stylesheet: &str) -> String {
         index = lt + end;
     }
     out
+}
+
+/// True when `text` consists only of XML whitespace (space, tab, CR, LF).
+/// Unicode separators and spaces such as U+2028 LINE SEPARATOR, U+2029
+/// PARAGRAPH SEPARATOR and U+00A0 NO-BREAK SPACE are significant stylesheet
+/// text content (Metanorma stylesheets define variables holding them) and
+/// must not be dropped by whitespace stripping.
+fn is_xml_whitespace_only(text: &str) -> bool {
+    text.chars()
+        .all(|ch| matches!(ch, ' ' | '\t' | '\r' | '\n'))
 }
 
 fn scan_tag_end(tag: &str) -> usize {
@@ -1270,4 +1280,22 @@ pub fn render_xslt_pdf_report(
     options: &FoRenderOptions,
 ) -> Result<FoRenderReport> {
     Ok(render_xslt_pdf(xml, stylesheet, params, options)?.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_stylesheet_whitespace_preserves_unicode_separators_and_nbsp() {
+        let sheet = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">\n\
+  <xsl:variable name=\"linebreak\">\u{2028}</xsl:variable>\n\
+  <xsl:variable name=\"nbsp\">\u{00a0}</xsl:variable>\n\
+  <xsl:template match=\"/\">\n    <out><xsl:text>\n</xsl:text><xsl:value-of select=\"$linebreak\"/></out>\n  </xsl:template>\n\
+</xsl:stylesheet>\n";
+        let stripped = strip_stylesheet_whitespace(sheet);
+        assert!(stripped.contains("name=\"linebreak\">\u{2028}</xsl:variable>"));
+        assert!(stripped.contains("name=\"nbsp\">\u{00a0}</xsl:variable>"));
+        assert!(!stripped.contains("\n  <xsl:variable"));
+    }
 }
