@@ -109,9 +109,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.106"
+version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5b13bfb3f64e9155c470b8d0b16e1dd2d18bb800d6733af3e0eb9815c32edc2"
+checksum = "12af172ee5656e51f33162e634a41a7db8a55e48108da58621a9ae7d6cba28d2"
 
 [[package]]
 name = "arbitrary"
@@ -150,7 +150,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "arrolio"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "base64 0.22.1",
  "claricle",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "arrolio-ffi"
-version = "0.1.33"
+version = "0.1.34"
 dependencies = [
  "arrolio",
  "serde_json",
@@ -3829,9 +3829,9 @@ dependencies = [
 
 [[package]]
 name = "yeptris"
-version = "0.6.132"
+version = "0.6.133"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8128f83fed74472a8a8e6904864c331fbca91f406f5444141934b9469ea1d324"
+checksum = "7a31aacb4681ef7b5496532b1155e12b637a7deef198522a76cde399a172c65f"
 dependencies = [
  "cc",
  "serde",
