@@ -288,7 +288,7 @@ jobs:
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
 
       - name: Install Ruby reference dependencies
         working-directory: ruby-reference
