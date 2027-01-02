@@ -21,6 +21,9 @@ allow = [
     # eikopixel-jpeg (via claricle's JPEG codec) is distributed under the
     # permissive IJG/libjpeg license.
     "IJG",
+    # libfuzzer-sys (via rav1e/ravif/eikopixel-avif in claricle's AVIF
+    # codec) is distributed under the OSI/FSF-approved NCSA license.
+    "NCSA",
     "Zlib",
     "Unicode-DFS-2016",
     "Unicode-3.0",
