@@ -21,7 +21,7 @@ path = "src/bin/arrolio.rs"
 default = []
 # Ruby bindings: `arrolio::ffi::ruby` defines the `Arrolio::Native` module
 # (magnus / rb-sys) for the arrolio gem's native extension.
-ruby = ["dep:magnus"]
+ruby = ["dep:magnus", "dep:rb-sys"]
 # WebAssembly bindings: `arrolio::ffi::wasm` exposes the JSON-level
 # interface through wasm-bindgen and compiles libleptris into the crate.
 wasm = ["dep:wasm-bindgen", "dep:console_error_panic_hook", "leptris/wasm"]
@@ -47,6 +47,10 @@ unicode-bidi = { workspace = true }
 unicode-linebreak = { workspace = true }
 yeptris = { workspace = true }
 magnus = { workspace = true, optional = true }
+# Ruby 4.1 has no rb-sys stable-API Rust implementation yet; the compiled
+# fallback keeps the ruby feature building on Ruby 4.1 (magnus 0.9.5
+# disables rb-sys default features).
+rb-sys = { version = "0.9.130", default-features = false, features = ["stable-api-compiled-fallback"], optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
 
