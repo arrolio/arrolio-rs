@@ -165,6 +165,7 @@ dependencies = [
  "omnizip",
  "parsanol",
  "png",
+ "rb-sys",
  "serde",
  "serde_json",
  "thiserror",
