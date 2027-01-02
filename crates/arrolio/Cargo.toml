@@ -57,5 +57,10 @@ console_error_panic_hook = { workspace = true, optional = true }
 [dev-dependencies]
 jsonschema = { workspace = true }
 
+# rb-sys is pulled in only to enable its stable-api-compiled-fallback
+# feature for the ruby feature on Ruby 4.1; it is not named in Rust code.
+[package.metadata.cargo-machete]
+ignored = ["rb-sys"]
+
 [package.metadata.docs.rs]
 rustdoc-args = ["--cfg", "docsrs"]
