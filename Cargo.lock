@@ -485,9 +485,9 @@ dependencies = [
 
 [[package]]
 name = "claricle"
-version = "0.4.17"
+version = "0.4.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed045a8358f44e719f1b387e678ba30426c87b6efc284dce6ad423f859dff648"
+checksum = "4fe1838a9e149ee9b709430ba560f7a42f1cfde2f0ad09ff96523568f8ec2aab"
 dependencies = [
  "eikogram",
  "eikogram-cgm",
@@ -744,9 +744,9 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "eikogram"
-version = "0.1.9"
+version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f9003b5894f115b895170fb2059f9b6786aee1db729f557f802f4f10a4da74c"
+checksum = "f574353d71a49097421ef39d7371146fb221c1967dc2bca580f06128392a2e47"
 dependencies = [
  "eikopixel 0.1.1",
  "eikopixel-png",
@@ -817,9 +817,9 @@ dependencies = [
 
 [[package]]
 name = "eikogram-svg"
-version = "0.2.7"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b82854e90e96c02bee0f58f8b969781494b4997ce7fa4ac8b438703c2a478afe"
+checksum = "20ab98c08fa83550b8322521f9ae27f455d43d65d21a1b3475d9186b726fee1b"
 dependencies = [
  "data-url",
  "eikogram",
