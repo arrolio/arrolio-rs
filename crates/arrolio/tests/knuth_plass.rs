@@ -72,10 +72,10 @@ fn paragraph_wraps_into_multiple_lines() {
     assert_eq!(lines[0].placed_runs[0].run.text, "aaa bbb");
     assert_eq!(lines[1].placed_runs[0].run.text, "ccc");
     let first_width = (3.0 * 444.0 + 250.0 + 3.0 * 500.0) / 100.0;
-    // The Ruby breaker's `build_lines` starts the next line at the
-    // break item (the glue), so a continuation line's width includes
-    // that leading glue.
-    let second_width = (250.0 + 3.0 * 444.0) / 100.0;
+    // The break glue at the end of the previous line belongs to neither
+    // line (FOP's BreakingAlgorithm accounts it between the break and the
+    // next box), so a continuation line starts with its first box.
+    let second_width = (3.0 * 444.0) / 100.0;
     assert!((lines[0].width - first_width).abs() < 1e-6);
     assert!((lines[1].width - second_width).abs() < 1e-6);
     assert!(lines.iter().all(|line| line.max_width == 35.0));

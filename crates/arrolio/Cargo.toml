@@ -34,6 +34,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 eikogram-pdf = { workspace = true }
+claricle = { workspace = true }
 leptris = { workspace = true }
 moxml = { workspace = true }
 fancy-regex = { workspace = true }

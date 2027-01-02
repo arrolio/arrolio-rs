@@ -160,7 +160,19 @@ pub(crate) fn build_document_object(
         language.as_deref(),
         &mut diagnostics,
     );
-    let mut registries = RenderRegistries::new();
+    let svg_fonts: std::sync::Arc<[Vec<u8>]> = {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut blobs = Vec::new();
+        for path in options.font_paths.values() {
+            if seen.insert(path.clone()) {
+                if let Ok(bytes) = std::fs::read(path) {
+                    blobs.push(bytes);
+                }
+            }
+        }
+        blobs.into()
+    };
+    let mut registries = RenderRegistries::new(svg_fonts);
     let mut rendered: Vec<RenderedPage> = Vec::with_capacity(pages.len());
     for page in pages {
         rendered.push(render_page(

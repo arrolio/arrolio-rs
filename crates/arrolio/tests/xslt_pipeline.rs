@@ -98,7 +98,7 @@ fn metanorma_java_extension_helpers_are_registered_per_transform() {
   <xsl:template match="/">
     <out upper="{java:toUpperCase('hello')}" lower="{java:toLowerCase('WORLD')}"
          trimmed="{java:trim('  x  ')}" replaced="{java:replaceAll(java:java.lang.String.new('a1b2'), '\d', '')}"
-         matched="{java:matches('abc123', '\d+')}" ended="{java:endsWith('report.pdf', '.pdf')}"/>
+         matched="{java:matches('abc123', '[a-z]+\d+')}" ended="{java:endsWith('report.pdf', '.pdf')}"/>
   </xsl:template>
 </xsl:stylesheet>"#;
     let transformed = transform("<doc/>", sheet, &BTreeMap::new()).expect("java helpers transform");
@@ -314,6 +314,9 @@ fn redirect_write_scratch_roundtrip_reads_are_normalized() {
   </xsl:template>
 </xsl:stylesheet>"#;
     let transformed = transform("<doc/>", sheet, &BTreeMap::new()).expect("redirect roundtrip");
+    // `redirect:write` materialises the redirected document relative to the
+    // process working directory; remove the scratch file the test created.
+    let _ = std::fs::remove_file("body_1.xml");
     assert!(
         transformed.output.contains("hello"),
         "{}",

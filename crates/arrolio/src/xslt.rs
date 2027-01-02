@@ -1051,7 +1051,7 @@ pub fn normalize_stylesheet(stylesheet: &str) -> String {
         additions.push("xmlns:str=\"http://exslt.org/strings\"");
     }
     if additions.is_empty() {
-        return out;
+        return strip_stylesheet_whitespace(&out);
     }
     for tag in ["<xsl:stylesheet", "<xsl:transform"] {
         if let Some(start) = out.find(tag) {
@@ -1064,7 +1064,102 @@ pub fn normalize_stylesheet(stylesheet: &str) -> String {
             }
         }
     }
+    strip_stylesheet_whitespace(&out)
+}
+
+/// XSLT 1.0 stylesheet whitespace stripping: whitespace-only text nodes in
+/// the stylesheet are removed unless an ancestor carries
+/// `xml:space="preserve"` or the text is inside `xsl:text` (or a CDATA
+/// section). The Java/Xalan pipeline strips them; keeping template
+/// indentation leaks newlines into generated strings and changes
+/// string-length() computations in the stylesheet.
+fn strip_stylesheet_whitespace(stylesheet: &str) -> String {
+    let bytes = stylesheet.as_bytes();
+    let mut out = String::with_capacity(stylesheet.len());
+    let mut stack: Vec<bool> = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let Some(rel) = stylesheet[index..].find('<') else {
+            let text = &stylesheet[index..];
+            let preserve = stack.last().copied().unwrap_or(false);
+            if preserve || !text.trim().is_empty() {
+                out.push_str(text);
+            }
+            break;
+        };
+        let lt = index + rel;
+        if lt > index {
+            let text = &stylesheet[index..lt];
+            let preserve = stack.last().copied().unwrap_or(false);
+            if preserve || !text.trim().is_empty() {
+                out.push_str(text);
+            }
+        }
+        let rest = &stylesheet[lt..];
+        if rest.starts_with("<!--") {
+            let end = rest.find("-->").map(|pos| pos + 3).unwrap_or(rest.len());
+            out.push_str(&rest[..end]);
+            index = lt + end;
+            continue;
+        }
+        if rest.starts_with("<![CDATA[") {
+            let end = rest.find("]]>").map(|pos| pos + 3).unwrap_or(rest.len());
+            out.push_str(&rest[..end]);
+            index = lt + end;
+            continue;
+        }
+        if rest.starts_with("<?") {
+            let end = rest.find("?>").map(|pos| pos + 2).unwrap_or(rest.len());
+            out.push_str(&rest[..end]);
+            index = lt + end;
+            continue;
+        }
+        if rest.starts_with("<!") {
+            let end = scan_tag_end(rest);
+            out.push_str(&rest[..end]);
+            index = lt + end;
+            continue;
+        }
+        let end = scan_tag_end(rest);
+        let tag = &rest[..end];
+        out.push_str(tag);
+        let closing = tag.starts_with("</");
+        let self_closing = tag.ends_with("/>");
+        if closing {
+            stack.pop();
+        } else if !self_closing {
+            let name_end = tag[1..]
+                .find(|character: char| {
+                    character.is_ascii_whitespace() || character == '>' || character == '/'
+                })
+                .map(|pos| pos + 1)
+                .unwrap_or(tag.len());
+            let name = &tag[1..name_end];
+            let parent_preserve = stack.last().copied().unwrap_or(false);
+            let preserve = parent_preserve
+                || name == "xsl:text"
+                || tag.contains("xml:space=\"preserve\"")
+                || tag.contains("xml:space='preserve'");
+            stack.push(preserve);
+        }
+        index = lt + end;
+    }
     out
+}
+
+fn scan_tag_end(tag: &str) -> usize {
+    let bytes = tag.as_bytes();
+    let mut quote: Option<u8> = None;
+    for (offset, byte) in bytes.iter().enumerate() {
+        match quote {
+            Some(active) if *byte == active => quote = None,
+            Some(_) => {}
+            None if *byte == b'"' || *byte == b'\'' => quote = Some(*byte),
+            None if *byte == b'>' => return offset + 1,
+            None => {}
+        }
+    }
+    tag.len()
 }
 
 /// Transforms an XML source document with an XSLT stylesheet via moxml /
@@ -1101,7 +1196,9 @@ pub fn transform_with_base_uri(
             }
             None => moxml::xslt::Stylesheet::compile(&normalized),
         }
-        .map_err(|error| ModelError::Validation(format!("XSLT stylesheet compile failed: {error}")))?;
+        .map_err(|error| {
+            ModelError::Validation(format!("XSLT stylesheet compile failed: {error}"))
+        })?;
         let parameter_map: HashMap<String, String> = params
             .iter()
             .map(|(name, value)| (name.clone(), value.clone()))

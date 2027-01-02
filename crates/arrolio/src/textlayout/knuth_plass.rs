@@ -30,6 +30,13 @@ const EMERGENCY_STRETCH: f64 = 20.0;
 /// Extra demerits for a flagged (hyphen) break (FOP
 /// `KnuthPenalty.FLAGGED_PENALTY = 50`).
 const FLAGGED_PENALTY: f64 = 50.0;
+/// FOP `LineLayoutManager.DEFAULT_SPACE_WIDTH` (millipoints): 3.336pt.
+const FOP_DEFAULT_SPACE_WIDTH: f64 = 3.336;
+/// FOP gives start/end/center lines a constant stretch of
+/// `3 * DEFAULT_SPACE_WIDTH` at the breaking space (and for centered text
+/// at the paragraph start/end fillers), which drives its optimal line
+/// breaking towards balanced lines for short centered/ragged text.
+const FOP_LINE_STRETCH: f64 = 3.0 * FOP_DEFAULT_SPACE_WIDTH;
 /// Demerit added when two consecutive lines fall into incompatible fitness
 /// classes (FOP `incompatibleFitnessDemerit = 50`).
 const INCOMPATIBLE_FITNESS_DEMERIT: f64 = 50.0;
@@ -58,6 +65,9 @@ enum Item {
         width: f64,
         stretch: f64,
         shrink: f64,
+        /// Stretch contributed only when a line ends at this glue (FOP's
+        /// breaking-space glue for non-justified alignment).
+        break_stretch: f64,
         /// False when kinsoku prohibits breaking at this glue (before a
         /// line-start-prohibited character or after a
         /// line-end-prohibited one).
@@ -100,6 +110,8 @@ impl Item {
 /// placed run (the Ruby breaker groups by style/baseline/scale/href).
 #[derive(Debug, Clone, PartialEq)]
 struct Signature {
+    no_break: bool,
+    is_leader: bool,
     font: Option<String>,
     font_fallbacks: Vec<String>,
     font_size: f64,
@@ -125,6 +137,8 @@ struct Signature {
 impl Signature {
     fn of(run: &ParagraphRun) -> Self {
         Self {
+            no_break: run.no_break,
+            is_leader: run.is_leader,
             font: run.font.clone(),
             font_fallbacks: run.font_fallbacks.clone(),
             font_size: run.font_size,
@@ -151,6 +165,8 @@ impl Signature {
     fn into_run(self, text: String) -> ParagraphRun {
         ParagraphRun {
             text,
+            no_break: self.no_break,
+            is_leader: self.is_leader,
             font: self.font,
             font_fallbacks: self.font_fallbacks,
             font_size: self.font_size,
@@ -252,7 +268,7 @@ pub(crate) fn knuth_plass_layout_with_measure_widths(
     direction: Option<RunDirection>,
     measure: &dyn InlineMeasure,
 ) -> Vec<Line> {
-    let items = build_items(runs, measurer, measure);
+    let items = build_items(runs, measurer, measure, align);
     let line_widths = [first_width, width];
     let breaker = Breaker::new(&items, &line_widths, runs, align);
     super::bidi::reorder_lines_with_measure(breaker.layout(), runs, measurer, direction, measure)
@@ -272,6 +288,15 @@ fn is_ruby_whitespace(character: char) -> bool {
     matches!(character, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r')
 }
 
+/// Characters treated as breakable whitespace pieces by the breaker.
+/// Thin space U+2009 is emitted by metanorma around em dashes and is a
+/// break opportunity in FOP's line-break status (fixed-width space), so
+/// the breaker treats it as a glue piece while preserving its measured
+/// (fallback-font) advance.
+fn is_breakable_space(character: char) -> bool {
+    is_ruby_whitespace(character) || character == '\u{2009}'
+}
+
 struct WordPiece {
     text: String,
     whitespace: bool,
@@ -286,7 +311,7 @@ fn word_pieces(text: &str, base_offset: usize) -> Vec<WordPiece> {
     let mut current_whitespace = false;
     let mut current_start = base_offset;
     for (offset, character) in (base_offset..).zip(text.chars()) {
-        let whitespace = is_ruby_whitespace(character);
+        let whitespace = is_breakable_space(character);
         if current.is_empty() {
             current_whitespace = whitespace;
             current_start = offset;
@@ -315,23 +340,37 @@ fn build_items(
     runs: &[ParagraphRun],
     measurer: &GlyphMeasurer,
     measure: &dyn InlineMeasure,
+    align: Alignment,
 ) -> Vec<Item> {
     let mut items = Vec::new();
     for (run_index, run) in runs.iter().enumerate() {
         let next_run_char = next_char_in_runs(runs, run_index + 1, 0);
-        build_items_for_run(run, run_index, measurer, next_run_char, measure, &mut items);
+        build_items_for_run(
+            run,
+            run_index,
+            measurer,
+            next_run_char,
+            measure,
+            align,
+            &mut items,
+        );
     }
     // Parfillskip: zero-width glue with infinite stretch before the
-    // FINISHED penalty, so short final lines are always feasible.
-    items.push(Item::Glue {
-        width: 0.0,
-        stretch: f64::INFINITY,
-        shrink: 0.0,
-        breakable: true,
-        run_index: usize::MAX,
-        char_offset: 0,
-        char_length: 0,
-    });
+    // FINISHED penalty, so short final lines are always feasible. FOP only
+    // uses an infinite filler for justified text; non-justified text gets
+    // a finite line width filler (see `Breaker::line_extra_stretch`).
+    if align == Alignment::Justify {
+        items.push(Item::Glue {
+            width: 0.0,
+            stretch: f64::INFINITY,
+            shrink: 0.0,
+            break_stretch: 0.0,
+            breakable: true,
+            run_index: usize::MAX,
+            char_offset: 0,
+            char_length: 0,
+        });
+    }
     items.push(Item::Penalty {
         width: 0.0,
         penalty: f64::NEG_INFINITY,
@@ -347,6 +386,7 @@ fn build_items_for_run(
     fallback: &GlyphMeasurer,
     next_run_char: Option<char>,
     measure: &dyn InlineMeasure,
+    align: Alignment,
     items: &mut Vec<Item>,
 ) {
     if run.text.is_empty() {
@@ -365,6 +405,7 @@ fn build_items_for_run(
             &run.text,
             next_run_char,
             measure,
+            align,
             items,
         );
     } else {
@@ -376,6 +417,7 @@ fn build_items_for_run(
             0,
             next_run_char,
             measure,
+            align,
             items,
         );
     }
@@ -391,6 +433,7 @@ fn build_newline_items(
     text: &str,
     next_run_char: Option<char>,
     measure: &dyn InlineMeasure,
+    align: Alignment,
     items: &mut Vec<Item>,
 ) {
     let segments: Vec<&str> = text.split(['\n', '\u{2028}']).collect();
@@ -406,6 +449,7 @@ fn build_newline_items(
                 base,
                 if is_last { next_run_char } else { None },
                 measure,
+                align,
                 items,
             );
         }
@@ -430,27 +474,37 @@ fn build_word_items(
     base_offset: usize,
     next_after_text: Option<char>,
     measure: &dyn InlineMeasure,
+    align: Alignment,
     items: &mut Vec<Item>,
 ) {
     let space_width = measure_text(run_measurer, run, " ", measure);
-    let stretch = space_width * 0.5;
-    let shrink = space_width * 0.33;
+    // FOP's TextLayoutManager.getElementsForBreakingSpace: justified text
+    // uses stretchable/shrinkable glue (half the space width to stretch, a
+    // third to shrink); start/end/center text uses rigid inter-word spaces
+    // (the `+3D - 3D`/`-6D + 3D` auxiliary glue pair nets to zero stretch)
+    // with a constant `3 * DEFAULT_SPACE_WIDTH` stretch at the breaking
+    // space only.
+    let justified = align == Alignment::Justify;
+    let stretch = if justified { space_width * 0.5 } else { 0.0 };
+    let shrink = if justified { space_width * 0.33 } else { 0.0 };
+    let break_stretch = if justified { 0.0 } else { FOP_LINE_STRETCH };
     let text_chars: Vec<char> = text.chars().collect();
     let pieces = word_pieces(text, base_offset);
     for (piece_index, piece) in pieces.iter().enumerate() {
         if piece.whitespace {
             let width = measure_text(run_measurer, run, &piece.text, measure);
-            let breakable = is_kinsoku_breakable(&pieces, piece_index);
+            let breakable = !run.no_break && is_kinsoku_breakable(&pieces, piece_index);
             items.push(Item::Glue {
                 width,
                 stretch,
                 shrink,
+                break_stretch,
                 breakable,
                 run_index,
                 char_offset: piece.offset,
                 char_length: piece.text.chars().count(),
             });
-        } else if piece.text.contains('-') {
+        } else if piece.text.contains('-') && !run.no_break {
             let local_end = piece
                 .offset
                 .saturating_sub(base_offset)
@@ -530,16 +584,22 @@ fn push_word_boxes(
     } else {
         0.0
     };
-    let mut cuts: Vec<(usize, bool)> = super::uax14_break_cuts(text)
-        .into_iter()
-        .map(|cut| (cut, false))
-        .collect();
-    if let Some(hyphenator) = &hyphenator {
-        for cut in super::hyphenation_cuts(text, hyphenator) {
-            if let Some(existing) = cuts.iter_mut().find(|(existing, _)| *existing == cut) {
-                existing.1 = true;
-            } else {
-                cuts.push((cut, true));
+    let mut cuts: Vec<(usize, bool)> = if run.no_break {
+        Vec::new()
+    } else {
+        super::uax14_break_cuts(text)
+            .into_iter()
+            .map(|cut| (cut, false))
+            .collect()
+    };
+    if !run.no_break {
+        if let Some(hyphenator) = &hyphenator {
+            for cut in super::hyphenation_cuts(text, hyphenator) {
+                if let Some(existing) = cuts.iter_mut().find(|(existing, _)| *existing == cut) {
+                    existing.1 = true;
+                } else {
+                    cuts.push((cut, true));
+                }
             }
         }
     }
@@ -767,7 +827,15 @@ impl<'a> Breaker<'a> {
             if self.feasible(relaxed.as_ref(), TOLERANCE) {
                 relaxed
             } else {
-                self.solve(EMERGENCY_STRETCH, f64::INFINITY)
+                // FOP's third pass raises the threshold to 20 (without
+                // adding emergency stretch) before giving up; keep the
+                // em-stretch fallback for lines that cannot meet even that.
+                let forced = self.solve(0.0, 20.0);
+                if self.feasible(forced.as_ref(), 20.0) {
+                    forced
+                } else {
+                    self.solve(EMERGENCY_STRETCH, f64::INFINITY)
+                }
             }
         };
         let Some(solution) = solution else {
@@ -805,21 +873,20 @@ impl<'a> Breaker<'a> {
                     }
                 }
             }
-            let Some(candidate) = best else {
-                continue;
-            };
             let is_forced = matches!(
                 self.items[index],
                 Item::Penalty { penalty, .. } if penalty == f64::NEG_INFINITY
             );
-            let node_index = nodes.len();
-            nodes.push(candidate);
             if is_forced {
-                // A forced break must be taken: no earlier active node
-                // may span across it.
+                // FOP's BreakingAlgorithm deactivates every active node at
+                // a forced break whether or not that break is within the
+                // current threshold; if no node can end the line here the
+                // pass fails and the next threshold / forcing pass retries.
                 active.clear();
-                active.push(node_index);
-            } else {
+            }
+            if let Some(candidate) = best {
+                let node_index = nodes.len();
+                nodes.push(candidate);
                 active.push(node_index);
             }
         }
@@ -854,16 +921,13 @@ impl<'a> Breaker<'a> {
                 self.line_width_for(line_index),
                 previous_item,
                 break_pos,
+                line_index,
                 0.0,
             );
-            let is_forced = matches!(
-                self.items[break_pos],
-                Item::Penalty { penalty, .. } if penalty == f64::NEG_INFINITY
-            );
-            if ratio < -1.0 || (!is_forced && ratio > limit) {
+            if ratio < -1.0 || ratio > limit {
                 return false;
             }
-            previous_item = break_pos;
+            previous_item = break_pos + 1;
         }
         true
     }
@@ -885,7 +949,7 @@ impl<'a> Breaker<'a> {
                 align: self.align,
                 ends_paragraph,
             });
-            previous_item = break_pos;
+            previous_item = break_pos + 1;
         }
         lines
     }
@@ -916,13 +980,19 @@ impl<'a> Breaker<'a> {
             item,
             Item::Penalty { penalty, .. } if *penalty == f64::NEG_INFINITY
         );
-        let mut ratio =
-            self.adjustment_ratio(line_width, width, line_start, break_pos, emergency_stretch);
+        let mut ratio = self.adjustment_ratio(
+            line_width,
+            width,
+            line_start,
+            break_pos,
+            node.line,
+            emergency_stretch,
+        );
         let force_mode = stretch_limit.is_infinite();
-        // Forced breaks may end underfull lines even when there is no
-        // stretchable glue (ratio +infinity); an overfull forced line is
-        // only accepted in the forced fallback pass.
-        let exceeds = ratio < -1.0 || (!is_forced && ratio > stretch_limit);
+        // FOP activates a forced break only when its adjustment ratio is
+        // within the current threshold; only the last (forcing) pass
+        // accepts out-of-threshold breaks.
+        let exceeds = ratio < -1.0 || ratio > stretch_limit;
         if exceeds && !(force_mode && is_forced) {
             return None;
         }
@@ -952,6 +1022,49 @@ impl<'a> Breaker<'a> {
         })
     }
 
+    /// Total stretch available to a line, following FOP's
+    /// `TextLayoutManager`/`LineLayoutManager` glue model: justified text
+    /// uses the space glue stretch; start/end/center text has rigid
+    /// inter-word spaces, a constant stretch at a breaking space, and the
+    /// paragraph filler glues (a constant for centered text, the full line
+    /// width for the last line of start/end text).
+    fn line_glue_stretch(&self, line_start: usize, line_end: usize, line_index: usize) -> f64 {
+        let base = self.line_stretch(line_start, line_end);
+        if self.align == Alignment::Justify {
+            return base;
+        }
+        // An explicit line break (a forced penalty inside the paragraph,
+        // which FOP turns into a separate Knuth sequence) ends the current
+        // paragraph segment and receives the same end-of-paragraph line
+        // filler as the final penalty.
+        let finished = matches!(
+            self.items.get(line_end),
+            Some(Item::Penalty { penalty, .. }) if *penalty == f64::NEG_INFINITY
+        );
+        match self.align {
+            Alignment::Center => {
+                // FOP gives every line of a centered paragraph a constant
+                // stretch: the paragraph start glue (+3D), the paragraph
+                // end glue (+3D) and each breaking space (+3D break glue
+                // with the -6D/+3D auxiliary pair netting to +3D at the
+                // start of the following line) together leave each line
+                // with `6 * DEFAULT_SPACE_WIDTH` stretch.
+                base + 2.0 * FOP_LINE_STRETCH
+            }
+            Alignment::Left | Alignment::Right | Alignment::Start | Alignment::End => {
+                if finished {
+                    self.line_width_for(line_index).max(base)
+                } else if let Some(Item::Glue { break_stretch, .. }) = self.items.get(line_end) {
+                    base + break_stretch
+                } else {
+                    base
+                }
+            }
+            Alignment::Justify => base,
+            _ => base,
+        }
+    }
+
     /// Adjustment ratio: how stretched (positive) or shrunk (negative)
     /// a line is. 0 is a perfect fit.
     fn adjustment_ratio(
@@ -960,9 +1073,11 @@ impl<'a> Breaker<'a> {
         target_width: f64,
         line_start: usize,
         line_end: usize,
+        line_index: usize,
         emergency_stretch: f64,
     ) -> f64 {
-        let glue_stretch = self.line_stretch(line_start, line_end) + emergency_stretch;
+        let glue_stretch =
+            self.line_glue_stretch(line_start, line_end, line_index) + emergency_stretch;
         let glue_shrink = self.line_shrink(line_start, line_end);
         if natural_width < target_width {
             if glue_stretch > 0.0 {
@@ -1046,10 +1161,6 @@ impl<'a> Breaker<'a> {
             .find(|&index| self.items[index].is_box())
     }
 
-    fn first_box_index_in(&self, start: usize, stop: usize) -> Option<usize> {
-        (start..stop).find(|&index| self.items[index].is_box())
-    }
-
     fn line_stretch(&self, line_start: usize, line_end: usize) -> f64 {
         self.prefix_stretch[line_end] - self.prefix_stretch[line_start]
     }
@@ -1089,9 +1200,6 @@ impl<'a> Breaker<'a> {
     /// new group whenever the formatting signature changes.
     fn build_placed_runs(&self, start_item: usize, stop_item: usize) -> Vec<PlacedRun> {
         let last_box = self.last_box_index_in(start_item, stop_item);
-        let first_box = self
-            .first_box_index_in(start_item, stop_item)
-            .unwrap_or(start_item);
         let (hyphen_end, hyphen_width) = match self.items.get(stop_item) {
             Some(Item::Penalty {
                 width,
@@ -1138,7 +1246,7 @@ impl<'a> Breaker<'a> {
                         group = Some(RunGroup {
                             signature,
                             text: String::new(),
-                            x_offset: self.item_offset(first_box, index),
+                            x_offset: self.item_offset(start_item, index),
                             chunk_widths: Vec::new(),
                         });
                         open_width = 0.0;
@@ -1168,6 +1276,27 @@ impl<'a> Breaker<'a> {
                             .get(*run_index)
                             .filter(|_| *run_index != usize::MAX);
                         let glue_signature = glue_run.map(Signature::of);
+                        if group.is_none() {
+                            // First item of the line is a preserved leading
+                            // space (FOP keeps inline leading spaces such as
+                            // the space before a list-item label); open a
+                            // run group for it so it is rendered.
+                            if let (Some(run), Some(signature)) = (glue_run, glue_signature) {
+                                let text = char_slice(&run.text, *char_offset, *char_length)
+                                    .unwrap_or_default();
+                                if !text.is_empty() {
+                                    group = Some(RunGroup {
+                                        signature,
+                                        text,
+                                        x_offset: self.item_offset(start_item, index),
+                                        chunk_widths: Vec::new(),
+                                    });
+                                    open_width = *width;
+                                    close_pending = true;
+                                }
+                            }
+                            continue;
+                        }
                         let distinct = group.as_ref().is_some_and(|current| {
                             glue_signature
                                 .as_ref()
@@ -1183,7 +1312,7 @@ impl<'a> Breaker<'a> {
                                 group = Some(RunGroup {
                                     signature,
                                     text,
-                                    x_offset: self.item_offset(first_box, index),
+                                    x_offset: self.item_offset(start_item, index),
                                     chunk_widths: Vec::new(),
                                 });
                                 open_width = *width;
@@ -1192,7 +1321,17 @@ impl<'a> Breaker<'a> {
                             continue;
                         }
                         if let Some(current) = group.as_mut() {
-                            current.text.push(' ');
+                            // Preserve the source whitespace piece text
+                            // (thin space U+2009, multiple spaces) rather
+                            // than substituting an ASCII space: rendering
+                            // re-measures this text through the font
+                            // fallback chain, so substituting `' '` would
+                            // disagree with the glue width measured here.
+                            let glue_text = glue_run
+                                .and_then(|run| char_slice(&run.text, *char_offset, *char_length))
+                                .filter(|text| !text.is_empty())
+                                .unwrap_or_else(|| " ".to_string());
+                            current.text.push_str(&glue_text);
                             open_width += *width;
                             close_pending = true;
                         }

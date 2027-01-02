@@ -18,7 +18,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 jsonschema = "0.67"
-eikogram-pdf = "0.1.4"
+eikogram-pdf = "0.1.9"
+claricle = "0.4.17"
 leptris = "1.10.10"
 moxml = { version = "0.1.29", default-features = false }
 fancy-regex = "0.21"

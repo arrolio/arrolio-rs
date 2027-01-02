@@ -104,7 +104,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::Stdio;
+use std::sync::Arc;
 
 use eikogram_pdf::model::{Document, Value};
 
@@ -734,21 +734,24 @@ struct ImageXObject {
 struct ImageRegistry {
     by_ref: BTreeMap<String, String>,
     entries: Vec<ImageXObject>,
+    /// Font blobs offered to the SVG rasterizer for `<text>` runs.
+    svg_fonts: Arc<[Vec<u8>]>,
 }
 
 impl ImageRegistry {
-    fn new() -> Self {
+    fn new(svg_fonts: Arc<[Vec<u8>]>) -> Self {
         ImageRegistry {
             by_ref: BTreeMap::new(),
             entries: Vec::new(),
+            svg_fonts,
         }
     }
 
-    fn register(&mut self, resource: &ImageResource) -> Option<String> {
+    fn register(&mut self, resource: &ImageResource, target_px: f64) -> Option<String> {
         if let Some(existing) = self.by_ref.get(&resource.image_ref) {
             return Some(existing.clone());
         }
-        let loaded = load_image(resource)?;
+        let loaded = load_image(resource, target_px, &self.svg_fonts)?;
         let name = format!("Im{}", self.entries.len() + 1);
         self.by_ref.insert(resource.image_ref.clone(), name.clone());
         self.entries.push(ImageXObject {
@@ -769,25 +772,84 @@ struct LoadedImage {
     bytes: Vec<u8>,
 }
 
-fn load_image(resource: &ImageResource) -> Option<LoadedImage> {
+fn load_image(
+    resource: &ImageResource,
+    target_px: f64,
+    svg_fonts: &Arc<[Vec<u8>]>,
+) -> Option<LoadedImage> {
     if let Some((mime, bytes)) = crate::fo::decode_data_uri(&resource.image_ref) {
+        let mime = mime.to_ascii_lowercase();
         if mime.contains("png") {
             return load_png_bytes(&bytes);
         }
         if mime.contains("jpeg") || mime.contains("jpg") {
             return load_jpeg_bytes(&bytes, resource);
         }
+        if mime.contains("svg") {
+            let png = rasterize_svg_bytes(&bytes, target_px, svg_fonts)?;
+            return load_png_bytes(&png);
+        }
+        if mime.contains("gif") || mime.contains("webp") || mime.contains("bmp") {
+            let metrics = claricle::image_metrics(&bytes).ok()?;
+            let (png, _) = claricle::convert(&bytes, metrics.format, claricle::Format::Png).ok()?;
+            return load_png_bytes(&png);
+        }
+        let metrics = claricle::image_metrics(&bytes).ok()?;
+        if metrics.format == claricle::Format::Png {
+            return load_png_bytes(&bytes);
+        }
+        if metrics.format.is_raster() {
+            let (png, _) = claricle::convert(&bytes, metrics.format, claricle::Format::Png).ok()?;
+            return load_png_bytes(&png);
+        }
         return None;
     }
     match resource.format {
-        ImageFormat::Png => load_png_image(&resource.image_ref),
+        ImageFormat::Png => {
+            let bytes = std::fs::read(&resource.image_ref).ok()?;
+            if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                return load_png_bytes(&bytes);
+            }
+            let metrics = claricle::image_metrics(&bytes).ok()?;
+            if metrics.format == claricle::Format::Png {
+                return load_png_bytes(&bytes);
+            }
+            if metrics.format.is_raster() {
+                let (png, _) =
+                    claricle::convert(&bytes, metrics.format, claricle::Format::Png).ok()?;
+                return load_png_bytes(&png);
+            }
+            None
+        }
         ImageFormat::Jpeg => load_jpeg_image(resource),
         ImageFormat::Svg => {
-            let png_path = rasterize_svg(&resource.image_ref)?;
-            load_png_image(&png_path)
+            let bytes = std::fs::read(&resource.image_ref).ok()?;
+            let png = rasterize_svg_bytes(&bytes, target_px, svg_fonts)?;
+            load_png_bytes(&png)
         }
         ImageFormat::Jpeg2000 => None,
     }
+}
+
+/// Rasterizes SVG bytes to PNG bytes through claricle at roughly the
+/// target display resolution (clamped so tiny thumbnails stay legible and
+/// full-page figures do not allocate unbounded bitmaps).
+fn rasterize_svg_bytes(svg: &[u8], target_px: f64, fonts: &Arc<[Vec<u8>]>) -> Option<Vec<u8>> {
+    let intrinsic_width = claricle::image_metrics(svg)
+        .ok()
+        .map(|metrics| f64::from(metrics.width))
+        .filter(|width| *width > 0.0);
+    let scale = intrinsic_width
+        .map(|width| (target_px / width).clamp(0.25, 4.0))
+        .unwrap_or(1.0);
+    let options = claricle::SvgRasterOptions {
+        scale,
+        background: Some([255, 255, 255, 255]),
+        fonts: fonts.clone(),
+    };
+    claricle::rasterize_svg(svg, &options)
+        .ok()
+        .map(|(png, _loss)| png)
 }
 
 fn load_jpeg_image(resource: &ImageResource) -> Option<LoadedImage> {
@@ -815,11 +877,6 @@ fn load_jpeg_bytes(bytes: &[u8], resource: &ImageResource) -> Option<LoadedImage
         dict: image_dict(width, height, color_space, "DCTDecode"),
         bytes: bytes.to_vec(),
     })
-}
-
-fn load_png_image(path: &str) -> Option<LoadedImage> {
-    let bytes = std::fs::read(path).ok()?;
-    load_png_bytes(&bytes)
 }
 
 fn load_png_bytes(bytes: &[u8]) -> Option<LoadedImage> {
@@ -1270,29 +1327,6 @@ fn parse_svg_translate(transform: &str) -> (f64, f64) {
     (0.0, 0.0)
 }
 
-/// Rasterizes an SVG to a cached PNG in the temp directory via
-/// `rsvg-convert`, mirroring Ruby `Renderer::Pdf::Assets`.
-fn rasterize_svg(svg_path: &str) -> Option<String> {
-    let source = std::fs::read(svg_path).ok()?;
-    let digest = fnv1a64(&source);
-    let png_path = std::env::temp_dir().join(format!("arrolio-svg-{digest:016x}.png"));
-    if png_path.is_file() {
-        return Some(png_path.to_string_lossy().into_owned());
-    }
-    let status = std::process::Command::new("rsvg-convert")
-        .args(["-d", "96", "-p", "96", "-o"])
-        .arg(&png_path)
-        .arg(svg_path)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .ok()?;
-    if !status.success() || !png_path.is_file() {
-        return None;
-    }
-    Some(png_path.to_string_lossy().into_owned())
-}
-
 fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for byte in bytes {
@@ -1389,10 +1423,10 @@ struct RenderRegistries {
 }
 
 impl RenderRegistries {
-    fn new() -> Self {
+    fn new(svg_fonts: Arc<[Vec<u8>]>) -> Self {
         RenderRegistries {
             fonts: FontRegistry::new(),
-            images: ImageRegistry::new(),
+            images: ImageRegistry::new(svg_fonts),
             layers: LayerRegistry::new(),
         }
     }
@@ -1650,7 +1684,8 @@ impl<'a> Renderer<'a> {
             );
             return;
         }
-        let Some(name) = self.images.register(resource) else {
+        let target_px = (rect.width * 96.0 / 72.0).max(1.0);
+        let Some(name) = self.images.register(resource, target_px) else {
             if self.reported_images.insert(resource.image_ref.clone()) {
                 let reason = match resource.format {
                     ImageFormat::Jpeg2000 => "JPEG2000 images are not supported",
@@ -1701,8 +1736,16 @@ impl<'a> Renderer<'a> {
     /// searchable and extractable, positioned from the SVG coordinates
     /// mapped into the image rectangle.
     fn draw_svg_text_layer(&mut self, resource: &ImageResource, rect: crate::common::Rect) {
-        let Ok(svg) = std::fs::read_to_string(&resource.image_ref) else {
-            return;
+        let svg = if let Some((mime, bytes)) = crate::fo::decode_data_uri(&resource.image_ref) {
+            if !mime.to_ascii_lowercase().contains("svg") {
+                return;
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        } else {
+            let Ok(svg) = std::fs::read_to_string(&resource.image_ref) else {
+                return;
+            };
+            svg
         };
         let layer = svg_text_layer(&svg);
         if layer.items.is_empty() {
@@ -2554,6 +2597,26 @@ impl<'a> Renderer<'a> {
         }
         if let Some(colour) = parse_hex_colour(trimmed) {
             return Some(colour);
+        }
+        if let Some(inner) = trimmed
+            .strip_prefix("rgb(")
+            .or_else(|| trimmed.strip_prefix("RGB("))
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            let parts: Vec<&str> = inner
+                .split(|ch: char| ch == ',' || ch.is_whitespace())
+                .filter(|part| !part.is_empty())
+                .collect();
+            if parts.len() == 3 {
+                if let (Ok(r), Ok(g), Ok(b)) = (
+                    parts[0].parse::<i64>(),
+                    parts[1].parse::<i64>(),
+                    parts[2].parse::<i64>(),
+                ) {
+                    let clamp = |value: i64| value.clamp(0, 255) as u8;
+                    return Some([clamp(r), clamp(g), clamp(b)]);
+                }
+            }
         }
         match trimmed.to_ascii_lowercase().as_str() {
             "black" => Some([0, 0, 0]),

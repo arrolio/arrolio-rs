@@ -259,7 +259,18 @@ pub struct PlacedTextBlock {
     pub hanging_indent: f64,
     pub first_line_indent: f64,
     pub line_heights: Vec<f64>,
+    /// Distance from the top of each line slot to where the baseline
+    /// sits relative to the base line height (non-zero only for math
+    /// lines, whose taller slot shifts the baseline down). Leader-only
+    /// extra line height is added below the baseline and leaves this
+    /// drop unchanged.
+    pub line_drops: Vec<f64>,
     pub anchor_id: Option<String>,
+    /// Font ascender used to place the baseline inside each line slot,
+    /// captured from this paragraph's own style/measurer so callers that
+    /// only hold an enclosing table style (e.g. table cell emission) do
+    /// not shift the baseline.
+    pub baseline_ascent: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -385,10 +396,93 @@ impl TextFlowable {
         }
     }
 
-    fn text_height(&self, lines: &[Line]) -> f64 {
+    /// FOP line-box extent beyond the paragraph line-height for `line`.
+    /// Returns `(extra_total, extra_lead)`: FOP computes each line's BPD
+    /// from the largest ascent above and descent below the baseline
+    /// among all inline boxes (using FOP's per-font vertical metrics),
+    /// while the block's half-leading is derived from the paragraph
+    /// font's own font box. A run in another face (for example Arial
+    /// Bold inside an Arial/Black paragraph) therefore stretches the
+    /// line. Results are `(total, extra_above_baseline)`; the remainder
+    /// of `total - extra_above_baseline` is appended below the baseline.
+    fn fop_line_extents(&self, line: &Line) -> (f64, f64) {
+        let Some((base_asc, base_desc)) = self.measurer.fop_vertical_metrics_mille() else {
+            // AFM/unknown paragraph fonts keep the plain line-height.
+            return (0.0, 0.0);
+        };
+        let base_size = self.style.font_size;
+        let base_lead = f64::from(base_asc) * base_size / 1000.0;
+        let base_follow = -f64::from(base_desc) * base_size / 1000.0;
+        let mut line_lead = base_lead;
+        let mut line_follow = base_follow;
+        for placed in &line.placed_runs {
+            let run = &placed.run;
+            if run.is_leader {
+                // FOP's leader inline area is a baseline-aligned box of
+                // depth zero (its baseline sits at the box bottom), so it
+                // can raise the line's follow extent to zero but never
+                // adds descent.
+                if line_follow < 0.0 {
+                    line_follow = 0.0;
+                }
+                continue;
+            }
+            let (asc, desc) = run_fop_metrics(run, &self.measurer);
+            let size = run.font_size * run.font_size_scale;
+            let altitude = f64::from(asc) * size / 1000.0;
+            let depth = -f64::from(desc) * size / 1000.0;
+            if altitude > line_lead {
+                line_lead = altitude;
+            }
+            if depth > line_follow {
+                line_follow = depth;
+            }
+        }
+        let extra_lead = (line_lead - base_lead).max(0.0);
+        let extra_follow = (line_follow - base_follow).max(0.0);
+        (extra_lead + extra_follow, extra_lead)
+    }
+
+    /// Height of the line slot for each laid-out line, including the math
+    /// line factor and FOP's font-box extent.
+    fn line_slot_heights(&self, lines: &[Line]) -> Vec<f64> {
         let line_height = self.line_height();
-        let math_lines = lines.iter().filter(|line| is_math_line(line)).count() as f64;
-        lines.len() as f64 * line_height + math_lines * line_height * (MATH_LINE_FACTOR - 1.0)
+        lines
+            .iter()
+            .map(|line| {
+                let (fop_extra, _) = self.fop_line_extents(line);
+                let slot = if is_math_line(line) {
+                    line_height * MATH_LINE_FACTOR
+                } else {
+                    line_height
+                };
+                slot + fop_extra
+            })
+            .collect()
+    }
+
+    /// Baseline drop inside each line slot: math lines keep their slot
+    /// but shift the baseline down by the extra height; FOP's line-box
+    /// growth above the baseline (`extra_lead`) shifts the baseline down
+    /// by that amount while extra descent is appended below it.
+    fn line_baseline_drops(&self, lines: &[Line]) -> Vec<f64> {
+        let line_height = self.line_height();
+        lines
+            .iter()
+            .map(|line| {
+                let (_, extra_lead) = self.fop_line_extents(line);
+                let math_drop = if is_math_line(line) {
+                    line_height * (MATH_LINE_FACTOR - 1.0)
+                } else {
+                    0.0
+                };
+                extra_lead + math_drop
+            })
+            .collect()
+    }
+
+    fn text_height(&self, lines: &[Line]) -> f64 {
+        self.line_slot_heights(lines).into_iter().sum()
     }
 
     pub fn height(&self, width: f64) -> f64 {
@@ -400,22 +494,14 @@ impl TextFlowable {
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Option<PlacedTextBlock>, f64) {
         let lines = self.laid_out(width);
         let line_height = self.line_height();
-        let text_height = self.text_height(&lines);
+        let line_heights = self.line_slot_heights(&lines);
+        let line_drops = self.line_baseline_drops(&lines);
+        let text_height: f64 = line_heights.iter().sum();
         let total = text_height + self.space_before() + self.space_after();
         if lines.is_empty() {
             return (None, total);
         }
         let text_y = y - self.space_before();
-        let line_heights = lines
-            .iter()
-            .map(|line| {
-                if is_math_line(line) {
-                    line_height * MATH_LINE_FACTOR
-                } else {
-                    line_height
-                }
-            })
-            .collect();
         let block = PlacedTextBlock {
             x,
             y: text_y - text_height,
@@ -426,7 +512,9 @@ impl TextFlowable {
             hanging_indent: self.hanging_indent,
             first_line_indent: self.style.text_indent,
             line_heights,
+            line_drops,
             anchor_id: self.anchor_id.clone(),
+            baseline_ascent: self.measurer.ascender(self.style.font_size),
         };
         (Some(block), total)
     }
@@ -454,10 +542,18 @@ impl TextFlowable {
         remaining_height: f64,
     ) -> (Option<TextFlowable>, Option<TextFlowable>) {
         let lines = self.laid_out(width);
-        let line_h = self.line_height();
         let available = remaining_height - self.space_before();
-        let mut head_count = (available / line_h).floor() as isize;
-        head_count = head_count.min(lines.len() as isize);
+        let slot_heights = self.line_slot_heights(&lines);
+        let mut head_count = 0usize;
+        let mut consumed = 0.0;
+        for slot in &slot_heights {
+            if consumed + *slot <= available + 1e-9 {
+                consumed += *slot;
+                head_count += 1;
+            } else {
+                break;
+            }
+        }
         if head_count < 1 {
             // Not even one line fits the remainder: the whole flowable
             // moves to the next page rather than overflowing the region.
@@ -466,15 +562,34 @@ impl TextFlowable {
             }
             head_count = 0;
         }
-        let head_count = head_count.max(0) as usize;
         let head_lines = &lines[..head_count];
         let tail_lines = &lines[head_count..];
         let head_runs = collect_runs(head_lines);
         let tail_runs = collect_runs(tail_lines);
-        let head = build_flowable(head_runs, self);
-        let tail = build_flowable(tail_runs, self);
+        let mut head = build_flowable(head_runs, self);
+        let mut tail = build_flowable(tail_runs, self);
+        if let Some(head) = head.as_mut() {
+            head.anchor_id = self.anchor_id.clone();
+        }
+        if let Some(tail) = tail.as_mut() {
+            tail.anchor_id = None;
+        }
         (head, tail)
     }
+}
+
+/// FOP vertical metrics `(ascender, descender)` in per-mille em units
+/// for `run`'s font face, falling back to the paragraph measurer's font
+/// when the run inherits it or names an unregistered face.
+fn run_fop_metrics(run: &ParagraphRun, fallback: &GlyphMeasurer) -> (i32, i32) {
+    if let Some(name) = run.font.as_deref() {
+        if let Some(metrics) = crate::fontmetrics::Registry::get(name) {
+            if let Some(pair) = metrics.fop_vertical_metrics_mille() {
+                return pair;
+            }
+        }
+    }
+    fallback.fop_vertical_metrics_mille().unwrap_or((0, 0))
 }
 
 fn build_flowable(runs: Vec<ParagraphRun>, source: &TextFlowable) -> Option<TextFlowable> {
@@ -605,19 +720,34 @@ pub struct PlacedImage {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spacer {
     pub amount: f64,
+    /// Vertical margins carried by the spacer (for example the margins
+    /// of an empty XSL-FO block); collapsed with neighbouring margins by
+    /// the page engine like any other flowable's.
+    pub space_before: f64,
+    pub space_after: f64,
 }
 
 impl Spacer {
     pub fn new(amount: f64) -> Self {
-        Self { amount }
+        Self {
+            amount,
+            space_before: 0.0,
+            space_after: 0.0,
+        }
+    }
+
+    pub fn with_vertical_margins(mut self, before: f64, after: f64) -> Self {
+        self.space_before = before.max(0.0);
+        self.space_after = after.max(0.0);
+        self
     }
 
     pub fn height(&self, _width: f64) -> f64 {
-        self.amount
+        self.amount + self.space_before + self.space_after
     }
 
     pub fn emit(&self, _x: f64, _y: f64, _width: f64) -> (Vec<PlacedBox>, f64) {
-        (Vec::new(), self.amount)
+        (Vec::new(), self.height(0.0))
     }
 
     pub fn splittable(&self) -> bool {
@@ -625,15 +755,15 @@ impl Spacer {
     }
 
     pub fn space_before(&self) -> f64 {
-        0.0
+        self.space_before
     }
 
     pub fn space_after(&self) -> f64 {
-        0.0
+        self.space_after
     }
 
     pub fn split(&self, width: f64, remaining_height: f64) -> (Option<Spacer>, Option<Spacer>) {
-        if self.amount <= remaining_height {
+        if self.height(0.0) <= remaining_height {
             (Some(self.clone()), None)
         } else {
             self.do_split(width, remaining_height)
@@ -641,14 +771,24 @@ impl Spacer {
     }
 
     pub fn do_split(&self, _width: f64, remaining_height: f64) -> (Option<Spacer>, Option<Spacer>) {
-        if self.amount <= remaining_height {
+        if self.height(0.0) <= remaining_height {
             (Some(self.clone()), None)
+        } else if remaining_height <= 1e-9 {
+            (None, Some(self.clone()))
         } else {
-            let head = remaining_height.max(0.0);
-            (
-                Some(Spacer::new(head)),
-                Some(Spacer::new(self.amount - head)),
-            )
+            let head_content = (remaining_height - self.space_before - self.space_after).max(0.0);
+            if head_content <= 0.0 && self.amount > 0.0 {
+                return (None, Some(self.clone()));
+            }
+            let head = Spacer::new(head_content.min(self.amount))
+                .with_vertical_margins(self.space_before, 0.0);
+            let tail_amount = (self.amount - head_content).max(0.0);
+            let tail = if tail_amount > 0.0 {
+                Spacer::new(tail_amount).with_vertical_margins(0.0, self.space_after)
+            } else {
+                Spacer::new(0.0).with_vertical_margins(0.0, self.space_after)
+            };
+            (Some(head), Some(tail))
         }
     }
 }
@@ -687,6 +827,72 @@ impl PageBreak {
     }
 }
 
+/// Structured margin furniture compiled from a static-content table or
+/// positioned footer block (font size, padding, column grid). When present
+/// the engine lays the header/footer out with its real column geometry
+/// instead of the plain text template string.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StaticFurniture {
+    /// Column texts for a table-valued static content (empty for a plain
+    /// block footer). `%d` placeholders are substituted with the page
+    /// number.
+    pub columns: Vec<Option<String>>,
+    /// Relative column widths (XSL-FO `proportional-column-width()`).
+    pub weights: Vec<f64>,
+    /// Per-column alignment (`None` follows the block alignment).
+    pub column_aligns: Vec<Option<Alignment>>,
+    /// Plain text for non-column furniture.
+    pub text: Option<String>,
+    pub align: Option<Alignment>,
+    pub font_size: Option<f64>,
+    pub font_family: Option<String>,
+    pub padding_top: f64,
+    pub padding_bottom: f64,
+}
+
+impl StaticFurniture {
+    pub fn columns(
+        columns: Vec<Option<String>>,
+        weights: Vec<f64>,
+        column_aligns: Vec<Option<Alignment>>,
+        font_size: Option<f64>,
+        font_family: Option<String>,
+        padding_top: f64,
+    ) -> Self {
+        Self {
+            columns,
+            weights,
+            column_aligns,
+            text: None,
+            align: None,
+            font_size,
+            font_family,
+            padding_top,
+            padding_bottom: 0.0,
+        }
+    }
+
+    pub fn text(
+        text: String,
+        align: Option<Alignment>,
+        font_size: Option<f64>,
+        font_family: Option<String>,
+        padding_bottom: f64,
+    ) -> Self {
+        Self {
+            columns: Vec::new(),
+            weights: Vec::new(),
+            column_aligns: Vec::new(),
+            text: Some(text),
+            align,
+            font_size,
+            font_family,
+            padding_top: 0.0,
+            padding_bottom,
+        }
+    }
+}
+
 /// Switches the active page sequence: role plus running header/footer
 /// templates apply to subsequent pages until the next
 /// `PageSequenceStart`. Consumes zero flow height and forces a page
@@ -715,6 +921,10 @@ pub struct PageSequenceStart {
     /// `footer-even`, …), with their text and alignment. The engine picks
     /// the template matching the active page master's region name.
     pub static_content: BTreeMap<String, (String, Option<Alignment>)>,
+    /// Structured layout for table headers / padded footers, keyed by flow
+    /// name. The engine prefers this over the plain text template when the
+    /// active region's flow name matches.
+    pub static_furniture: BTreeMap<String, StaticFurniture>,
 }
 
 impl PageSequenceStart {
@@ -731,6 +941,7 @@ impl PageSequenceStart {
             page_number_format: None,
             writing_mode: None,
             static_content: BTreeMap::new(),
+            static_furniture: BTreeMap::new(),
         }
     }
 
@@ -1188,6 +1399,13 @@ pub struct Footnote {
     pub marker: String,
     pub body: Vec<String>,
     pub id: Option<String>,
+    /// Pre-styled body runs compiled from an XSL-FO footnote body (preserves
+    /// the superscript label inline and the body block style). When present
+    /// the body is rendered from these runs instead of the plain `body`
+    /// strings.
+    pub runs: Option<Vec<ParagraphRun>>,
+    /// Style of the footnote body block (font, line height, margins).
+    pub style: Option<Box<TextStyle>>,
 }
 
 impl Footnote {
@@ -1196,7 +1414,15 @@ impl Footnote {
             marker: marker.into(),
             body,
             id: None,
+            runs: None,
+            style: None,
         }
+    }
+
+    pub fn with_runs(mut self, runs: Vec<ParagraphRun>, style: TextStyle) -> Self {
+        self.runs = Some(runs);
+        self.style = Some(Box::new(style));
+        self
     }
 
     pub fn from_text(marker: impl Into<String>, body: impl Into<String>) -> Self {
@@ -1244,13 +1470,11 @@ impl FootnoteMarkerFlowable {
     pub const ZONE_GAP: f64 = crate::flowables::ZONE_GAP;
 
     pub fn new(footnote: Footnote) -> Self {
-        Self {
-            footnote,
-            style: TextStyle {
-                font_size: DEFAULT_FOOTNOTE_FONT_SIZE,
-                ..TextStyle::default()
-            },
-        }
+        let style = footnote.style.as_deref().cloned().unwrap_or(TextStyle {
+            font_size: DEFAULT_FOOTNOTE_FONT_SIZE,
+            ..TextStyle::default()
+        });
+        Self { footnote, style }
     }
 
     pub fn with_style(mut self, style: TextStyle) -> Self {
@@ -1261,6 +1485,13 @@ impl FootnoteMarkerFlowable {
     /// The footnote as it renders at the page bottom: marker + ")" prefix,
     /// body paragraphs joined, footnote style and a 2pt gap after.
     pub fn body_flowable(footnote: &Footnote, style: &TextStyle) -> TextFlowable {
+        if let Some(runs) = &footnote.runs {
+            let footnote_style = TextStyle {
+                margin_top: 0.0,
+                ..style.clone()
+            };
+            return TextFlowable::new(runs.clone(), footnote_style);
+        }
         let footnote_style = TextStyle {
             margin_top: 0.0,
             margin_bottom: 2.0,
@@ -1318,7 +1549,7 @@ impl FootnoteMarkerFlowable {
         if page.footnotes.is_empty() {
             return Vec::new();
         }
-        let style = Self::footnote_style(layout_spec);
+        let default_style = Self::footnote_style(layout_spec);
         let (x, width) = match &page.body {
             Some(body) => (body.x, body.width),
             None => (page.page_width * 0.075, page.page_width * 0.85),
@@ -1326,10 +1557,28 @@ impl FootnoteMarkerFlowable {
         let flowables: Vec<TextFlowable> = page
             .footnotes
             .iter()
-            .map(|footnote| Self::body_flowable(footnote, &style))
+            .map(|footnote| {
+                let style = footnote.style.as_deref().unwrap_or(&default_style);
+                Self::body_flowable(footnote, style)
+            })
             .collect();
         let total: f64 = flowables.iter().map(|flow| flow.height(width)).sum();
-        let mut y = Self::margin_bottom(layout_spec) + ZONE_GAP + total;
+        // FO footnotes anchor to the bottom of the body region (their last
+        // block's margin-bottom ends at the body bottom); the Ruby layout
+        // path keeps the historical margin+zone-gap anchor.
+        let styled = page
+            .footnotes
+            .iter()
+            .any(|footnote| footnote.style.is_some());
+        let base_bottom = if styled {
+            page.body
+                .as_ref()
+                .map(|body| body.y)
+                .unwrap_or_else(|| Self::margin_bottom(layout_spec) + ZONE_GAP)
+        } else {
+            Self::margin_bottom(layout_spec) + ZONE_GAP
+        };
+        let mut y = base_bottom + total;
         page.footnotes
             .iter()
             .zip(flowables.iter())
@@ -1430,6 +1679,10 @@ impl From<TextFlowable> for ListMarker {
 pub struct ListItem {
     pub marker: ListMarker,
     pub body: Vec<Flowable>,
+    /// `fo:list-item` space-before (margin-top), included in the item box.
+    pub space_before: f64,
+    /// `fo:list-item` space-after (margin-bottom), included in the item box.
+    pub space_after: f64,
 }
 
 impl ListItem {
@@ -1440,7 +1693,19 @@ impl ListItem {
         Self {
             marker: marker.into(),
             body: body.into_iter().map(Into::into).collect(),
+            space_before: 0.0,
+            space_after: 0.0,
         }
+    }
+
+    pub fn with_space_before(mut self, space_before: f64) -> Self {
+        self.space_before = space_before.max(0.0);
+        self
+    }
+
+    pub fn with_space_after(mut self, space_after: f64) -> Self {
+        self.space_after = space_after.max(0.0);
+        self
     }
 
     /// An item with no explicit marker (uses the list's default marker).
@@ -1451,7 +1716,12 @@ impl ListItem {
 
 impl From<(ListMarker, Vec<Flowable>)> for ListItem {
     fn from((marker, body): (ListMarker, Vec<Flowable>)) -> Self {
-        Self { marker, body }
+        Self {
+            marker,
+            body,
+            space_before: 0.0,
+            space_after: 0.0,
+        }
     }
 }
 
@@ -1460,6 +1730,8 @@ impl From<(&str, Vec<Flowable>)> for ListItem {
         Self {
             marker: ListMarker::Text(marker.to_string()),
             body,
+            space_before: 0.0,
+            space_after: 0.0,
         }
     }
 }
@@ -1470,7 +1742,12 @@ impl From<(Option<String>, Vec<Flowable>)> for ListItem {
             Some(text) => ListMarker::Text(text),
             None => ListMarker::Default,
         };
-        Self { marker, body }
+        Self {
+            marker,
+            body,
+            space_before: 0.0,
+            space_after: 0.0,
+        }
     }
 }
 
@@ -1589,16 +1866,20 @@ impl ListFlowable {
     }
 
     /// What must stay with a preceding keep-with-next flowable: the first
-    /// item's body height.
+    /// item's first body flowable keep content (typically its first line),
+    /// matching FOP keep-with-next (the whole first item is not required;
+    /// a long list item can split across the page boundary).
     pub fn min_keep_height(&self, width: f64) -> f64 {
         let body_width = self.body_width(width);
         self.items
             .first()
             .map(|item| {
-                item.body
-                    .iter()
-                    .map(|flowable| flowable.height(body_width))
-                    .sum()
+                item.space_before
+                    + item
+                        .body
+                        .first()
+                        .map(|flowable| flowable.min_keep_height(body_width))
+                        .unwrap_or(0.0)
             })
             .unwrap_or(0.0)
     }
@@ -1640,7 +1921,7 @@ impl ListFlowable {
                 }
             }
 
-            let item_h = emit_item_body(&mut boxes, &item.body, body_x, cursor, body_width);
+            let item_h = emit_item_body(&mut boxes, item, body_x, cursor, body_width);
             cursor -= item_h;
             if idx + 1 < self.items.len() && self.item_spacing > 0.0 {
                 cursor -= self.item_spacing;
@@ -1764,8 +2045,13 @@ pub(crate) fn list_marker_baseline_offset(list: &ListFlowable, item: &ListItem) 
 }
 
 /// Height of one list item's body flowables with adjoining margins
-/// collapsed like the paged engine does.
-fn item_height(item: &ListItem, width: f64) -> f64 {
+/// collapsed like the paged engine does. Mirrors FOP's
+/// `ListItemLayoutManager`, which resolves the body element list as a new
+/// reference area: conditional spaces at the body edges (first flowable's
+/// space-before, last flowable's space-after) are discarded, while the
+/// list-item's own margin (space-before/space-after) is kept.
+pub(crate) fn list_item_height(item: &ListItem, width: f64) -> f64 {
+    let count = item.body.len();
     let mut total = 0.0;
     let mut previous_space_after = 0.0;
     for (index, flowable) in item.body.iter().enumerate() {
@@ -1775,39 +2061,56 @@ fn item_height(item: &ListItem, width: f64) -> f64 {
         } else {
             margin_overlap(previous_space_after, flowable.space_before())
         };
-        total += height - overlap;
+        let mut part = height - overlap;
+        if index == 0 {
+            part -= flowable.space_before();
+        }
+        if index + 1 == count {
+            part -= flowable.space_after();
+        }
+        total += part.max(0.0);
         previous_space_after = flowable.space_after();
     }
-    total
+    total + item.space_before + item.space_after
+}
+
+fn item_height(item: &ListItem, width: f64) -> f64 {
+    list_item_height(item, width)
 }
 
 /// Emits one list item's body flowables at `y`, collapsing margins
-/// between consecutive body flowables (paragraph followed by nested list).
-fn emit_item_body(
-    boxes: &mut Vec<PlacedBox>,
-    body: &[Flowable],
-    x: f64,
-    y: f64,
-    width: f64,
-) -> f64 {
-    let mut cursor = y;
-    let mut consumed = 0.0;
+/// between consecutive body flowables and discarding the body edge
+/// margins like [`list_item_height`]. Returns the item box height
+/// including the list-item's own space-before/space-after.
+fn emit_item_body(boxes: &mut Vec<PlacedBox>, item: &ListItem, x: f64, y: f64, width: f64) -> f64 {
+    let count = item.body.len();
+    let mut cursor = y - item.space_before;
+    let mut consumed = item.space_before;
     let mut previous_space_after = 0.0;
-    for (index, flowable) in body.iter().enumerate() {
+    for (index, flowable) in item.body.iter().enumerate() {
         let overlap = if index == 0 {
             0.0
         } else {
             margin_overlap(previous_space_after, flowable.space_before())
         };
         let height = flowable.height(width);
-        let (body_boxes, _) = flowable.emit(x, cursor + overlap, width);
+        let skip_before = if index == 0 {
+            flowable.space_before()
+        } else {
+            0.0
+        };
+        let (body_boxes, _) = flowable.emit(x, cursor + overlap + skip_before, width);
         boxes.extend(body_boxes);
-        let consumed_height = height - overlap;
+        let mut consumed_height = height - overlap - skip_before;
+        if index + 1 == count {
+            consumed_height -= flowable.space_after();
+        }
+        let consumed_height = consumed_height.max(0.0);
         cursor -= consumed_height;
         consumed += consumed_height;
         previous_space_after = flowable.space_after();
     }
-    consumed
+    consumed + item.space_after
 }
 
 /// Label layout for a [`NoteFlowable`].
@@ -1949,6 +2252,8 @@ impl NoteFlowable {
                 let item = ListItem {
                     marker: ListMarker::Flowable(Box::new(Flowable::Text(marker))),
                     body: self.body.clone(),
+                    space_before: 0.0,
+                    space_after: 0.0,
                 };
                 // The hanging list is the note's own line layout, not a
                 // separate block; block margins belong to the note.
@@ -2232,6 +2537,14 @@ fn split_parts(
     split_body_parts(parts, width, remaining_height)
 }
 
+/// One border edge of a block-level box (from an XSL-FO `border-*`
+/// shorthand such as `0.5pt solid black`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BorderSide {
+    pub width: f64,
+    pub color: String,
+}
+
 /// A keep-together composite: the whole group moves to the next page when
 /// it does not fit the remainder; groups taller than a full page split at
 /// child boundaries. Mirrors Ruby `Flowables::GroupFlowable`.
@@ -2240,6 +2553,21 @@ pub struct GroupFlowable {
     pub parts: Vec<Flowable>,
     pub style: TextStyle,
     pub keep_together: bool,
+    /// Optional fixed content width (fo:block-container width): children
+    /// are measured and emitted against `min(available, content_width)`.
+    pub content_width: Option<f64>,
+    /// Optional fixed content height (fo:block-container height): the
+    /// group occupies at least this height.
+    pub content_height: Option<f64>,
+    /// XSL-FO `background-color` painted behind the block-container box.
+    pub background_color: Option<String>,
+    pub border_top: Option<BorderSide>,
+    pub border_right: Option<BorderSide>,
+    pub border_bottom: Option<BorderSide>,
+    pub border_left: Option<BorderSide>,
+    /// `display-align` within the fixed content height (`before` / `center`
+    /// / `after`).
+    pub display_align: Option<String>,
 }
 
 impl GroupFlowable {
@@ -2248,20 +2576,43 @@ impl GroupFlowable {
             parts: parts.into_iter().map(Into::into).collect(),
             style: TextStyle::default(),
             keep_together: true,
+            content_width: None,
+            content_height: None,
+            background_color: None,
+            border_top: None,
+            border_right: None,
+            border_bottom: None,
+            border_left: None,
+            display_align: None,
         }
     }
 
-    pub fn with_style(mut self, style: TextStyle) -> Self {
-        self.style = style;
+    pub fn with_background_color(mut self, color: Option<String>) -> Self {
+        self.background_color = color;
         self
     }
 
-    pub fn with_keep_together(mut self, keep_together: bool) -> Self {
-        self.keep_together = keep_together;
+    pub fn with_borders(
+        mut self,
+        top: Option<BorderSide>,
+        right: Option<BorderSide>,
+        bottom: Option<BorderSide>,
+        left: Option<BorderSide>,
+    ) -> Self {
+        self.border_top = top;
+        self.border_right = right;
+        self.border_bottom = bottom;
+        self.border_left = left;
         self
     }
 
-    pub fn height(&self, width: f64) -> f64 {
+    pub fn with_display_align(mut self, display_align: Option<String>) -> Self {
+        self.display_align = display_align;
+        self
+    }
+
+    /// Height of the stacked parts before the `content_height` minimum.
+    pub(crate) fn stacked_parts_height(&self, width: f64) -> f64 {
         let mut total = 0.0;
         let mut previous_space_after = 0.0;
         for (index, part) in self.parts.iter().enumerate() {
@@ -2276,10 +2627,107 @@ impl GroupFlowable {
         total
     }
 
+    pub fn with_content_width(mut self, width: Option<f64>) -> Self {
+        self.content_width = width.filter(|width| width.is_finite() && *width > 0.0);
+        self
+    }
+
+    pub fn with_content_height(mut self, height: Option<f64>) -> Self {
+        self.content_height = height.filter(|height| height.is_finite() && *height > 0.0);
+        self
+    }
+
+    pub fn inner_width(&self, width: f64) -> f64 {
+        match self.content_width {
+            Some(configured) => width.min(configured).max(0.0),
+            None => width,
+        }
+    }
+
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    pub fn with_keep_together(mut self, keep_together: bool) -> Self {
+        self.keep_together = keep_together;
+        self
+    }
+
+    pub fn height(&self, width: f64) -> f64 {
+        let width = self.inner_width(width);
+        let mut total = self.stacked_parts_height(width);
+        if let Some(configured) = self.content_height {
+            total = total.max(configured);
+        }
+        total
+    }
+
     pub fn emit(&self, x: f64, y: f64, width: f64) -> (Vec<PlacedBox>, f64) {
+        let width = self.inner_width(width);
+        let parts_h = self.stacked_parts_height(width);
+        let used_h = match self.content_height {
+            Some(configured) => parts_h.max(configured),
+            None => parts_h,
+        };
+        let bottom = y - used_h;
         let mut boxes = Vec::new();
+        let mut paint_rect = |bottom: f64, height: f64, fill: Option<String>| {
+            if height > 0.0 && width > 0.0 {
+                boxes.push(PlacedBox::Rect(PlacedRect {
+                    x,
+                    y: bottom,
+                    width,
+                    height,
+                    stroke_width: 0.0,
+                    stroke_color: None,
+                    fill_color: fill,
+                }));
+            }
+        };
+        if self.background_color.is_some() {
+            paint_rect(bottom, used_h, self.background_color.clone());
+        }
+        if let Some(side) = &self.border_top {
+            paint_rect(y - side.width, side.width, Some(side.color.clone()));
+        }
+        if let Some(side) = &self.border_bottom {
+            paint_rect(bottom, side.width, Some(side.color.clone()));
+        }
+        if let Some(side) = &self.border_left {
+            if used_h > 0.0 && width > 0.0 {
+                boxes.push(PlacedBox::Rect(PlacedRect {
+                    x,
+                    y: bottom,
+                    width: side.width,
+                    height: used_h,
+                    stroke_width: 0.0,
+                    stroke_color: None,
+                    fill_color: Some(side.color.clone()),
+                }));
+            }
+        }
+        if let Some(side) = &self.border_right {
+            if used_h > 0.0 && width > 0.0 {
+                boxes.push(PlacedBox::Rect(PlacedRect {
+                    x: x + width - side.width,
+                    y: bottom,
+                    width: side.width,
+                    height: used_h,
+                    stroke_width: 0.0,
+                    stroke_color: None,
+                    fill_color: Some(side.color.clone()),
+                }));
+            }
+        }
+        let slack = (used_h - parts_h).max(0.0);
+        let offset = match self.display_align.as_deref() {
+            Some("after") => slack,
+            Some("center") => slack / 2.0,
+            _ => 0.0,
+        };
         let mut consumed = 0.0;
-        let mut cursor = y;
+        let mut cursor = y - offset;
         let mut previous_space_after = 0.0;
         for (index, part) in self.parts.iter().enumerate() {
             let overlap = if index == 0 {
@@ -2294,6 +2742,10 @@ impl GroupFlowable {
             cursor -= step;
             consumed += step;
             previous_space_after = part.space_after();
+        }
+        consumed += offset;
+        if let Some(configured) = self.content_height {
+            consumed = consumed.max(configured);
         }
         (boxes, consumed)
     }
@@ -2319,7 +2771,7 @@ impl GroupFlowable {
         width: f64,
         remaining_height: f64,
     ) -> (Option<GroupFlowable>, Option<GroupFlowable>) {
-        let (head, tail) = split_parts(&self.parts, width, remaining_height);
+        let (head, tail) = split_parts(&self.parts, self.inner_width(width), remaining_height);
         let head = if head.is_empty() {
             None
         } else {
@@ -2338,6 +2790,14 @@ impl GroupFlowable {
             parts,
             style: self.style.clone(),
             keep_together: self.keep_together,
+            content_width: self.content_width,
+            content_height: self.content_height,
+            background_color: self.background_color.clone(),
+            border_top: self.border_top.clone(),
+            border_right: self.border_right.clone(),
+            border_bottom: self.border_bottom.clone(),
+            border_left: self.border_left.clone(),
+            display_align: self.display_align.clone(),
         }
     }
 
@@ -2693,6 +3153,88 @@ pub enum Flowable {
 
 impl Flowable {
     /// Left/right horizontal margins carried by this flowable's style.
+    /// Expands this flowable's top margin to at least `extra` (used when
+    /// an XSL-FO block's own top margin collapses with a first block-level
+    /// child instead of a leading inline fragment).
+    pub fn collapse_space_before(&mut self, extra: f64) {
+        if extra <= 0.0 {
+            return;
+        }
+        match self {
+            Flowable::Text(flowable) => {
+                flowable.style.margin_top = flowable.style.margin_top.max(extra);
+            }
+            Flowable::Heading(heading) => {
+                heading.style.margin_top = heading.style.margin_top.max(extra);
+            }
+            Flowable::Image(image) => image.style.margin_top = image.style.margin_top.max(extra),
+            Flowable::Spacer(spacer) => spacer.space_before = spacer.space_before.max(extra),
+            Flowable::List(list) => list.style.margin_top = list.style.margin_top.max(extra),
+            Flowable::Note(note) => note.style.margin_top = note.style.margin_top.max(extra),
+            Flowable::Group(group) => group.style.margin_top = group.style.margin_top.max(extra),
+            Flowable::Figure(figure) => {
+                figure.style.margin_top = figure.style.margin_top.max(extra);
+            }
+            Flowable::RotatedText(rotated) => {
+                rotated.style.margin_top = rotated.style.margin_top.max(extra);
+            }
+            Flowable::PositionedBlock(block) => {
+                block.style.margin_top = block.style.margin_top.max(extra);
+            }
+            Flowable::TwoColumnBlock(block) => {
+                block.style.margin_top = block.style.margin_top.max(extra);
+            }
+            Flowable::Table(table) => table.style.margin_top = table.style.margin_top.max(extra),
+            Flowable::TocLine(line) => line.style.margin_top = line.style.margin_top.max(extra),
+            _ => {}
+        }
+    }
+
+    /// Expands this flowable's bottom margin to at least `extra` (used when
+    /// an XSL-FO block's own bottom margin collapses with a last
+    /// block-level child instead of a trailing inline fragment).
+    pub fn collapse_space_after(&mut self, extra: f64) {
+        if extra <= 0.0 {
+            return;
+        }
+        match self {
+            Flowable::Text(flowable) => {
+                flowable.style.margin_bottom = flowable.style.margin_bottom.max(extra);
+            }
+            Flowable::Heading(heading) => {
+                heading.style.margin_bottom = heading.style.margin_bottom.max(extra);
+            }
+            Flowable::Image(image) => {
+                image.style.margin_bottom = image.style.margin_bottom.max(extra);
+            }
+            Flowable::Spacer(spacer) => spacer.space_after = spacer.space_after.max(extra),
+            Flowable::List(list) => list.style.margin_bottom = list.style.margin_bottom.max(extra),
+            Flowable::Note(note) => note.style.margin_bottom = note.style.margin_bottom.max(extra),
+            Flowable::Group(group) => {
+                group.style.margin_bottom = group.style.margin_bottom.max(extra);
+            }
+            Flowable::Figure(figure) => {
+                figure.style.margin_bottom = figure.style.margin_bottom.max(extra);
+            }
+            Flowable::RotatedText(rotated) => {
+                rotated.style.margin_bottom = rotated.style.margin_bottom.max(extra);
+            }
+            Flowable::PositionedBlock(block) => {
+                block.style.margin_bottom = block.style.margin_bottom.max(extra);
+            }
+            Flowable::TwoColumnBlock(block) => {
+                block.style.margin_bottom = block.style.margin_bottom.max(extra);
+            }
+            Flowable::Table(table) => {
+                table.style.margin_bottom = table.style.margin_bottom.max(extra);
+            }
+            Flowable::TocLine(line) => {
+                line.style.margin_bottom = line.style.margin_bottom.max(extra)
+            }
+            _ => {}
+        }
+    }
+
     pub fn horizontal_margins(&self) -> (f64, f64) {
         match self {
             Flowable::Text(flowable) => (flowable.style.margin_left, flowable.style.margin_right),
